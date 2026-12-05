@@ -29,18 +29,37 @@ const ALIGN_BUTTONS = [
   ['dh', 'Distribute horizontally'], ['dv', 'Distribute vertically']
 ];
 const ARROWS = { nw: '↖', n: '↑', ne: '↗', w: '←', e: '→', sw: '↙', s: '↓', se: '↘' };
+/* small pictures that lead the Selection groups */
+const GROUP_ICONS = {
+  selection: '<svg viewBox="0 0 20 20" width="20" height="20"><rect x="4" y="4" width="12" height="12" fill="none" stroke="mediumslateblue" stroke-width="1.3"/>'
+    + [[4, 4], [16, 4], [16, 16], [4, 16]].map(([x, y]) => `<rect x="${x - 1.9}" y="${y - 1.9}" width="3.8" height="3.8" fill="#fff" stroke="mediumslateblue" stroke-width="1.1"/>`).join('') + '</svg>',
+  tensor: '<svg viewBox="0 0 20 20" width="20" height="20"><circle cx="10" cy="10" r="6.5" fill="mediumslateblue" stroke="#000" stroke-width="2"/></svg>',
+  leg: '<svg viewBox="0 0 20 20" width="20" height="20"><path d="M3 16C5 4 15 16 17 4" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  box: '<svg viewBox="0 0 20 20" width="20" height="20"><rect x="2" y="4" width="16" height="12" rx="3.5" fill="#efedfd" stroke="#000" stroke-width="1.3" stroke-dasharray="2.6 2"/></svg>',
+};
+/* Delete: a red cross */
+const DELETE_ICON = '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M3 3l10 10M13 3 3 13" stroke="tomato" stroke-width="2.6" stroke-linecap="round"/></svg>';
+/* keyboard shortcuts, shown as small key caps on their buttons (data-key) */
+const MOD_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
+const LEG_KEYS = { n: 'W', w: 'A', s: 'S', e: 'D' };
 
 /* ---------- small builders ---------- */
+/* opts: auto / none add those choices first; edge uses the edge and line colours (black, white, palette) */
 function colorRow(field, current, opts = {}) {
+  const list = opts.edge ? EDGE_SWATCHES : SWATCHES;
   let h = '<div class="swatches">';
   if (opts.auto) h += `<button class="sw auto${current == null ? ' on' : ''}" data-field="${field}" data-color="auto" title="Automatic (black or white)">A</button>`;
   if (opts.none) h += `<button class="sw none${current === 'none' ? ' on' : ''}" data-field="${field}" data-color="none" title="None"></button>`;
-  for (const c of SWATCHES) {
+  for (const c of list) {
     h += `<button class="sw${LIGHT_SWATCHES.includes(c) ? ' light' : ''}${current != null && sameColor(c, current) ? ' on' : ''}" style="background:${c}" data-field="${field}" data-color="${c}" title="${colorName(c)}"></button>`;
   }
-  const isCustom = current && current !== 'none' && !SWATCHES.some(c => sameColor(c, current));
-  h += `<label class="sw custom${isCustom ? ' on' : ''}" title="Pick any colour"${isCustom ? ` style="background:${current}"` : ''}><input type="color" data-field="${field}" value="${colorToHex(current && current !== 'none' ? current : '#888888')}"></label>`;
+  const isCustom = current && current !== 'none' && !list.some(c => sameColor(c, current));
+  h += pickSwatch(field, isCustom ? current : null, current && current !== 'none' ? current : '#888888');
   return h + '</div>';
+}
+/* the last swatch: any colour, from the picker (#pickPop). `shown` is the colour it shows (null: the rainbow) */
+function pickSwatch(field, shown, value, bg = shown) {
+  return `<button class="sw custom${shown ? ' on' : ''}" data-pick="${field}" data-value="${colorToHex(value)}" title="Pick any colour"${shown ? ` style="background:${bg}"` : ''}></button>`;
 }
 /* one rounded colour chip; clicking it opens the colour menu (#colorPop) */
 function colorChip(field, current, opts = {}) {
@@ -49,20 +68,19 @@ function colorChip(field, current, opts = {}) {
   const title = auto ? 'Automatic (black or white)' : colorName(current);
   return `<button class="chip${LIGHT_SWATCHES.some(c => sameColor(c, current)) ? ' light' : ''}" data-colorpop="${field}" data-current="${current == null ? '' : escXML(current)}" data-auto="${opts.auto ? 1 : ''}" title="${escXML(title)} — click to change" style="background:${bg}"></button>`;
 }
+/* colour and edge side by side, each a small palette in two rows (cols = columns of each), the edge width under
+   the edge colours */
+const colorPair = (fill, fillCols, edge, edgeCols, width) =>
+  `<div class="colorpair"><div style="--cols:${fillCols}"><div class="sub">Color</div>${fill}</div>`
+  + `<div style="--cols:${edgeCols}"><div class="sub">Edge</div>${edge}<div class="row edgew"><span class="lbl">Width</span>${width}</div></div></div>`;
 function textField(prop, value, placeholder) {
   return `<div class="textfield"><input type="text" data-prop="${prop}" value="${escXML(value || '')}" placeholder="${placeholder || ''}" spellcheck="false" class="maintext" title="Supports LaTeX: \\alpha, A_i, B^{\\dagger}"></div>`;
 }
+/* text box on one row ("Text"), its font size and colour on the next, lined up under the box */
+const textRows = (field, chip, size) => `<div class="row textrow"><span class="lbl">Text</span>${field}</div><div class="row textrow fontrow"><span class="lbl"></span>${size}${chip}</div>`;
 const num = (prop, value, attrs = '') => `<input type="number" data-prop="${prop}" value="${r2(value)}" ${attrs}>`;
 const row = (label, inner) => `<div class="row"><span class="lbl">${label}</span>${inner}</div>`;
 const section = (title, inner, cls = '') => `<div class="sec ${cls}"><h2>${title}</h2>${inner}</div>`;
-/* small pictures that lead the Selection groups */
-const GROUP_ICONS = {
-  selection: '<svg viewBox="0 0 20 20" width="20" height="20"><rect x="4" y="4" width="12" height="12" fill="none" stroke="mediumslateblue" stroke-width="1.3"/>'
-    + [[4, 4], [16, 4], [16, 16], [4, 16]].map(([x, y]) => `<rect x="${x - 1.9}" y="${y - 1.9}" width="3.8" height="3.8" fill="#fff" stroke="mediumslateblue" stroke-width="1.1"/>`).join('') + '</svg>',
-  tensor: '<svg viewBox="0 0 20 20" width="20" height="20"><circle cx="10" cy="10" r="6.5" fill="mediumslateblue" stroke="#222" stroke-width="2"/></svg>',
-  leg: '<svg viewBox="0 0 20 20" width="20" height="20"><path d="M3 16C5 4 15 16 17 4" fill="none" stroke="#222" stroke-width="2.2" stroke-linecap="round"/></svg>',
-  box: '<svg viewBox="0 0 20 20" width="20" height="20"><rect x="2" y="4" width="16" height="12" rx="3.5" fill="#efedfd" stroke="#000" stroke-width="1.3" stroke-dasharray="2.6 2"/></svg>',
-};
 const btn = (action, label, extra = '') => `<button class="btn" data-action="${action}" ${extra}>${label}</button>`;
 const iconBtn = (action, icon, title) => `<button class="ibtn" data-action="${action}" title="${title}">${ICONS[icon]}</button>`;
 function shapeGrid(current, action) {
@@ -73,6 +91,19 @@ function shapeGrid(current, action) {
 function plural(n, w) { return `${n} ${w}${n === 1 ? '' : 's'}`; }
 
 /* ---------- right sidebar ---------- */
+/* the tensors whose network(s) "Select network" would select: the network of the selected tensors and of the
+   selected legs' tensors, when it has 2+ tensors and is not all selected yet (with its legs and contract boxes) */
+function networkToSelect() {
+  const seeds = new Set(selTensors().map(t => t.id));
+  selLegs().forEach(l => { seeds.add(l.a); if (l.b) seeds.add(l.b); });
+  if (!seeds.size) return null;
+  const net = networkOf([...seeds]);
+  if (net.length < 2) return null;
+  const set = new Set(net);
+  const all = net.every(id => sel.has(id)) && state.legs.every(l => !set.has(l.a) || sel.has(l.id))
+    && networkBoxes(net).every(b => sel.has(b.id));
+  return all ? null : net;
+}
 function renderPanel() {
   const right = document.getElementById('right');
   const ts = selTensors(), ls = selLegs(), xs = selTexts(), bs = selBoxes();
@@ -84,7 +115,8 @@ function renderPanel() {
   if (!ts.length && !ls.length && !xs.length && !bs.length) {
     s += `<p class="muted">Nothing selected.</p>
       <ul class="tips"><li>Click a tensor or a leg to select it; <b>Shift</b>-click to add more.</li>
-      <li>Drag on empty canvas to select an area.</li><li>Double-click a tensor to select its whole network.</li></ul>`;
+      <li>Drag on empty canvas to select an area.</li><li>Double-click a tensor or a leg to edit its text,
+      or empty canvas to add a circle.</li></ul>`;
   } else {
     const parts = [];
     if (real.length) parts.push(plural(real.length, 'tensor'));
@@ -98,25 +130,32 @@ function renderPanel() {
     // options in three groups, each led by a small picture: the selection, its tensors, its legs
     const group = (key, title, acts, cls = '') => acts.length
       ? `<div class="actgroup" data-group="${key}"><span class="acticon" title="${title}">${GROUP_ICONS[key]}</span><div class="actions${cls}">${acts.join('')}</div></div>` : '';
-    s += group('selection', 'Selection', [btn('duplicate', 'Duplicate'), btn('delete', 'Delete', 'data-danger')], ' two');
+    const selActs = [];
+    if (networkToSelect()) selActs.push(btn('selectNetwork', 'Select network', 'title="Select the whole network with all its legs"'));
+    // the usual ⌘D / ⌫ only in their tooltips: chips would not leave room for Select network on the same row
+    selActs.push(btn('duplicate', 'Duplicate', `title="Duplicate (${MOD_KEY}D)"`), btn('delete', DELETE_ICON, 'data-danger aria-label="Delete" title="Delete (⌫)"'));
+    s += group('selection', 'Selection', selActs);
     const tActs = [];
     if (real.length >= 2) {
-      tActs.push(btn('merge', 'Contract', 'title="Contract the selected tensors into the one selected last (it keeps its shape and place)"'));
+      tActs.push(btn('merge', 'Contract', 'title="Contract the selected tensors into the one selected last (it keeps its shape and place)" data-key="M"'));
       tActs.push(btn('matchSize', 'Match size', 'title="Scale the selected tensors to the size of the one selected first, keeping their proportions"'));
     }
     s += group('tensor', 'Tensor', tActs);
     const lActs = [];
-    if (ts.length >= 2) lActs.push(btn('connect', 'Contract via leg', 'title="Connect the selected tensors with legs, from tensor to tensor in the order you selected them"')); // anchors too
+    if (ts.length >= 2) lActs.push(btn('connect', 'Connect', 'title="Connect the selected tensors with legs, from tensor to tensor in the order you selected them" data-key="Space"')); // anchors too
     const openLs = ls.filter(l => !l.b);
-    if (ls.length === 2 && openLs.length === 2 && openLs[0].a !== openLs[1].a) lActs.push(btn('contractTogether', 'Connect', 'title="Join the two open legs into one link, from where they leave their tensors"'));
+    if (ls.length === 2 && openLs.length === 2 && openLs[0].a !== openLs[1].a) lActs.push(btn('contractTogether', ts.length >= 2 ? 'Connect legs' : 'Connect', `title="Join the two open legs into one link, from where they leave their tensors"${ts.length ? '' : ' data-key="Space"'}`));
     if (ls.length === 1 && openLs.length === 1 && ts.length === 1 && ts[0].id !== openLs[0].a) lActs.push(btn('contractVia', 'Contract via this leg'));
+    if (ls.length === 1 && ls[0].b && ts.length === 1 && ts[0].id !== ls[0].a && ts[0].id !== ls[0].b)
+      lActs.push(btn('putOnLink', 'Put tensor on link', 'title="Move the selected tensor to the middle of the link and put it in between"'));
     if (ls.length === 1 && ls[0].b && !ts.length) {
       lActs.push(btn('splitTensor', 'Add tensor on link'));
       lActs.push(btn('splitAnchor', 'Add anchor point', 'title="Insert a bend point you can drag around"'));
     }
+    if (ls.length === 1 && !ls[0].b && !ts.length) lActs.push(btn('splitTensor', 'Add tensor on leg', 'title="Put a new tensor on this open leg, linked to its tensor, with the open leg carrying on from it"'));
     if (ls.length) {
       lActs.push(btn('level', 'Level', 'title="Straighten the selected legs and line them up neatly, next to the legs that are not selected"'));
-      if (ls.some(l => l.bend)) lActs.push(btn('straighten', 'Straighten'));
+      if (ls.some(l => l.bend || (l.b && l.tan))) lActs.push(btn('straighten', 'Straighten'));
     }
     if (ls.some(l => l.b)) lActs.push(btn('cut', 'Cut', 'title="Cut each selected link into two open legs"'));
     s += group('leg', 'Leg', lActs);
@@ -135,7 +174,7 @@ function renderPanel() {
     for (const d of ['nw', 'n', 'ne', 'w', 'c', 'e', 'sw', 's', 'se']) {
       pad += d === 'c'
         ? `<div class="dircenter">${shapeIconSVG(real[0].shape, real[0].fill, 30)}</div>`
-        : `<button class="dirbtn" data-action="addLeg" data-dir="${d}" title="Add leg ${d.toUpperCase()}">${ARROWS[d]}</button>`;
+        : `<button class="dirbtn" data-action="addLeg" data-dir="${d}" title="Add leg ${d.toUpperCase()}"${LEG_KEYS[d] ? ` data-key="${LEG_KEYS[d]}"` : ''}>${ARROWS[d]}</button>`;
     }
     pad += `</div>`;
   }
@@ -150,53 +189,44 @@ function renderPanel() {
   if (real.length) {
     const t = real[0];
     let x = shapeGrid(t.shape, 'setShape');
-    x += row('Size', `${num('w', t.w, 'min="0" step="2" title="Width"')}<span class="x">×</span>${num('h', t.h, 'min="0" step="2" title="Height"')}`);
-    x += `<div class="sub">Color</div>${colorRow('fill', t.fill)}`;
-    x += `<div class="sub">Edge</div>${colorRow('stroke', t.stroke, { none: true })}`;
-    x += row('Width', num('sw', t.sw, 'min="0" step="0.2"'));
-    x += `<div class="sub">Turn</div><div class="iconrow">${iconBtn('rotL', 'rotL', 'Rotate left 90°')}${iconBtn('rotR', 'rotR', 'Rotate right 90°')}${iconBtn('flipV', 'flipV', 'Reflect vertically')}${iconBtn('flipH', 'flipH', 'Reflect horizontally')}${num('rot', t.rot || 0, 'step="15" class="angle" title="Angle in degrees"')}<span class="unit">°</span></div>`;
-    x += `<div class="sub">Text</div>${textField('tlabel', t.label.text, 'e.g. A, U^\\dagger, \\lambda_1')}`;
-    x += row('Font size', num('tsize', t.label.size, 'min="4" step="1"'));
-    x += row('Font color', colorChip('tlabel', t.label.color, { auto: true }));
+    if (real.length === 1) x += row('Size', `${num('w', t.w, 'min="0" step="2" title="Width"')}<span class="x">×</span>${num('h', t.h, 'min="0" step="2" title="Height"')}`);
+    // 7 colours + any → 4 + 4, edge: none + 6 + any → 4 + 4
+    x += colorPair(colorRow('fill', t.fill), 4, colorRow('stroke', t.stroke, { none: true, edge: true }), 4, num('sw', t.sw, 'min="0" step="0.2"'));
+    x += `<div class="sub">Turn</div><div class="iconrow">${iconBtn('rotL', 'rotL', 'Rotate left 90° (⇧R)')}${iconBtn('rotR', 'rotR', 'Rotate right 90° (R)')}${iconBtn('flipV', 'flipV', 'Reflect vertically')}${iconBtn('flipH', 'flipH', 'Reflect horizontally')}${num('rot', t.rot || 0, 'step="15" class="angle" title="Angle in degrees"')}<span class="unit">°</span></div>`;
+    x += textRows(textField('tlabel', t.label.text, 'e.g. U^\\dagger'), colorChip('tlabel', t.label.color, { auto: true }), num('tsize', t.label.size, 'min="4" step="1" title="Font size"'));
     h += section(real.length > 1 ? `Tensors (${real.length})` : 'Tensor', x);
   }
 
   /* LEG */
   if (ls.length) {
     const l = ls[0];
-    const allOpen = ls.every(q => !q.b), allLinks = ls.every(q => q.b);
-    let x = `<div class="sub">Text</div>${textField('llabel', l.label.text, 'e.g. \\chi, d, D_2')}`;
-    x += row('Font size', num('lsize', l.label.size, 'min="4" step="1"'));
-    x += row('Font color', colorChip('llabel', l.label.color));
-    x += row('Position', `<input type="range" data-prop="lt" min="0" max="${allOpen ? 1.4 : 1}" step="0.01" value="${l.label.t}">`);
-    x += row('Offset', `<input type="range" data-prop="loff" min="-${LEG_LABEL_MAX_OFF}" max="${LEG_LABEL_MAX_OFF}" step="1" value="${l.label.off}">`);
-    x += `<div class="actions">${btn('flipLabel', 'Label to other side')}</div>`;
-    x += `<div class="sub">Line</div>${colorRow('legColor', l.color)}`;
+    const allOpen = ls.every(q => !q.b);
+    // the line first (colour, width, length), its text last
+    let x = `<div class="sub">Color</div>${colorRow('legColor', l.color, { edge: true })}`;
     x += row('Width', num('lw', l.sw, 'min="0.2" step="0.2"') + `<label class="tick small"><input type="checkbox" data-prop="dash"${l.dash ? ' checked' : ''}> dashed</label>`);
-    if (allLinks) x += row('Bend', `<input type="range" data-prop="bend" min="-80" max="80" step="1" value="${l.bend}">`);
     if (allOpen) x += row('Length', num('llen', Math.hypot(l.end[0], l.end[1]), 'min="4" step="2"'));
+    x += textRows(textField('llabel', l.label.text, 'e.g. \\chi'), colorChip('llabel', l.label.color), num('lsize', l.label.size, 'min="4" step="1" title="Font size"'));
     h += section(ls.length > 1 ? `Lines (${ls.length})` : 'Lines', x);
   }
 
   /* CONTRACT BOX */
   if (bs.length) {
     const b = bs[0];
-    let x = `<div class="sub">Color</div><div class="swatches">`;
-    for (const c of PALETTE) x += `<button class="sw pale${sameColor(c, b.color) ? ' on' : ''}" style="background:${paleOf(c)};--c:${c}" data-field="boxColor" data-color="${c}" title="pale ${colorName(c)}"></button>`;
+    // pale fills, each with a dashed edge like a little contract box
+    let pale = `<div class="swatches">`;
+    for (const c of PALETTE) pale += `<button class="sw pale${sameColor(c, b.color) ? ' on' : ''}" style="background:${paleOf(c)};--c:${c}" data-field="boxColor" data-color="${c}" title="pale ${colorName(c)}"></button>`;
     const custom = !PALETTE.some(c => sameColor(c, b.color));
-    x += `<label class="sw custom${custom ? ' on' : ''}" title="Pick any colour"${custom ? ` style="background:${paleOf(b.color)}"` : ''}><input type="color" data-field="boxColor" value="${colorToHex(b.color)}"></label></div>`;
-    x += `<div class="sub">Edge</div>${colorRow('boxStroke', b.stroke || BOX_EDGE)}`;
-    x += row('Width', num('boxsw', b.sw, 'min="0.5" step="0.5"'));
+    pale += pickSwatch('boxColor', custom ? b.color : null, b.color, custom ? paleOf(b.color) : null) + '</div>';
+    // 4 pale colours + any → 3 + 2, edge: 6 + any → 4 + 3
+    const x = colorPair(pale, 3, colorRow('boxStroke', b.stroke || BOX_EDGE, { edge: true }), 4, num('boxsw', b.sw, 'min="0.5" step="0.5"'));
     h += section(bs.length > 1 ? `Contract box (${bs.length})` : 'Contract box', x);
   }
 
   /* TEXT */
   if (xs.length) {
     const t = xs[0];
-    let x = textField('text', t.text, 'Text');
-    x += row('Font size', num('xsize', t.size, 'min="4" step="1"'));
+    let x = textRows(textField('text', t.text, 'Text'), colorChip('textColor', t.color), num('xsize', t.size, 'min="4" step="1" title="Font size"'));
     x += row('Angle', `${num('xrot', t.rot || 0, 'step="15" class="angle" title="Angle in degrees"')}<span class="unit">°</span>`);
-    x += row('Font color', colorChip('textColor', t.color));
     h += section('Text', x);
   }
 
@@ -220,17 +250,19 @@ const PROPS = {
   w: v => selTensors().filter(t => !isAnchor(t)).forEach(t => (t.w = Math.max(0, +v))),
   h: v => selTensors().filter(t => !isAnchor(t)).forEach(t => (t.h = Math.max(0, +v))),
   sw: v => selTensors().forEach(t => (t.sw = Math.max(0, +v))),
-  rot: v => setRotation(selTensors().map(t => t.id), +v || 0),
+  rot: v => {
+    if (!selIsGroup()) return setRotation(selTensors().map(t => t.id), +v || 0);
+    // a group turns as a whole, so that the first tensor ends up at this angle
+    const t0 = selTensors().find(t => !isAnchor(t)) || selTensors()[0], deg = (+v || 0) - (t0.rot || 0);
+    if (Math.abs(deg) > 1e-9) turnSelection(deg);
+  },
   tlabel: v => selTensors().filter(t => !isAnchor(t)).forEach(t => (t.label.text = v)),
   tsize: v => selTensors().forEach(t => (t.label.size = Math.max(4, +v || FONT_SIZE))),
   llabel: v => selLegs().forEach(l => (l.label.text = v)),
   lsize: v => selLegs().forEach(l => (l.label.size = Math.max(4, +v || LEG_FONT_SIZE))),
-  lt: v => selLegs().forEach(l => (l.label.t = +v)),
-  loff: v => selLegs().forEach(l => (l.label.off = +v)),
   lw: v => selLegs().forEach(l => (l.sw = Math.max(0.2, +v))),
   dash: (v, el) => selLegs().forEach(l => (l.dash = el.checked)),
   boxsw: v => selBoxes().forEach(b => (b.sw = Math.max(0.5, +v || BOX_SW))),
-  bend: v => selLegs().filter(l => l.b).forEach(l => (l.bend = +v)),
   llen: v => selLegs().filter(l => !l.b).forEach(l => { const d = norm(l.end); l.end = [d[0] * Math.max(4, +v), d[1] * Math.max(4, +v)]; }),
   text: v => selTexts().forEach(x => (x.text = v)),
   xsize: v => selTexts().forEach(x => (x.size = Math.max(4, +v || FONT_SIZE))),
@@ -264,7 +296,8 @@ const ACTIONS = {
   },
   contractTogether: () => { const ls = selLegs(); const n = contractTogether(ls[0].id, ls[1].id); sel.clear(); if (n) sel.add(n.id); },
   contractVia: () => { const n = contractViaLeg(selLegs()[0].id, selTensors()[0].id); sel.clear(); if (n) sel.add(n.id); },
-  splitTensor: () => { const t = splitLink(selLegs()[0].id, 'circle'); sel.clear(); if (t) sel.add(t.id); },
+  splitTensor: () => { const l = selLegs()[0], t = l.b ? splitLink(l.id, 'circle') : splitOpenLeg(l.id, 'circle'); sel.clear(); if (t) sel.add(t.id); },
+  putOnLink: () => { const t = putOnLink(selTensors()[0].id, selLegs()[0].id); sel.clear(); if (t) sel.add(t.id); },
   splitAnchor: () => { const t = splitLink(selLegs()[0].id, 'point'); sel.clear(); if (t) sel.add(t.id); },
   straighten: () => straightenLegs(selLegs().map(l => l.id)),
   level: () => levelLegs(selLegs().map(l => l.id)),
@@ -276,15 +309,16 @@ const ACTIONS = {
     selTensors().filter(t => !isAnchor(t)).forEach(t => {
       const wasDot = isDot(t);
       t.shape = key; t.w = def.w; t.h = def.h;
-      if (key === 'dot') { t.fill = '#111111'; t.stroke = 'none'; }
+      if (key === 'dot') { t.fill = 'black'; t.stroke = 'none'; }
       else if (wasDot) { t.fill = settings.newFill; t.stroke = settings.edge; }
     });
   },
-  rotL: () => rotateTensors(selTensors().map(t => t.id), -90),
-  rotR: () => rotateTensors(selTensors().map(t => t.id), 90),
-  flipH: () => flipTensors(selTensors().map(t => t.id), 'h'),
-  flipV: () => flipTensors(selTensors().map(t => t.id), 'v'),
-  flipLabel: () => selLegs().forEach(l => (l.label.off = -l.label.off))
+  // one object turns in place; a group turns / reflects as a whole about its centre
+  rotL: () => selIsGroup() ? turnSelection(-90) : rotateTensors(selTensors().map(t => t.id), -90),
+  rotR: () => selIsGroup() ? turnSelection(90) : rotateTensors(selTensors().map(t => t.id), 90),
+  flipH: () => selIsGroup() ? flipSelection('h') : flipTensors(selTensors().map(t => t.id), 'h'),
+  flipV: () => selIsGroup() ? flipSelection('v') : flipTensors(selTensors().map(t => t.id), 'v'),
+  selectNetwork: () => { const net = networkToSelect(); if (net) selectNetwork(net); }
 };
 
 function duplicateSelection() {
@@ -314,11 +348,6 @@ function initRightPanel() {
 function bindInputs(root) {
   root.addEventListener('input', e => {
     const el = e.target;
-    if (el.type === 'color' && el.dataset.field) {
-      COLOR_FIELDS[el.dataset.field](el.value);
-      renderCanvas();
-      return;
-    }
     if (el.dataset.prop && PROPS[el.dataset.prop] && el.type !== 'checkbox') {
       PROPS[el.dataset.prop](el.value, el);
       renderCanvas();
@@ -326,11 +355,6 @@ function bindInputs(root) {
   });
   root.addEventListener('change', e => {
     const el = e.target;
-    if (el.type === 'color' && el.dataset.field) {
-      COLOR_FIELDS[el.dataset.field](el.value);
-      commit(); refreshAll();
-      return;
-    }
     if (el.dataset.prop && PROPS[el.dataset.prop]) {
       PROPS[el.dataset.prop](el.value, el);
       commit();
@@ -348,7 +372,16 @@ function focusTextField() {
   if (el) { el.focus(); el.select(); }
 }
 
-/* ---------- colour menu for colour chips ---------- */
+/* ---------- pop-up menus next to a button: the colour menu of chips, the picker for any colour ---------- */
+/* below the anchor, or above it when there is no room; always inside the window */
+function placePop(pop, anchor) {
+  const r = anchor.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
+  pop.style.left = Math.max(8, Math.min(window.innerWidth - pw - 8, r.left)) + 'px';
+  const below = r.bottom + 6 + ph <= window.innerHeight - 8;
+  pop.style.top = Math.max(8, below ? r.bottom + 6 : r.top - ph - 6) + 'px';
+}
+
+/* the colour menu of a colour chip (text colours): the palette in a pop-up */
 let colorPopField = null;
 function openColorPop(chip) {
   const pop = document.getElementById('colorPop');
@@ -357,10 +390,7 @@ function openColorPop(chip) {
   const cur = chip.dataset.current === '' ? null : chip.dataset.current;
   pop.innerHTML = colorRow(colorPopField, cur, { auto: !!chip.dataset.auto });
   pop.classList.remove('hidden');
-  const r = chip.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
-  pop.style.left = Math.max(8, Math.min(window.innerWidth - pw - 8, r.left)) + 'px';
-  const below = r.bottom + 6 + ph <= window.innerHeight - 8;
-  pop.style.top = Math.max(8, below ? r.bottom + 6 : r.top - ph - 6) + 'px';
+  placePop(pop, chip);
 }
 function closeColorPop() { document.getElementById('colorPop').classList.add('hidden'); colorPopField = null; }
 function initColorPop() {
@@ -371,14 +401,92 @@ function initColorPop() {
     COLOR_FIELDS[sw.dataset.field](sw.dataset.color);
     closeColorPop(); commit(); refreshAll();
   });
-  pop.addEventListener('input', e => {
-    if (e.target.type === 'color') { COLOR_FIELDS[e.target.dataset.field](e.target.value); renderCanvas(); }
-  });
-  pop.addEventListener('change', e => {
-    if (e.target.type === 'color') { COLOR_FIELDS[e.target.dataset.field](e.target.value); closeColorPop(); commit(); refreshAll(); }
-  });
   document.addEventListener('mousedown', e => {
     if (!pop.classList.contains('hidden') && !e.target.closest('#colorPop') && !e.target.closest('[data-colorpop]')) closeColorPop();
+  });
+  initPicker();
+}
+
+/* the picker for any colour: saturation / brightness square, hue bar and ONE hex field (#rrggbb), used by every
+   "Pick any colour" swatch (tensors, edges, lines, boxes, new tensors, the colour menu of chips); the browser's own
+   colour input is not used: its R / G / B fields cannot be turned into a single hex field */
+let picker = null; // { field, h, s, v }
+function openPicker(btn) {
+  const pop = document.getElementById('pickPop');
+  if (picker && picker.field === btn.dataset.pick) { closePicker(); return; }
+  closeColorPop();
+  const [h, s, v] = hexToHsv(parseHex(btn.dataset.value) || '#888888');
+  picker = { field: btn.dataset.pick, h, s, v };
+  pop.innerHTML = '<div class="pick-sv"><span class="pick-dot"></span></div><div class="pick-hue"><span class="pick-dot"></span></div>'
+    + '<div class="pick-row"><span class="pick-now"></span><input type="text" class="pick-hex" maxlength="7" spellcheck="false" aria-label="Hex colour" title="Hex colour, e.g. #7b68ee"></div>';
+  pop.classList.remove('hidden');
+  placePop(pop, btn);
+  drawPicker(true);
+  const hx = pop.querySelector('.pick-hex');
+  hx.focus(); hx.select();
+}
+function closePicker() { document.getElementById('pickPop').classList.add('hidden'); picker = null; }
+const pickerHex = () => hsvToHex(picker.h, picker.s, picker.v);
+function drawPicker(withField) {
+  const pop = document.getElementById('pickPop'), hex = pickerHex();
+  pop.querySelector('.pick-sv').style.backgroundColor = hsvToHex(picker.h, 1, 1);
+  const sd = pop.querySelector('.pick-sv .pick-dot');
+  sd.style.left = picker.s * 100 + '%'; sd.style.top = (1 - picker.v) * 100 + '%'; sd.style.background = hex;
+  const hd = pop.querySelector('.pick-hue .pick-dot');
+  hd.style.left = picker.h / 360 * 100 + '%'; hd.style.background = hsvToHex(picker.h, 1, 1);
+  pop.querySelector('.pick-now').style.background = hex;
+  if (withField) { const f = pop.querySelector('.pick-hex'); f.value = hex; f.classList.remove('bad'); }
+}
+function applyPicked(hex, done) {
+  COLOR_FIELDS[picker.field](hex);
+  if (done) { commit(); refreshAll(); } else renderCanvas();
+}
+function initPicker() {
+  const pop = document.getElementById('pickPop');
+  document.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b) openPicker(b); });
+  document.addEventListener('mousedown', e => {
+    if (picker && !e.target.closest('#pickPop') && !e.target.closest('[data-pick]')) closePicker();
+  });
+  // drag in the square (saturation →, brightness ↑) or along the hue bar; the colour follows live, one undo step
+  let dragging = null;
+  const at = e => {
+    const r = dragging.getBoundingClientRect(), x = clamp((e.clientX - r.left) / r.width, 0, 1), y = clamp((e.clientY - r.top) / r.height, 0, 1);
+    if (dragging.classList.contains('pick-sv')) { picker.s = x; picker.v = 1 - y; } else picker.h = x * 360;
+    drawPicker(true);
+    applyPicked(pickerHex(), false);
+  };
+  pop.addEventListener('pointerdown', e => {
+    const area = e.target.closest('.pick-sv, .pick-hue');
+    if (!area || !picker) return;
+    e.preventDefault();
+    dragging = area;
+    try { area.setPointerCapture(e.pointerId); } catch (_) { /* pointer already gone */ }
+    at(e);
+  });
+  pop.addEventListener('pointermove', e => { if (dragging && picker) at(e); });
+  const end = () => { if (dragging && picker) applyPicked(pickerHex(), true); dragging = null; };
+  pop.addEventListener('pointerup', end);
+  pop.addEventListener('pointercancel', end);
+  // the hex field: applied as you type once it is a full colour; Enter (or leaving it) keeps it, Escape closes
+  pop.addEventListener('input', e => {
+    if (!e.target.matches('.pick-hex') || !picker) return;
+    const hex = parseHex(e.target.value);
+    e.target.classList.toggle('bad', !hex && e.target.value.trim() !== '');
+    if (!hex) return;
+    [picker.h, picker.s, picker.v] = hexToHsv(hex);
+    drawPicker(false);
+    applyPicked(hex, false);
+  });
+  pop.addEventListener('change', e => {
+    if (!e.target.matches('.pick-hex') || !picker) return;
+    const hex = parseHex(e.target.value);
+    if (hex) applyPicked(hex, true);
+    drawPicker(true);
+  });
+  pop.addEventListener('keydown', e => {
+    if (!e.target.matches('.pick-hex')) return;
+    if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); closePicker(); }
+    if (e.key === 'Escape') { e.stopPropagation(); closePicker(); }
   });
 }
 
@@ -389,7 +497,7 @@ const NET_COLORS = { mps: 'mediumslateblue', mpo: 'tomato', peps: 'olive', ttn: 
 function netOptions(type, sample = {}) {
   const val = (id, lo, hi, def) => clamp(Math.round(+document.getElementById(id).value || def), lo, hi);
   return Object.assign({
-    type, style: type === 'mpo' ? 'square' : 'circle', phys: 'up', pbc: false, physOn: true, fill: NET_COLORS[type],
+    type, fill: NET_COLORS[type],
     n: val(type === 'mpo' ? 'netMpoN' : 'netMpsN', 2, 40, 5),
     lx: val('netLx', 1, 20, 4), ly: val('netLy', 1, 20, 3),
     depth: val('netDepth', 1, 6, 3)
@@ -520,9 +628,6 @@ function initLeftPanel() {
   left.addEventListener('click', e => {
     const sw = e.target.closest('.sw[data-color]');
     if (sw) { COLOR_FIELDS[sw.dataset.field](sw.dataset.color); return; }
-  });
-  left.addEventListener('input', e => {
-    if (e.target.type === 'color' && e.target.dataset.field) COLOR_FIELDS[e.target.dataset.field](e.target.value);
   });
   left.addEventListener('keydown', e => {
     if (e.key === 'Enter' && e.target.matches('.netfields input')) e.target.closest('.netrow').querySelector('.neticon').click();

@@ -88,6 +88,8 @@ function initKeys() {
     const mod = e.metaKey || e.ctrlKey;
     if (e.key === 'Escape') {
       closeColorPop();
+      if (drag && drag.mode === 'placeleg') { cancelPlaceLeg(); return; }
+      if (picker) { closePicker(); return; }
       if (drawMode) { setDrawMode(false); return; }
       if (typingInField(e)) { e.target.blur(); return; }
       sel.clear(); refreshAll(); return;
@@ -101,7 +103,18 @@ function initKeys() {
     if (mod && e.key.toLowerCase() === 'y') { if (typingInField(e)) return; e.preventDefault(); redo(); return; }
     if (typingInField(e)) return;
 
-    if (e.key === ' ') { spaceDown = true; svgEl.classList.add('panready'); e.preventDefault(); return; }
+    if (e.key === ' ') {
+      // Space connects (two open legs of different tensors are joined, 2+ tensors chained in picking order);
+      // with nothing to connect, holding it lets a drag pan
+      e.preventDefault();
+      const open = selLegs().filter(l => !l.b);
+      const legs = selLegs().length === 2 && open.length === 2 && open[0].a !== open[1].a && !selTensors().length;
+      if (legs || selTensors().length >= 2) {
+        if (!e.repeat) { (legs ? ACTIONS.contractTogether : ACTIONS.connect)(); commit(); refreshAll(); }
+        return;
+      }
+      spaceDown = true; svgEl.classList.add('panready'); return;
+    }
     if (e.key === 'Delete' || e.key === 'Backspace') {
       if (!sel.size) return;
       e.preventDefault(); deleteIds([...sel]); sel.clear(); commit(); refreshAll(); return;
@@ -152,7 +165,10 @@ function initKeys() {
     if (k === '=' || k === '+') { zoomCenter(1.25); return; }
     if (k === '-') { zoomCenter(0.8); return; }
     if (k === 't' || e.key === 'Enter') { if (sel.size) { e.preventDefault(); focusTextField(); } return; }
-    if (k === 'r' && selTensors().length) { rotateTensors(selTensors().map(t => t.id), e.shiftKey ? -90 : 90); commit(); refreshAll(); return; }
+    // W A S D: a leg up / left / down / right on each selected tensor
+    const wasd = { w: 'n', a: 'w', s: 's', d: 'e' };
+    if (wasd[k] && selTensors().some(t => !isAnchor(t))) { e.preventDefault(); ACTIONS.addLeg({ dataset: { dir: wasd[k] } }); commit(); refreshAll(); return; }
+    if (k === 'r' && selTensors().length) { (e.shiftKey ? ACTIONS.rotL : ACTIONS.rotR)(); commit(); refreshAll(); return; }
     if (k === 'c' && selTensors().length >= 2) { ACTIONS.connect(); commit(); refreshAll(); return; }
     if (k === 'm' && selTensors().length >= 2) { ACTIONS.merge(); commit(); refreshAll(); return; }
   });

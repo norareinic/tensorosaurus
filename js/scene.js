@@ -4,6 +4,7 @@
    text item: {kind:'text', id, role, x, y, size, color, runs, rot?}   (x,y = visual centre; rot in degrees about it)  */
 
 function legCmds(g) {
+  if (g.k) return [['M', g.p0[0], g.p0[1]], ['C', g.k[0][0], g.k[0][1], g.k[1][0], g.k[1][1], g.p1[0], g.p1[1]]];
   if (!g.c) return [['M', g.p0[0], g.p0[1]], ['L', g.p1[0], g.p1[1]]];
   const c1 = [g.p0[0] + 2 / 3 * (g.c[0] - g.p0[0]), g.p0[1] + 2 / 3 * (g.c[1] - g.p0[1])];
   const c2 = [g.p1[0] + 2 / 3 * (g.c[0] - g.p1[0]), g.p1[1] + 2 / 3 * (g.c[1] - g.p1[1])];

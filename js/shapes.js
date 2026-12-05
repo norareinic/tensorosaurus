@@ -182,7 +182,7 @@ function shapeIconSVG(key, fill = 'mediumslateblue', size = 30) {
   w *= k; h *= k;
   if (key === 'dot') { w = 10; h = 10; }
   const cmds = transformCmds(def.cmds(w, h), (x, y) => [x + size / 2, y + size / 2]);
-  const stroke = key === 'dot' ? '' : ` stroke="#222" stroke-width="${ICON_EDGE}" stroke-linejoin="round"`;
-  const f = key === 'dot' ? '#111' : fill;
+  const stroke = key === 'dot' ? '' : ` stroke="#000" stroke-width="${ICON_EDGE}" stroke-linejoin="round"`;
+  const f = key === 'dot' ? '#000' : fill;
   return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><path d="${cmdsToD(cmds)}" fill="${f}"${stroke}/></svg>`;
 }

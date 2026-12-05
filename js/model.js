@@ -1,8 +1,10 @@
 'use strict';
 /* ---------- Document model, operations and undo history ----------
    tensor: {id:'t…', x, y, shape, w, h, rot, fh, fv, fill, stroke, sw, label:{text,size,color|null}}
-   leg:    {id:'l…', a, b|null, aoA:[x,y], aoB:[x,y], end:[dx,dy]|null, bend, color, sw, dash,
+   leg:    {id:'l…', a, b|null, aoA:[x,y], aoB:[x,y], end:[dx,dy]|null, bend, tan:[[ux,uy],[ux,uy]]|null, color, sw, dash,
             label:{text, t, off, size, color}}
+           tan (links only): a curve that leaves A along tan[0] and B along tan[1] (unit vectors, turned and mirrored
+           with their tensor), as made by Connect from the directions of the two open legs; bend is then unused
            b === null  -> open leg, free end at A + aoA + end
            Legs are drawn from the tensor's edge. aoA/aoB say where:
              [0,0]            aim from the centre at the other end (follows the tensors around)
@@ -12,13 +14,18 @@
    box:    {id:'b…', shape:'round'|'hand', pts:[[x,y]…], r, color, sw, dash}   contract box: a closed outline,
            filled with a pale version of color and edged in color; drawn below everything                                                      */
 
-const DOC_VERSION = 4;
+const DOC_VERSION = 6;
 const LEG_LABEL_OFF = 24; // how far a leg label sits from its leg, pt
-const LEG_LABEL_MAX_OFF = 64; // the Offset slider goes this far either side
+const LEG_LABEL_MAX_OFF = 64; // a dragged leg label goes at most this far either side
 /* bring older drawings up to date:
    before 2: 13 / 14 px tensor labels and text become 22 px, 12 px leg labels 28 px;  before 3: the CSS 'gold' becomes our yellow #ffc400;
-   before 4: leg labels still at the old 22 px default become 28 px, and move from 16 to 24 pt off the leg */
+   before 4: leg labels still at the old 22 px default become 28 px, and move from 16 to 24 pt off the leg;
+   before 5: the old near-black defaults (#222222 for edges, legs and text, #111111 for dots) become true black,
+   so the palette shows them as black and not as a custom colour;  before 6: legs get tan (null: straight or bent) */
+const OLD_BLACKS = ['#222', '#222222', '#111', '#111111'];
+const toBlack = c => (typeof c === 'string' && OLD_BLACKS.includes(c.toLowerCase()) ? 'black' : c);
 function upgradeDoc(d, from) {
+  if (from < 6) d.legs.forEach(l => { if (!('tan' in l)) l.tan = null; });
   if (from < 2) {
     d.tensors.forEach(t => { if (t.label && t.label.size === 13) t.label.size = FONT_SIZE; });
     d.legs.forEach(l => { if (l.label && l.label.size === 12) { l.label.size = LEG_FONT_SIZE; if (l.label.off === 10) l.label.off = LEG_LABEL_OFF; } });
@@ -37,6 +44,12 @@ function upgradeDoc(d, from) {
       if (Math.abs(l.label.off) === 16) l.label.off = Math.sign(l.label.off) * LEG_LABEL_OFF;
     });
   }
+  if (from < 5) {
+    d.tensors.forEach(t => { t.fill = toBlack(t.fill); t.stroke = toBlack(t.stroke); if (t.label) t.label.color = toBlack(t.label.color); });
+    d.legs.forEach(l => { l.color = toBlack(l.color); if (l.label) l.label.color = toBlack(l.label.color); });
+    (d.texts || []).forEach(x => { x.color = toBlack(x.color); });
+    (d.boxes || []).forEach(b => { b.stroke = toBlack(b.stroke); });
+  }
 }
 function newState() {
   return { v: DOC_VERSION, tensors: [], legs: [], texts: [], boxes: [], nextId: 1 };
@@ -44,17 +57,17 @@ function newState() {
 let state = newState();
 const sel = new Set();
 
-const settings = {
+const defaultSettings = () => ({
   snap: true, white: false, selOnly: true,
   newFill: 'mediumslateblue',
-  edge: '#222222', edgeW: 4,
+  edge: 'black', edgeW: 4,
   projName: ''
-};
+});
+const settings = defaultSettings();
 /* settings remembered between visits (styling defaults are not, so new defaults take effect) */
 const SAVED_SETTINGS = ['snap', 'white', 'selOnly', 'newFill', 'projName'];
 const SETTINGS_VERSION = 2; // 2: snap became on by default
-const DEFAULT_SETTINGS = Object.freeze(Object.assign({}, settings));
-const LEG_OUT = 24; // how far an open leg sticks out of a circle: free ends land on the dot grid
+const LEG_OUT = 36; // every new open leg is 1½ grid steps long, from the tensor edge to its free end
 
 const uid = p => p + (state.nextId++);
 const T = id => state.tensors.find(t => t.id === id);
@@ -134,14 +147,14 @@ function addTensor(props = {}) {
     fill: settings.newFill, stroke: settings.edge, sw: settings.edgeW,
     label: { text: '', size: FONT_SIZE, color: null }
   };
-  if (shape === 'dot') { t.fill = '#111111'; t.stroke = 'none'; }
+  if (shape === 'dot') { t.fill = 'black'; t.stroke = 'none'; }
   Object.assign(t, props);
   if (props.label) t.label = Object.assign({ text: '', size: FONT_SIZE, color: null }, props.label);
   state.tensors.push(t);
   return t;
 }
 function newLegLabel(open) {
-  return { text: '', t: open ? 0.78 : 0.5, off: LEG_LABEL_OFF, size: LEG_FONT_SIZE, color: '#222222' };
+  return { text: '', t: open ? 0.78 : 0.5, off: LEG_LABEL_OFF, size: LEG_FONT_SIZE, color: 'black' };
 }
 function linksBetween(a, b) {
   return state.legs.filter(l => l.b && ((l.a === a && l.b === b) || (l.a === b && l.b === a)));
@@ -151,7 +164,7 @@ function addLink(a, b, props = {}) {
   const n = linksBetween(a, b).length;
   const bends = [0, 16, -16, 32, -32, 48, -48];
   const l = {
-    id: uid('l'), a, b, aoA: [0, 0], aoB: [0, 0], end: null, bend: bends[n] || 0,
+    id: uid('l'), a, b, aoA: [0, 0], aoB: [0, 0], end: null, bend: bends[n] || 0, tan: null,
     color: settings.edge, sw: settings.edgeW, dash: false, label: newLegLabel(false)
   };
   Object.assign(l, props);
@@ -164,14 +177,18 @@ const DIRS = {
   nw: [-Math.SQRT1_2, -Math.SQRT1_2], ne: [Math.SQRT1_2, -Math.SQRT1_2],
   sw: [-Math.SQRT1_2, Math.SQRT1_2], se: [Math.SQRT1_2, Math.SQRT1_2]
 };
-function legLength(t, d) { return shapeExtent(t, d) + (isDot(t) ? 22 : LEG_OUT); }
+/* from the centre to the free end: where the leg leaves the real outline (rounded corners too), then LEG_OUT more */
+function legLength(t, d) {
+  const s = isAnchor(t) ? 0 : outlineExit(t, [t.x, t.y], d);
+  return (s == null ? shapeExtent(t, d) : s) + LEG_OUT;
+}
 function addOpenLeg(tid, dir, props = {}) {
   const t = T(tid);
   if (!t) return null;
   const d = norm(typeof dir === 'string' ? DIRS[dir] : dir);
   const len = props.len || legLength(t, d);
   const l = {
-    id: uid('l'), a: tid, b: null, aoA: [0, 0], aoB: [0, 0], end: [d[0] * len, d[1] * len], bend: 0,
+    id: uid('l'), a: tid, b: null, aoA: [0, 0], aoB: [0, 0], end: [d[0] * len, d[1] * len], bend: 0, tan: null,
     color: settings.edge, sw: settings.edgeW, dash: false, label: newLegLabel(true)
   };
   delete props.len;
@@ -179,6 +196,12 @@ function addOpenLeg(tid, dir, props = {}) {
   state.legs.push(l);
   return l;
 }
+function addText(props = {}) {
+  const x = Object.assign({ id: uid('x'), x: 0, y: 0, text: 'text', size: FONT_SIZE, color: 'black' }, props);
+  state.texts.push(x);
+  return x;
+}
+
 /* ---------- contract boxes ---------- */
 const BOX_PAD = 14;   // room between a fitted box and the tensors in it, pt
 const BOX_SW = 3;     // edge width
@@ -221,15 +244,10 @@ function pointInPoly(p, pts) {
 }
 /* a tensor is in a box when its centre is */
 const tensorsInBox = b => state.tensors.filter(t => pointInPoly([t.x, t.y], b.pts));
-/* points around each tensor, BOX_PAD outside its edge */
-function boxRing(t) {
-  const out = [];
-  for (let i = 0; i < 32; i++) {
-    const a = i / 32 * 2 * Math.PI, d = [Math.cos(a), Math.sin(a)];
-    const e = isAnchor(t) ? [t.x, t.y] : edgePoint(t, d), g = BOX_PAD + (isAnchor(t) ? 0 : (t.sw || 0) / 2);
-    out.push([e[0] + d[0] * g, e[1] + d[1] * g]);
-  }
-  return out;
+/* contract boxes that belong to a network (tensor ids): something inside, and everything inside is in it */
+function networkBoxes(net) {
+  const set = new Set(net);
+  return state.boxes.filter(b => { const ins = tensorsInBox(b); return ins.length && ins.every(t => set.has(t.id)); });
 }
 
 /* ---------- fitted boxes ----------
@@ -289,7 +307,8 @@ function fitParts(ts, oldPts = null) {
     const A = T(l.a), B = T(l.b), g = legGeom(l);
     if (!g) continue;
     const line = [[A.x, A.y]];
-    for (let i = 0; i <= (g.c ? 16 : 1); i++) line.push(geomAt(g, i / (g.c ? 16 : 1)).p);
+    const n = g.c || g.k ? 16 : 1;
+    for (let i = 0; i <= n; i++) line.push(geomAt(g, i / n).p);
     line.push([B.x, B.y]);
     band(line, width(A, B));
     join(l.a, l.b);
@@ -473,14 +492,10 @@ function smoothLoop(pts, spacing = 6, passes = 30) {
   return q;
 }
 
-function addText(props = {}) {
-  const x = Object.assign({ id: uid('x'), x: 0, y: 0, text: 'text', size: FONT_SIZE, color: '#222222' }, props);
-  state.texts.push(x);
-  return x;
-}
 
 /* ---------- geometry of legs ---------- */
-/* aim points of a leg (tensor centre + offset, or the free end) and its bend control point */
+/* aim points of a leg (tensor centre + offset, or the free end), its bend control point, and the points each end
+   leaves towards (ta from A, tb from B) */
 function legAims(l) {
   const A = T(l.a);
   if (!A) return null;
@@ -497,7 +512,11 @@ function legAims(l) {
     const n = [-d[1] / len, d[0] / len];
     c = [(q0[0] + q1[0]) / 2 + n[0] * l.bend * 2, (q0[1] + q1[1]) / 2 + n[1] * l.bend * 2];
   }
-  return { A, B, q0, q1, c };
+  const tan = B && l.tan ? l.tan : null;
+  if (tan) c = null;
+  const ta = c || (tan ? [q0[0] + tan[0][0] * 100, q0[1] + tan[0][1] * 100] : q1);
+  const tb = c || (tan ? [q1[0] + tan[1][0] * 100, q1[1] + tan[1][1] * 100] : q0);
+  return { A, B, q0, q1, c, tan, ta, tb };
 }
 /* where a leg leaves tensor t: ao is its offset, toward the next point along the leg */
 function attachPoint(t, ao, toward) {
@@ -513,11 +532,16 @@ function attachPoint(t, ao, toward) {
 function legGeom(l) {
   const r = legAims(l);
   if (!r) return null;
-  const p0 = attachPoint(r.A, l.aoA, r.c || r.q1);
-  const p1 = r.B ? attachPoint(r.B, l.aoB, r.c || r.q0) : r.q1;
+  const p0 = attachPoint(r.A, l.aoA, r.ta);
+  const p1 = r.B ? attachPoint(r.B, l.aoB, r.tb) : r.q1;
+  if (r.tan) { // a cubic whose handles stick out along the two directions, ~0.4 of the distance between the ends
+    const k = 0.4 * Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), [u, v] = r.tan;
+    return { p0, p1, c: null, k: [[p0[0] + u[0] * k, p0[1] + u[1] * k], [p1[0] + v[0] * k, p1[1] + v[1] * k]] };
+  }
   return { p0, p1, c: r.c };
 }
 function geomAt(g, t) {
+  if (g.k) return { p: cubicAt(g.p0, g.k[0], g.k[1], g.p1, t), d: norm(cubicTan(g.p0, g.k[0], g.k[1], g.p1, t)) };
   if (g.c) return { p: quadAt(g.p0, g.c, g.p1, t), d: norm(quadTan(g.p0, g.c, g.p1, t)) };
   return { p: [g.p0[0] + (g.p1[0] - g.p0[0]) * t, g.p0[1] + (g.p1[1] - g.p0[1]) * t], d: norm([g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]]) };
 }
@@ -534,14 +558,14 @@ function legLabelPos(l, g = legGeom(l)) {
 }
 function projectOnLeg(l, m) {
   const g = legGeom(l);
-  if (!g.c) {
+  if (!g.c && !g.k) {
     const d = [g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]];
     const t = ((m[0] - g.p0[0]) * d[0] + (m[1] - g.p0[1]) * d[1]) / ((d[0] ** 2 + d[1] ** 2) || 1);
     return l.b ? clamp(t, 0, 1) : clamp(t, 0, 1.4);
   }
   let best = 0.5, bd = Infinity;
   for (let i = 0; i <= 100; i++) {
-    const p = quadAt(g.p0, g.c, g.p1, i / 100);
+    const p = geomAt(g, i / 100).p;
     const dd = (p[0] - m[0]) ** 2 + (p[1] - m[1]) ** 2;
     if (dd < bd) { bd = dd; best = i / 100; }
   }
@@ -666,14 +690,14 @@ function levelLinks(ids) {
   for (const [k, ls] of groups) {
     const [a, b] = k.split(' ').map(T);
     const len = Math.hypot(b.x - a.x, b.y - a.y);
-    if (len < 1e-6) { ls.forEach(l => (l.bend = 0)); continue; }
+    if (len < 1e-6) { ls.forEach(l => { l.bend = 0; l.tan = null; }); continue; }
     const u = [(b.x - a.x) / len, (b.y - a.y) / len], n = [-u[1], u[0]], mid = [(a.x + b.x) / 2, (a.y + b.y) / 2];
     const off = l => { const p = geomAt(legGeom(l), 0.5).p; return (p[0] - mid[0]) * n[0] + (p[1] - mid[1]) * n[1]; };
     const fixed = linksBetween(a.id, b.id).filter(l => !set.has(l.id)).map(off);
     const lanes = pickLanes(ls.map(off), fixed);
     ls.forEach((l, i) => {
       const o = lanes[i], v = Math.abs(o) < 1e-9 ? [0, 0] : [n[0] * o, n[1] * o];
-      l.aoA = v.slice(); l.aoB = v.slice(); l.bend = 0;
+      l.aoA = v.slice(); l.aoB = v.slice(); l.bend = 0; l.tan = null;
     });
   }
 }
@@ -711,7 +735,7 @@ function levelOpenLegs(ids, sideOf = null) {
     for (const l of state.legs) {
       if (!l.b || (l.a !== tid && l.b !== tid)) continue;
       const r = legAims(l); if (!r) continue;
-      const other = r.c || (l.a === tid ? r.q1 : r.q0);
+      const other = l.a === tid ? r.ta : r.tb;
       linkSlots.add(slot(angleOf([other[0] - t.x, other[1] - t.y])));
     }
     const fixedOpen = state.legs.filter(l => !l.b && l.a === tid && !set.has(l.id));
@@ -744,7 +768,7 @@ function levelOpenLegs(ids, sideOf = null) {
       group.forEach((l, i) => {
         const o = lanes[i], aim = Math.abs(o) < 1e-9 ? [0, 0] : [n[0] * o, n[1] * o];
         const s = isAnchor(t) ? 0 : (outlineExit(t, [t.x + aim[0], t.y + aim[1]], d) || 0);
-        const len = s + (isDot(t) ? 22 : LEG_OUT);
+        const len = s + LEG_OUT;
         l.aoA = aim; l.bend = 0;
         l.end = [d[0] * len, d[1] * len];
       });
@@ -754,7 +778,7 @@ function levelOpenLegs(ids, sideOf = null) {
 function levelLegs(ids) { levelLinks(ids); levelOpenLegs(ids); }
 /* straighten bent legs; links move into a free lane next to the straight ones already there */
 function straightenLegs(ids) {
-  const bent = ids.map(L).filter(l => l && l.bend);
+  const bent = ids.map(L).filter(l => l && (l.bend || (l.b && l.tan)));
   levelLinks(bent.filter(l => l.b).map(l => l.id));
   bent.filter(l => !l.b).forEach(l => (l.bend = 0));
 }
@@ -768,13 +792,51 @@ function splitLink(lid, shape = 'circle') {
   const props = { x: m[0], y: m[1], shape };
   if (shape === 'circle' || shape === 'square') props.fill = A && !isDot(A) && !isAnchor(A) ? A.fill : settings.newFill;
   const t = addTensor(props);
+  insertOnLink(l, t, shape === 'point'); // an anchor point only bends the link: it keeps its label
+  return t;
+}
+
+/* move an existing tensor to the middle of a link (not one of its own) and put it in between: A → t → B */
+function putOnLink(tid, lid) {
+  const t = T(tid), l = L(lid);
+  if (!t || !l || !l.b || l.a === tid || l.b === tid) return null;
+  const m = geomAt(legGeom(l), 0.5).p;
+  t.x = m[0]; t.y = m[1];
+  insertOnLink(l, t, false);
+  return t;
+}
+
+/* replace link l by two links through tensor t, with l's style; a kept label goes to the half it was on
+   (a tensor put on a link makes two new indices, so they start without labels) */
+function insertOnLink(l, t, keepLabel) {
   const style = { color: l.color, sw: l.sw, dash: l.dash };
   const l1 = addLink(l.a, t.id, Object.assign({ aoA: l.aoA.slice(), aoB: [0, 0], bend: 0 }, style));
   const l2 = addLink(t.id, l.b, Object.assign({ aoA: [0, 0], aoB: l.aoB.slice(), bend: 0 }, style));
-  if (l.label.text) {
+  if (keepLabel && l.label.text) {
     const lab = deepClone(l.label);
     if (lab.t < 0.5) { lab.t = lab.t * 2; l1.label = lab; } else { lab.t = (lab.t - 0.5) * 2; l2.label = lab; }
   }
+  state.legs = state.legs.filter(x => x.id !== l.id);
+}
+
+/* put a new tensor on an open leg: it goes along the leg, one link length (48 pt edge to edge) past the tensor,
+   linked to it; an open leg carries on from it in the same direction, with the old leg's style and label */
+function splitOpenLeg(lid, shape = 'circle') {
+  const l = L(lid);
+  if (!l || l.b) return null;
+  const A = T(l.a), g = legGeom(l);
+  if (!A || !g) return null;
+  const d = norm([g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]]);
+  const def = getShapeDef(shape), rA = Math.hypot(g.p0[0] - A.x, g.p0[1] - A.y), rT = Math.min(def.w, def.h) / 2;
+  let x = A.x + d[0] * (rA + 2 * GRID + rT), y = A.y + d[1] * (rA + 2 * GRID + rT);
+  if (settings.snap) { x = snapV(x); y = snapV(y); }
+  const props = { x, y, shape };
+  if (shape === 'circle' || shape === 'square') props.fill = !isDot(A) && !isAnchor(A) ? A.fill : settings.newFill;
+  const t = addTensor(props);
+  const style = { color: l.color, sw: l.sw, dash: l.dash };
+  addLink(A.id, t.id, Object.assign({ aoA: l.aoA.slice(), aoB: [0, 0], bend: 0 }, style));
+  const o = addOpenLeg(t.id, d, style);
+  o.label = deepClone(l.label);
   state.legs = state.legs.filter(x => x.id !== lid);
   return t;
 }
@@ -782,11 +844,15 @@ function splitLink(lid, shape = 'circle') {
 function contractTogether(l1id, l2id) {
   const l1 = L(l1id), l2 = L(l2id);
   if (!l1 || !l2 || l1.b || l2.b || l1.a === l2.a) return null;
-  // the new link starts exactly where the two legs left their tensors
-  const edge = l => { const A = T(l.a); if (isAnchor(A)) return l.aoA.slice(); const p = legGeom(l).p0; return [p[0] - A.x, p[1] - A.y]; };
-  const n = addLink(l1.a, l2.a, { aoA: edge(l1), aoB: edge(l2), bend: 0, color: l1.color, sw: l1.sw, dash: l1.dash });
-  const lab = l1.label.text ? l1.label : l2.label.text ? l2.label : null;
-  if (lab) n.label = Object.assign(deepClone(lab), { t: 0.5 });
+  // the new link starts exactly where the two legs left their tensors, and leaves each one the way its leg did
+  // (a curve, tan); legs that already point at each other give a straight link
+  const g1 = legGeom(l1), g2 = legGeom(l2);
+  const edge = (l, g) => { const A = T(l.a); if (isAnchor(A)) return l.aoA.slice(); return [g.p0[0] - A.x, g.p0[1] - A.y]; };
+  const dA = geomAt(g1, 0).d, dB = geomAt(g2, 0).d, u = norm([g2.p0[0] - g1.p0[0], g2.p0[1] - g1.p0[1]]);
+  const facing = dA[0] * u[0] + dA[1] * u[1] > 0.97 && -(dB[0] * u[0] + dB[1] * u[1]) > 0.97; // both within ~14° of the line
+  const n = addLink(l1.a, l2.a, { aoA: edge(l1, g1), aoB: edge(l2, g2), bend: 0, tan: facing ? null : [dA, dB],
+    color: l1.color, sw: l1.sw, dash: l1.dash });
+  // a new index: the new link starts without the legs' labels
   state.legs = state.legs.filter(x => x.id !== l1id && x.id !== l2id);
   return n;
 }
@@ -808,7 +874,7 @@ function connectChain(tids) {
 /* a new contraction leg is straight; next to links already between the same tensors it takes a free lane */
 function straightLink(l) {
   if (!l) return l;
-  l.bend = 0;
+  l.bend = 0; l.tan = null;
   if (linksBetween(l.a, l.b).length > 1) levelLinks([l.id]);
   return l;
 }
@@ -829,8 +895,8 @@ function cutLinks(ids) {
       o.aoA = ao.slice(); o.end = [free[0] - t.x - ao[0], free[1] - t.y - ao[1]];
       return o;
     };
-    const oa = half(l.a, l.aoA, g.p0, g.c || g.p1), ob = half(l.b, l.aoB, g.p1, g.c || g.p0);
-    if (l.label.text) Object.assign((l.label.t <= 0.5 ? oa : ob).label, deepClone(l.label), { t: newLegLabel(true).t });
+    const oa = half(l.a, l.aoA, g.p0, g.k ? g.k[0] : g.c || g.p1), ob = half(l.b, l.aoB, g.p1, g.k ? g.k[1] : g.c || g.p0);
+    if (l.label.text) for (const o of [oa, ob]) Object.assign(o.label, deepClone(l.label), { t: newLegLabel(true).t }); // both keep the index name
     state.legs = state.legs.filter(x => x !== l);
     made.push(oa, ob);
   }
@@ -857,6 +923,7 @@ function mergeTensors(tids, keepId) {
     if (l.b && gone.has(l.b)) { l.aoB = [0, 0]; l.b = K.id; movedLinks.push(l.id); }
   }
   state.tensors = state.tensors.filter(t => !gone.has(t.id));
+  if (K.label) K.label.text = ''; // a new tensor: it starts without the old names
   levelOpenLegs(movedOpen, cameFrom); // on the side of the kept tensor where they came from
   levelLinks(movedLinks.filter(id => { const l = L(id); return l && !l.bend && linksBetween(l.a, l.b).length > 1; }));
   cleanSel();
@@ -888,8 +955,8 @@ function rotateTensors(tids, deg) {
     const t = T(id); if (!t) continue;
     t.rot = (((t.rot || 0) + deg) % 360 + 360) % 360;
     for (const l of state.legs) {
-      if (l.a === id) { l.aoA = rotVec(l.aoA, deg); if (!l.b) l.end = rotVec(l.end, deg); }
-      if (l.b === id) l.aoB = rotVec(l.aoB, deg);
+      if (l.a === id) { l.aoA = rotVec(l.aoA, deg); if (!l.b) l.end = rotVec(l.end, deg); if (l.tan) l.tan[0] = rotVec(l.tan[0], deg); }
+      if (l.b === id) { l.aoB = rotVec(l.aoB, deg); if (l.tan) l.tan[1] = rotVec(l.tan[1], deg); }
     }
   }
 }
@@ -907,8 +974,8 @@ function flipTensors(tids, axis) {
     else { t.fv = !t.fv; t.rot = ((360 - r) % 360); }
     const m = v => [v[0] * fx, v[1] * fy];
     for (const l of state.legs) {
-      if (l.a === id) { l.aoA = m(l.aoA); if (!l.b) l.end = m(l.end); }
-      if (l.b === id) l.aoB = m(l.aoB);
+      if (l.a === id) { l.aoA = m(l.aoA); if (!l.b) l.end = m(l.end); if (l.tan) l.tan[0] = m(l.tan[0]); }
+      if (l.b === id) { l.aoB = m(l.aoB); if (l.tan) l.tan[1] = m(l.tan[1]); }
     }
   }
 }

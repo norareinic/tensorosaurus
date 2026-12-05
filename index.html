@@ -48,7 +48,7 @@
   <aside id="left">
     <div class="sec">
       <h2>Add tensor</h2>
-      <div id="shapeLib" class="shapegrid big"></div>
+      <div id="shapeLib" class="shapegrid"></div>
       <div class="sub">Color for new tensors</div>
       <div id="newColor"></div>
     </div>
@@ -96,7 +96,8 @@
         <dt>Click</dt><dd>select</dd>
         <dt>⇧ Click</dt><dd>add to selection</dd>
         <dt>Drag empty</dt><dd>select area</dd>
-        <dt>Double-click</dt><dd>select network / edit text</dd>
+        <dt>Right-click tensor</dt><dd>new leg; click to drop it</dd>
+        <dt>Double-click</dt><dd>edit text / add a circle</dd>
         <dt>Drag a leg</dt><dd>slide it, keeping its shape</dd>
         <dt>Drag leg end</dt><dd>move it; drop on a tensor to contract</dd>
         <dt>Hand-drawn box</dt><dd>drag a loop on the canvas (Esc cancels)</dd>
@@ -112,9 +113,11 @@
         <dt>⇧⌘C</dt><dd>copy picture</dd>
         <dt>⌘S / ⌘O</dt><dd>save / open project</dd>
         <dt>Arrows</dt><dd>nudge (⇧ ×10)</dd>
+        <dt>W A S D</dt><dd>add a leg ↑ ← ↓ →</dd>
         <dt>R / ⇧R</dt><dd>rotate</dd>
-        <dt>C · M</dt><dd>contract via leg · contract</dd>
+        <dt>C / Space · M</dt><dd>connect · contract</dd>
         <dt>T / Enter</dt><dd>edit text</dd>
+        <dt>Esc</dt><dd>cancel · deselect</dd>
         <dt>G</dt><dd>snap to grid</dd>
         <dt>F</dt><dd>fit to view</dd>
       </dl>
@@ -149,6 +152,7 @@
 </main>
 
 <div id="colorPop" class="hidden"></div>
+<div id="pickPop" class="hidden"></div>
 
 <input type="file" id="fileOpen" accept=".json,application/json" hidden>
 

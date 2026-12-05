@@ -61,11 +61,11 @@
   const APP_LINE = { edge: settings.edge, edgeW: settings.edgeW };
   function reset() {
     state = newState();
-    sel.clear();
+    sel.clear(); drag = null; lastPress = null; spaceDown = false;
     Object.assign(settings, APP_LINE, { snap: false, white: false, selOnly: true, newFill: 'mediumslateblue', projName: '' });
     $('#projName').value = '';
     clipboardFrag = null; lastPointer = null; addDrag.justDropped = false;
-    closeColorPop();
+    closeColorPop(); closePicker();
     ['netMpsN', 'netMpoN'].forEach(id => ($('#' + id).value = 5));
     $('#netLx').value = 4; $('#netLy').value = 3; $('#netDepth').value = 3;
     downloads.length = 0; toasts.length = 0;
@@ -74,7 +74,7 @@
   }
 
   /* ======================================================================
-     Layout and style (interface refinement)
+     Layout and style
      ====================================================================== */
   test('title letters are set close together', () => {
     const b = $('.brand');
@@ -145,7 +145,9 @@
     eq(snapV(13), 12); eq(snapV(5), 0); eq(snapV(19), 24);
     const t = addTensor({ x: 0, y: 0 });
     const l = addOpenLeg(t.id, 'n');
-    eq(Math.abs(l.end[1]) % GRID, 0, 'free end of an up leg is on a dot');
+    eq(Math.abs(l.end[1]) % SNAP, 0, 'free end of an up leg is on a snap point');
+    eq(LEG_OUT, 36, 'open legs stick out 36 pt (was 24)');
+    near(legGeom(l).p0[1] - legGeom(l).p1[1], 36, 0.3, 'drawn that long past the circle');
   });
 
   test('default zoom is further out and shows as 100%', () => {
@@ -411,7 +413,7 @@
     for (const l of openLegs()) ok(l.end[0] > 0 && l.end[1] > 0, 'physical legs point to the bottom right');
   });
 
-  test('TTN: number of layers, gold, narrower than before', () => {
+  test('TTN: number of layers, gold, spread narrowly', () => {
     $('#netDepth').value = 3; addNet('ttn');
     eq(state.tensors.length, 1 + 2 + 4); eq(links().length, 6); eq(openLegs().length, 8);
     const bottom = state.tensors.filter(t => t.y === Math.max(...state.tensors.map(u => u.y))).map(t => t.x).sort((a, b) => a - b);
@@ -679,7 +681,7 @@
   });
 
   /* ======================================================================
-     Round 4: snapping, icons, name, dragging, paste, align, logo, banner
+     Snapping, icons, name, dragging, paste, align, logo, banner
      ====================================================================== */
   test('snap to grid uses half-grid points (every 12 pt)', () => {
     eq(SNAP, GRID / 2);
@@ -836,6 +838,39 @@
     ok(grid.right <= $('#right').getBoundingClientRect().right, 'fits in the sidebar');
   });
 
+  test('Add a leg stays put when Align appears next to it', () => {
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 100, y: 30 });
+    const place = () => {
+      const pad = $('#right .dirpad').getBoundingClientRect(), h = $$('#right h2').find(x => x.textContent === 'Add a leg').getBoundingClientRect();
+      return { left: pad.left, below: pad.top - h.top, sec: $('#right .dirpad').closest('.sec').getBoundingClientRect().left };
+    };
+    select(a.id);
+    ok(!rightTitles().includes('Align'), 'one tensor: no Align');
+    const one = place();
+    near(one.left - one.sec, parseFloat(css($('#right .sec'), 'padding-left')), 0.5, 'on the left of its section');
+    select(a.id, b.id);
+    ok(rightTitles().includes('Align'), 'two tensors: Align');
+    const two = place();
+    near(two.left, one.left, 0.5, 'same place across');
+    near(two.below, one.below, 0.5, 'same place under its title');
+  });
+
+  test('sidebar text is slightly bigger: 13 px, small text 12 px; the banner is unchanged', () => {
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 }); addLink(a.id, b.id); select(a.id);
+    eq(css($('#right [data-action="duplicate"]'), 'font-size'), '13px', 'option buttons');
+    eq(css($('#right .summary'), 'font-size'), '13px', 'summary');
+    eq(css($('#right .row .lbl'), 'font-size'), '12px', 'labels');
+    eq(css($('#right .sub'), 'font-size'), '12px', 'subheadings');
+    eq(css($('#right input[data-prop="tsize"]'), 'font-size'), '13px', 'number fields');
+    eq(css($('#right input.maintext'), 'font-size'), '14px', 'text box');
+    eq(css($('#left .netname'), 'font-size'), '12px'); eq(css($('#left .keys'), 'font-size'), '12px');
+    eq(css($('#left .misctile .cap'), 'font-size'), '13px');
+    eq(css($('#netMpsN'), 'font-size'), '13px', 'network fields');
+    eq(css($('.steps button'), 'font-size'), '7px', 'stepper arrows keep their own size');
+    eq(css($('#right .dirbtn'), 'font-size'), '17px', 'leg arrows keep their own size');
+    eq(css($('#btnSave'), 'font-size'), '12px', 'banner buttons unchanged');
+  });
+
   test('Align has the eight standard buttons with mediumslateblue icons', () => {
     const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 100, y: 30 }); select(a.id, b.id);
     const bs = $$('#right .aligngrid [data-action="align"]');
@@ -931,10 +966,10 @@
   });
 
   /* ======================================================================
-     Round 5: banner order, snap on by default, selection halo
+     Banner order, snap on by default, selection halo
      ====================================================================== */
   test('snap to grid is on by default', () => {
-    eq(DEFAULT_SETTINGS.snap, true);
+    eq(defaultSettings().snap, true);
     const backup = localStorage.getItem('tensorosaurus.settings');
     try {
       localStorage.setItem('tensorosaurus.settings', JSON.stringify({ snap: false }));
@@ -1006,7 +1041,7 @@
   });
 
   /* ======================================================================
-     Older features (regression)
+     Connecting, contracting, editing, export
      ====================================================================== */
   test('leg pad adds open legs in each direction, outside the tensor', () => {
     const t = addTensor({ x: 0, y: 0 }); select(t.id);
@@ -1033,11 +1068,11 @@
     eq(links().length, 1);
   });
 
-  test('Contract via leg connects the tensors in the order they were selected', () => {
+  test('Connect (2+ tensors) connects the tensors in the order they were selected', () => {
     const ts = [0, 1, 2].map(i => addTensor({ x: i * 100, y: 0 }));
     select(ts[2].id, ts[0].id, ts[1].id);
     const b = $('#right .actgroup[data-group="leg"] [data-action="connect"]');
-    ok(b, 'a leg option'); eq(b.textContent, 'Contract via leg');
+    ok(b, 'a leg option'); eq(b.textContent, 'Connect', 'called Connect (was Contract via leg)');
     ok(!$('#right [data-action="hub"]'), 'no shared contraction leg any more');
     clickRight('connect');
     eq(links().map(l => [l.a, l.b]), [[ts[2].id, ts[0].id], [ts[0].id, ts[1].id]], 'from tensor to tensor, in picking order');
@@ -1074,9 +1109,58 @@
     near(g.p1[0], pb[0], 1e-6); near(g.p1[1], pb[1], 1e-6, 'ends where the second one did');
     a.x = -20; b.x = 120;
     near(legGeom(links()[0]).p0[1], pa[1], 1e-6, 'and stays there when tensors move');
+    eq(links()[0].tan, null, 'legs pointing at each other: a straight link');
   });
 
-  test('contract via a leg', () => {
+  test('Connect keeps the directions of the two legs: the link leaves each tensor the way its leg did', () => {
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 240, y: 0 });
+    const la = addOpenLeg(a.id, 'n'), lb = addOpenLeg(b.id, 'n');
+    const pa = legGeom(la).p0, pb = legGeom(lb).p0;
+    select(la.id, lb.id); clickRight('contractTogether');
+    const l = links()[0];
+    near(l.tan[0][1], -1, 1e-9); near(l.tan[1][1], -1, 1e-9, 'both directions kept (up)');
+    let g = legGeom(l);
+    near(g.p0[0], pa[0], 1e-6); near(g.p0[1], pa[1], 1e-6, 'from where the first leg left');
+    near(g.p1[0], pb[0], 1e-6); near(g.p1[1], pb[1], 1e-6, 'to where the second one did');
+    near(geomAt(g, 0).d[0], 0, 1e-9); near(geomAt(g, 0).d[1], -1, 1e-9, 'leaves A upwards');
+    near(geomAt(g, 1).d[1], 1, 1e-9, 'comes down into B');
+    ok(geomAt(g, 0.5).p[1] < -60, 'an arch above the tensors');
+    const cmds = legCmds(g);
+    eq(cmds.map(c => c[0]).join(''), 'MC', 'drawn as one cubic (SVG and PDF)');
+    ok($(`#scene path[data-id="${l.id}"]`).getAttribute('d').includes('C'), 'in the scene too');
+    // the directions turn and mirror with their tensor
+    rotateTensors([a.id], 90);
+    near(l.tan[0][0], 1, 1e-9, 'turned with A');
+    flipTensors([b.id], 'v');
+    near(l.tan[1][1], 1, 1e-9, 'mirrored with B');
+    flipTensors([b.id], 'v'); rotateTensors([a.id], -90);
+    // cutting the link gives back legs pointing up
+    const [oa, ob] = cutLinks([l.id]);
+    ok(geomAt(legGeom(oa), 0).d[1] < -0.9 && geomAt(legGeom(ob), 0).d[1] < -0.9, 'cut: two legs pointing up again');
+    // an L: right from A, down from C above B
+    reset();
+    const c = addTensor({ x: 0, y: 0 }), d = addTensor({ x: 240, y: -240 });
+    const lc = addOpenLeg(c.id, 'e'), ld = addOpenLeg(d.id, 's');
+    const n = contractTogether(lc.id, ld.id);
+    g = legGeom(n);
+    near(geomAt(g, 0).d[0], 1, 1e-9, 'L: leaves C to the right');
+    near(geomAt(g, 1).d[1], -1, 1e-9, 'L: comes up into D');
+    // Straighten turns it into a straight link; dragging the middle handle into an ordinary bent one
+    select(n.id); refreshAll();
+    ok($('#right [data-action="straighten"]'), 'Straighten offered for a curved link');
+    clickRight('straighten');
+    eq(n.tan, null, 'straightened');
+  });
+
+  test('older drawings get tan: null on their legs', () => {
+    loadDoc({ v: 5, tensors: [{ id: 't1', x: 0, y: 0, shape: 'circle', w: 48, h: 48, rot: 0, fill: 'white', stroke: 'black', sw: 4, label: { text: '', size: 22, color: 'black' } }],
+      legs: [{ id: 'l2', a: 't1', b: null, aoA: [0, 0], aoB: [0, 0], end: [0, -60], bend: 0, color: 'black', sw: 4, dash: false, label: { text: '', t: 0.7, off: 24, size: 28, color: 'black' } }],
+      texts: [], nextId: 3 });
+    eq(state.legs[0].tan, null);
+    eq(state.v, DOC_VERSION);
+  });
+
+  test('Connect joins a selected open leg to a selected tensor', () => {
     const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 100, y: 0 });
     const la = addOpenLeg(a.id, 'e');
     select(la.id, b.id); clickRight('contractVia');
@@ -1089,14 +1173,75 @@
     const l = addLink(a.id, b.id, { label: { text: 'χ', t: 0.5 } });
     select(l.id); clickRight('splitTensor');
     eq(state.tensors.length, 3); eq(links().length, 2);
-    ok(links().some(x => x.label.text === 'χ'), 'label kept');
+    ok(links().every(x => !x.label.text), 'a tensor on a link: no labels on the two new links');
     reset();
     const c = addTensor({ x: 0, y: 0 }), d = addTensor({ x: 200, y: 0 });
     const m = addLink(c.id, d.id, { bend: 30 });
     select(m.id); clickRight('splitAnchor');
     ok(state.tensors.some(isAnchor), 'anchor added');
+    const e = addTensor({ x: 0, y: 200 }), f = addTensor({ x: 200, y: 200 });
+    const lab = addLink(e.id, f.id, { label: { text: 'χ', t: 0.75 } });
+    select(lab.id); clickRight('splitAnchor');
+    eq(links().filter(x => x.label.text === 'χ').map(x => x.a === e.id ? 'first' : 'second'), ['second'],
+      'an anchor point only bends the link: the label stays, on the half it was on');
     const n = addLink(c.id, d.id, { bend: 30 }); select(n.id); clickRight('straighten');
     eq(L(n.id).bend, 0);
+  });
+
+  test('Put tensor on link (1 tensor + 1 link): the tensor moves to the middle of the link and sits in between', () => {
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 192, y: 0 }), c = addTensor({ x: 96, y: 144 });
+    const l = addLink(a.id, b.id, { label: { text: 'χ', t: 0.25 }, color: 'tomato', sw: 6 });
+    const o = addOpenLeg(c.id, 'n');
+    commit();
+    select(c.id, l.id);
+    const btnEl = $('#right [data-action="putOnLink"]');
+    ok(btnEl, 'offered'); eq(btnEl.textContent, 'Put tensor on link');
+    eq(btnEl.closest('.actgroup').dataset.group, 'leg', 'in the leg group');
+    clickRight('putOnLink');
+    eq([T(c.id).x, T(c.id).y], [96, 0], 'moved to the middle of the link');
+    ok(!L(l.id), 'old link gone');
+    const ls = links();
+    eq(ls.length, 2);
+    const ac = ls.find(x => x.a === a.id && x.b === c.id), cb = ls.find(x => x.a === c.id && x.b === b.id);
+    ok(ac && cb, 'a → c → b');
+    eq([ac.color, ac.sw, cb.color, cb.sw], ['tomato', 6, 'tomato', 6], 'style kept');
+    ok(!ac.label.text && !cb.label.text, 'the two new links have no label');
+    ok(L(o.id), 'its own open leg stays');
+    eq([...sel], [c.id], 'the tensor is selected');
+    undo();
+    eq([T(c.id).x, T(c.id).y], [96, 144], 'undo puts it back'); ok(L(l.id), 'and the link');
+    select(a.id, l.id);
+    ok(!$('#right [data-action="putOnLink"]'), 'not for a tensor at one end of the link');
+    select(c.id, b.id, l.id);
+    ok(!$('#right [data-action="putOnLink"]'), 'not with two tensors');
+    select(c.id, o.id);
+    ok(!$('#right [data-action="putOnLink"]'), 'not for an open leg');
+  });
+
+  test('labels: Connect (two legs), Contract and a tensor on a link drop them; Cut puts the label on both legs', () => {
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 192, y: 0 });
+    const oa = addOpenLeg(a.id, 'e'), ob = addOpenLeg(b.id, 'w');
+    oa.label.text = 'i'; ob.label.text = 'j'; commit();
+    select(oa.id, ob.id); clickRight('contractTogether');
+    eq(links().length, 1); eq(links()[0].label.text, '', 'Connect two labelled legs: no label');
+    reset();
+    const c = addTensor({ x: 0, y: 0, label: { text: 'A' } }), d = addTensor({ x: 144, y: 0, label: { text: 'B' } });
+    addLink(c.id, d.id); commit();
+    select(c.id, d.id); clickRight('merge');
+    eq(state.tensors.length, 1); eq(state.tensors[0].label.text, '', 'Contract: the tensor has no text');
+    reset();
+    const e = addTensor({ x: 0, y: 0 }), f = addTensor({ x: 192, y: 0 }), g = addTensor({ x: 96, y: 144 });
+    const l = addLink(e.id, f.id, { label: { text: '\\chi' } }); commit();
+    select(l.id); clickRight('splitTensor');
+    ok(links().every(x => !x.label.text), 'Add tensor on link: no labels');
+    const l2 = links()[0]; l2.label.text = 'k'; commit();
+    select(g.id, l2.id); clickRight('putOnLink');
+    ok(links().every(x => !x.label.text), 'Put tensor on link: no labels');
+    reset();
+    const h = addTensor({ x: 0, y: 0 }), k = addTensor({ x: 192, y: 0 });
+    const m = addLink(h.id, k.id, { label: { text: '\\chi', t: 0.8 } }); commit();
+    select(m.id); clickRight('cut');
+    eq(openLegs().map(o => o.label.text), ['\\chi', '\\chi'], 'Cut: the same label on both open legs');
   });
 
   test('rotate and flip move open legs with the tensor', () => {
@@ -1141,6 +1286,146 @@
     eq($('#btnRedo').disabled, false, 'redo button enabled');
     redo(); redo(); eq(state.tensors[0].fill, 'gold');
     eq($('#btnRedo').disabled, true, 'redo button disabled at the end');
+  });
+
+  test('Tensor: Color and Edge side by side, each a palette in two rows, Width under Edge', () => {
+    const t = addTensor({ x: 0, y: 0 }); select(t.id);
+    const subs = $$('#right .colorpair .sub');
+    eq(subs.map(s => s.textContent), ['Color', 'Edge']);
+    const fill = $('#right .sw[data-field="fill"]').closest('.swatches'), edge = $('#right .sw[data-field="stroke"]').closest('.swatches');
+    ok(edge.getBoundingClientRect().left > fill.getBoundingClientRect().right, 'side by side');
+    near(edge.getBoundingClientRect().top, fill.getBoundingClientRect().top, 0.5, 'on the same height');
+    for (const [name, pal, n, cols] of [['fill', fill, 8, 4], ['edge', edge, 8, 4]]) {
+      const sws = [...pal.children];
+      eq(sws.length, n, `${name}: ${n} choices`);
+      eq(new Set(sws.map(s => Math.round(s.getBoundingClientRect().top))).size, 2, `${name}: two rows`);
+      eq(new Set(sws.map(s => Math.round(s.getBoundingClientRect().left))).size, cols, `${name}: ${cols} columns`);
+    }
+    ok(edge.getBoundingClientRect().right <= $('#right .sec').getBoundingClientRect().right - parseFloat(css($('#right .sec'), 'padding-right')) + 0.5, 'fits in the sidebar');
+    const w = $('#right input[data-prop="sw"]'), wl = w.closest('.row').querySelector('.lbl');
+    eq(wl.textContent, 'Width');
+    ok(w.closest('.colorpair'), 'Width is in the Edge column');
+    near(wl.getBoundingClientRect().left, edge.getBoundingClientRect().left, 0.5, 'lined up with the edge colours');
+    ok(wl.getBoundingClientRect().top >= edge.getBoundingClientRect().bottom, 'below them');
+    $(`#right .sw[data-field="stroke"][data-color="tomato"]`).click();
+    eq(t.stroke, 'tomato', 'still sets the edge colour');
+  });
+
+  test('edge and line colours: black, white, then the palette colours, without beige', () => {
+    const want = ['black', 'white', 'mediumslateblue', 'tomato', 'olive', GOLD];
+    const colors = field => $$(`#right .sw[data-field="${field}"][data-color]`).map(s => s.dataset.color).filter(c => c !== 'none');
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 }), l = addLink(a.id, b.id);
+    select(a.id);
+    eq(colors('stroke'), want, 'tensor edge');
+    eq($('#right .sw[data-field="stroke"]').dataset.color, 'none', 'no edge stays the first choice');
+    ok($('#right .sw[data-field="stroke"]').closest('.swatches').querySelector('.sw.custom'), 'and any colour the last');
+    eq(colors('fill'), SWATCHES, 'tensor colour is unchanged (with beige)');
+    select(l.id);
+    eq(colors('legColor'), want, 'line colour');
+    select(a.id, b.id); clickRight('boxFit');
+    eq(colors('boxStroke'), want, 'contract box edge');
+    select(l.id); $('#right .sw[data-field="legColor"][data-color="white"]').click();
+    eq(l.color, 'white', 'white can be picked for a line');
+  });
+
+  test('any colour: our own picker with ONE hex field (no R / G / B), in every palette', () => {
+    eq(parseHex('#7B68EE'), '#7b68ee'); eq(parseHex('abc'), '#aabbcc'); eq(parseHex('#12345'), null); eq(parseHex('red'), null);
+    eq(hsvToHex(...hexToHsv('#7b68ee')), '#7b68ee', 'hex to hsv and back');
+    eq(hsvToHex(120, 1, 1), '#00ff00');
+    ok(!$$('input[type="color"]').length, 'no browser colour inputs anywhere');
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 }), l = addLink(a.id, b.id); commit();
+    // every palette ends with the picker swatch
+    select(a.id);
+    eq(['fill', 'stroke'].map(f => !!$(`#right .sw.custom[data-pick="${f}"]`)), [true, true], 'tensor colour and edge');
+    ok($('#left .sw.custom[data-pick="newFill"]'), 'colour for new tensors');
+    select(l.id); ok($('#right .sw.custom[data-pick="legColor"]'), 'line colour');
+    select(a.id, b.id); clickRight('boxFit');
+    ok($('#right .sw.custom[data-pick="boxColor"]') && $('#right .sw.custom[data-pick="boxStroke"]'), 'contract box colour and edge');
+    // open it for the tensor colour
+    state.boxes = []; commit(); refreshAll(); select(a.id);
+    const n0 = history.past.length;
+    $('#right .sw.custom[data-pick="fill"]').click();
+    const pop = $('#pickPop');
+    ok(!pop.classList.contains('hidden'), 'opens');
+    const inputs = $$('#pickPop input');
+    eq(inputs.length, 1, 'one field');
+    const hx = inputs[0];
+    eq(hx.value, colorToHex(a.fill), 'showing the current colour as #rrggbb');
+    eq(document.activeElement, hx, 'ready to type');
+    ok($('#pickPop .pick-sv') && $('#pickPop .pick-hue'), 'with a colour square and a hue bar');
+    hx.value = '#12'; hx.dispatchEvent(new Event('input', { bubbles: true }));
+    ok(hx.classList.contains('bad'), 'half a colour: marked, not used'); eq(a.fill, 'mediumslateblue');
+    hx.value = '2e8b57'; hx.dispatchEvent(new Event('input', { bubbles: true }));
+    eq(a.fill, '#2e8b57', 'a full hex colour applies as you type (# optional)');
+    hx.dispatchEvent(new Event('change', { bubbles: true }));
+    eq(history.past.length, n0 + 1, 'one undo step');
+    eq(hx.value, '#2e8b57', 'written out in full');
+    ok($('#right .sw.custom[data-pick="fill"].on'), 'the picker swatch is marked');
+    hx.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    ok(pop.classList.contains('hidden'), 'Enter closes it');
+    // drag in the square: top right = full saturation and brightness of the hue
+    $('#right .sw.custom[data-pick="fill"]').click();
+    const sv = $('#pickPop .pick-sv'), r = sv.getBoundingClientRect();
+    const hue = hexToHsv('#2e8b57')[0];
+    ptr('pointerdown', sv, [r.right - 0.01, r.top + 0.01]); ptr('pointerup', sv, [r.right - 0.01, r.top + 0.01]);
+    eq(a.fill, hsvToHex(hue, 1, 1), 'top right of the square: the pure hue');
+    eq($('#pickPop .pick-hex').value, a.fill, 'the hex field follows');
+    const hb = $('#pickPop .pick-hue'), hr = hb.getBoundingClientRect();
+    ptr('pointerdown', hb, [hr.left, hr.top + 5]); ptr('pointerup', hb, [hr.left, hr.top + 5]);
+    eq(a.fill, '#ff0000', 'left end of the hue bar: red');
+    key('Escape');
+    ok($('#pickPop').classList.contains('hidden'), 'Escape closes it');
+    // in the colour menu of a chip (text colours) too
+    const x = addText({ x: 0, y: 200 }); refreshAll(); select(x.id);
+    $('#right [data-colorpop]').click();
+    ok($('#colorPop .sw.custom[data-pick]'), 'the colour menu ends with the picker swatch');
+    $('#colorPop .sw.custom[data-pick]').click();
+    ok($('#colorPop').classList.contains('hidden') && !$('#pickPop').classList.contains('hidden'), 'which opens the picker in its place');
+    const h2 = $('#pickPop .pick-hex');
+    h2.value = '#808000'; h2.dispatchEvent(new Event('input', { bubbles: true })); h2.dispatchEvent(new Event('change', { bubbles: true }));
+    eq(x.color, '#808000', 'text colour from hex');
+    closePicker();
+  });
+
+  test('default edges, legs and text are true black, and the palette marks black (not the custom colour)', () => {
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 }), l = addLink(a.id, b.id), o = addOpenLeg(a.id, 'n');
+    const x = addText({ x: 0, y: 100 }), d = addTensor({ shape: 'dot', x: 200, y: 0 });
+    for (const [what, c] of [['edge', a.stroke], ['link', l.color], ['open leg', o.color], ['leg label', l.label.color], ['text', x.color], ['dot', d.fill]]) {
+      ok(sameColor(c, 'black'), `${what} is black (${c})`);
+    }
+    const marked = field => $$(`#right .sw[data-field="${field}"].on`);
+    select(a.id);
+    eq(marked('stroke').map(s => s.dataset.color), ['black'], 'edge: the black swatch is marked');
+    ok(!$('#right .sw.custom[data-pick="stroke"].on'), 'the custom colour is not');
+    select(l.id);
+    eq(marked('legColor').map(s => s.dataset.color), ['black'], 'leg: black marked');
+    ok(!$('#right .sw.custom.on'), 'custom not marked');
+    select(a.id); $('#right [data-action="setShape"][data-shape="dot"]').click();
+    ok(sameColor(T(a.id).fill, 'black'), 'turning a tensor into a dot makes it black');
+    loadDoc({ v: 4, tensors: [{ id: 't1', x: 0, y: 0, shape: 'circle', w: 48, h: 48, rot: 0, fill: '#111111', stroke: '#222222', sw: 4, label: { text: 'A', size: 22, color: '#222' } }],
+      legs: [{ id: 'l2', a: 't1', b: null, aoA: [0, 0], aoB: [0, 0], end: [0, -48], bend: 0, color: '#222222', sw: 4, dash: false, label: { text: 'i', t: 0.78, off: 24, size: 28, color: '#222222' } }],
+      texts: [{ id: 'x3', x: 0, y: 80, text: 'hi', size: 22, color: '#222222' }], boxes: [], nextId: 4 });
+    const t = state.tensors[0], g = state.legs[0];
+    eq([t.fill, t.stroke, t.label.color, g.color, g.label.color, state.texts[0].color], ['black', 'black', 'black', 'black', 'black', 'black'], 'older drawings: their near-blacks become black');
+    eq(state.v, DOC_VERSION);
+  });
+
+  test('sections sit 18 px apart', () => {
+    const secs = $$('#left > .sec');
+    ok(secs.length >= 3, 'left sidebar sections');
+    for (const s of secs) eq([css(s, 'padding-top'), css(s, 'padding-bottom')], ['12px', '6px'], 'padding');
+    const gap = secs[1].querySelector('h2').getBoundingClientRect().top - secs[0].getBoundingClientRect().bottom;
+    ok(gap <= 18.5, `${r2(gap)} px from one section to the next title`);
+  });
+
+  test('all sidebar text is black, apart from the section titles', () => {
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 }), l = addLink(a.id, b.id, { label: { text: 'x' } });
+    select(a.id, b.id, l.id);
+    const texts = $$('#left *, #right *').filter(el => !el.closest('h2') && [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())
+      && parseFloat(css(el, 'font-size')) > 0 && !el.closest('.btn'));
+    ok(texts.length > 40, `found ${texts.length} pieces of text`);
+    for (const el of texts) eq(css(el, 'color'), 'rgb(34, 34, 34)', `"${el.textContent.trim().slice(0, 20)}" black`);
+    for (const h of $$('#left h2, #right h2')) eq(css(h, 'color'), 'rgb(255, 99, 71)', `${h.textContent} stays tomato`);
   });
 
   test('tensor properties from the Tensor panel', () => {
@@ -1249,6 +1534,10 @@
     ptr('pointermove', svgEl, to, mods);
     ptr('pointerup', svgEl, to, mods);
   };
+  // a double-click as the browser sends it: two presses, the element looked up again for the second (the first
+  // click redraws the scene)
+  const dblAt = (getEl, p) => { for (let i = 0; i < 2; i++) { ptr('pointerdown', getEl(), p); ptr('pointerup', svgEl, p); } };
+  const tensorEl = id => () => $(`#scene [data-id="${id}"][data-role="tensor"]`);
   const handle = h => $(`#overlay .handle[data-h="${h}"]`);
   const rotzone = h => $(`#overlay .rotzone[data-h="${h}"]`);
   /* drag a handle by an offset in pt */
@@ -1258,6 +1547,221 @@
     const from = center(rotzone(h)), w = toWorldPt(from), v = rotVec([w[0] - c[0], w[1] - c[1]], deg);
     canvasDrag(rotzone(h), from, toClient([c[0] + v[0], c[1] + v[1]]), mods);
   };
+
+  /* drag a selection area on empty canvas between two world points */
+  const areaSelect = (p, q, mods) => canvasDrag(svgEl, toClient(p), toClient(q), mods);
+
+  const key = (k, mods = {}) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, ...mods }));
+  const legLen = l => { const g = legGeom(l); return Math.hypot(g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]); };
+  // points around a tensor, BOX_PAD outside its edge (a fitted contract box must keep them inside)
+  const boxRing = t => {
+    const out = [];
+    for (let i = 0; i < 32; i++) {
+      const a = i / 32 * 2 * Math.PI, d = [Math.cos(a), Math.sin(a)];
+      const e = isAnchor(t) ? [t.x, t.y] : edgePoint(t, d), g = BOX_PAD + (isAnchor(t) ? 0 : (t.sw || 0) / 2);
+      out.push([e[0] + d[0] * g, e[1] + d[1] * g]);
+    }
+    return out;
+  };
+
+  test('every new open leg is 1½ grid steps (36 pt) long, from the tensor edge', () => {
+    eq(LEG_OUT, GRID * 1.5);
+    for (const shape of ['circle', 'square', 'rect', 'triangle', 'dot']) {
+      const t = addTensor({ shape, x: 0, y: 0 });
+      for (const d of ['n', 'e', 'sw']) near(legLen(addOpenLeg(t.id, d)), 36, 0.5, `${shape} ${d}`);
+    }
+    reset(); addPreset(netOptions('peps', { at: [0, 0], lx: 2, ly: 2 }));
+    for (const l of state.legs.filter(l => !l.b)) near(legLen(l), 36, 0.5, 'PEPS legs');
+    reset(); addPreset(netOptions('ttn', { at: [0, 0], depth: 2 }));
+    for (const l of state.legs.filter(l => !l.b)) near(legLen(l), 36, 0.5, 'TTN legs');
+    reset(); addPreset(netOptions('mps', { at: [0, 0], n: 3 }));
+    for (const l of state.legs.filter(l => !l.b)) near(legLen(l), 36, 0.5, 'MPS legs');
+  });
+
+  test('Space connects: two open legs are joined, 2+ tensors chained in picking order; Enter does not', () => {
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 144, y: 0 }), c = addTensor({ x: 288, y: 0 });
+    const oa = addOpenLeg(a.id, 'e'), ob = addOpenLeg(b.id, 'w');
+    select(oa.id, ob.id); key('Enter');
+    ok(L(oa.id) && L(ob.id), 'Enter no longer connects');
+    document.activeElement.blur();
+    select(oa.id, ob.id); key(' ');
+    ok(!L(oa.id) && !L(ob.id), 'the two open legs are gone');
+    const ab = state.legs.find(l => l.b && [l.a, l.b].sort().join() === [a.id, b.id].sort().join());
+    ok(ab, 'joined into one link');
+    ok(!spaceDown && !svgEl.classList.contains('panready'), 'a Space that connects does not get ready to pan');
+    select(c.id, a.id, b.id); key(' ', { repeat: true });
+    eq(state.legs.filter(l => l.b).length, 1, 'a held (repeating) Space does nothing more');
+    key(' ');
+    const links = state.legs.filter(l => l.b);
+    ok(links.some(l => l.a === c.id && l.b === a.id) && links.some(l => l.a === a.id && l.b === b.id), 'c → a → b, in picking order');
+    select(a.id); key('Enter');
+    eq(document.activeElement, $('#right input.maintext'), 'one tensor: Enter still goes to its text');
+    document.activeElement.blur();
+    key(' ');
+    ok(spaceDown && svgEl.classList.contains('panready'), 'nothing to connect: Space gets ready to pan');
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }));
+    ok(!spaceDown, 'and stops on release');
+  });
+
+  test('W A S D add a leg up, left, down, right on each selected tensor; R turns the selection', () => {
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 144, y: 0 });
+    select(a.id, b.id);
+    const dirs = { w: [0, -1], a: [-1, 0], s: [0, 1], d: [1, 0] };
+    for (const [k, v] of Object.entries(dirs)) {
+      const before = state.legs.length;
+      key(k);
+      const made = state.legs.slice(before);
+      eq(made.length, 2, `${k}: one leg on each tensor`);
+      for (const l of made) { const u = norm(l.end); near(u[0], v[0], 1e-6, `${k} direction`); near(u[1], v[1], 1e-6); }
+    }
+    select(); const n = state.legs.length; key('w');
+    eq(state.legs.length, n, 'nothing selected: no legs');
+    select(a.id, b.id); key('r');
+    near(a.x, b.x, 1e-6, 'R turns the pair as a whole (now a column)');
+    key('R', { shiftKey: true });
+    near(a.y, 0, 1e-9); near(b.y, 0, 1e-9, '⇧R turns it back');
+  });
+
+  test('right-dragging from a tensor draws a new leg: open where it is dropped, a link when dropped on a tensor', () => {
+    settings.snap = true;
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 240, y: 0 }); commit(); refreshAll();
+    const el = id => $(`#scene [data-id="${id}"][data-role="tensor"]`);
+    const rdrag = (from, to) => {
+      ptr('pointerdown', el(a.id), toClient(from), { button: 2, buttons: 2 });
+      ptr('pointermove', svgEl, toClient([(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]), { buttons: 2 });
+      ptr('pointermove', svgEl, toClient(to), { buttons: 2 });
+      ptr('pointerup', svgEl, toClient(to), { button: 2, buttons: 0 });
+    };
+    const v0 = [view.x, view.y];
+    rdrag([0, 0], [70, -95]);
+    eq([view.x, view.y], v0, 'no panning');
+    eq(state.legs.length, 1, 'one new leg');
+    const o = state.legs[0];
+    eq([o.a, o.b], [a.id, null], 'an open leg on the tensor');
+    eq([a.x + o.aoA[0] + o.end[0], a.y + o.aoA[1] + o.end[1]], [72, -96], 'its free end where it was dropped (snapped)');
+    ok(sel.has(o.id) && sel.size === 1, 'and selected');
+    undo(); eq(state.legs.length, 0, 'one undo step'); refreshAll();
+    rdrag([0, 0], [240, 6]);
+    eq(state.legs.length, 1);
+    eq([state.legs[0].a, state.legs[0].b], [a.id, b.id], 'dropped on another tensor: a link');
+    // a plain right-click: a leg of the usual length towards the click, that then hangs on the pointer
+    const rclick = p => {
+      ptr('pointerdown', el(a.id), toClient(p), { button: 2, buttons: 2 });
+      ptr('pointerup', svgEl, toClient(p), { button: 2, buttons: 0 });
+    };
+    const nLinks = state.legs.length;
+    rclick([-10, 0]);
+    const c = state.legs.find(l => !l.b);
+    ok(c, 'a right-click adds an open leg');
+    near(norm(c.end)[0], -1, 1e-6, 'pointing to the click (left)'); near(legLen(c), LEG_OUT, 0.5, 'the usual length');
+    ok(sel.has(c.id), 'selected');
+    ptr('pointermove', svgEl, toClient([-70, 50]), { buttons: 0 });
+    ptr('pointermove', svgEl, toClient([-95, 70]), { buttons: 0 });
+    eq([a.x + c.aoA[0] + c.end[0], a.y + c.aoA[1] + c.end[1]], [-96, 72], 'its free end follows the pointer, no button held (snapped)');
+    ptr('pointerdown', svgEl, toClient([-95, 70]));
+    ptr('pointerup', svgEl, toClient([-95, 70]));
+    eq([a.x + c.aoA[0] + c.end[0], a.y + c.aoA[1] + c.end[1]], [-96, 72], 'the next click drops it there');
+    ptr('pointermove', svgEl, toClient([-200, 200]), { buttons: 0 });
+    eq([a.x + c.aoA[0] + c.end[0], a.y + c.aoA[1] + c.end[1]], [-96, 72], 'and it no longer follows');
+    ok(sel.has(c.id) && sel.size === 1, 'still selected: no area selection from that click');
+    undo(); eq(state.legs.length, nLinks, 'one undo step'); refreshAll();
+    // placed onto another tensor: a link
+    rclick([10, 0]);
+    ptr('pointermove', svgEl, toClient([200, 0]), { buttons: 0 });
+    ptr('pointermove', svgEl, toClient([236, 4]), { buttons: 0 });
+    ok(svgEl.classList.contains('dropok'), 'over a tensor: shows it can be dropped');
+    ptr('pointerdown', svgEl, toClient([236, 4]));
+    ptr('pointerup', svgEl, toClient([236, 4]));
+    eq(state.legs.filter(l => l.b).length, nLinks + 1, 'the click on a tensor makes a link');
+    eq(state.legs.filter(l => !l.b).length, 0, 'no open leg left');
+    // Escape takes the hanging leg back
+    rclick([0, 10]);
+    eq(state.legs.length, nLinks + 2);
+    key('Escape');
+    eq(state.legs.length, nLinks + 1, 'Escape: no new leg');
+    ptr('pointermove', svgEl, toClient([0, 200]), { buttons: 0 });
+    eq(drag, null, 'nothing hangs on the pointer any more');
+    // the right button on empty canvas still pans
+    ptr('pointerdown', svgEl, toClient([600, 600]), { button: 2, buttons: 2 });
+    ptr('pointermove', svgEl, toClient([620, 600]).map((v, i) => v + (i ? 0 : 30)), { buttons: 2 });
+    ptr('pointerup', svgEl, toClient([620, 600]), { button: 2, buttons: 0 });
+    ok(view.x !== v0[0], 'empty canvas: pans');
+  });
+
+  test('buttons with a keyboard shortcut show it as a small key cap after their label (leg pad: in the corner)', () => {
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 144, y: 0 });
+    select(a.id, b.id);
+    const tag = sel => $(`#right ${sel}`).dataset.key;
+    eq(tag('[data-action="merge"]'), 'M'); eq(tag('[data-action="connect"]'), 'Space');
+    eq(['n', 'w', 's', 'e'].map(d => tag(`.dirbtn[data-dir="${d}"]`)), ['W', 'A', 'S', 'D'], 'leg pad');
+    ok(!$('#right [data-action="rotR"]').dataset.key && !$('#right [data-action="rotL"]').dataset.key, 'no keys on the turn buttons');
+    const dup = $('#right [data-action="duplicate"]'), del = $('#right [data-action="delete"]');
+    ok(!dup.dataset.key && !del.dataset.key, 'Duplicate and Delete: no key cap (no room beside Select network)');
+    ok(/\((⌘|Ctrl\+)D\)$/.test(dup.title) && del.title === 'Delete (⌫)', 'their keys are in the tooltip');
+    const m = $('#right [data-action="merge"]'), after = getComputedStyle(m, '::after');
+    eq(after.content, '"M"', 'the key is drawn');
+    eq(after.position, 'static', 'after the label, inside the button');
+    eq([after.color, after.backgroundColor], ['rgb(123, 104, 238)', 'rgb(239, 236, 253)'], 'mediumslateblue on pale mediumslateblue');
+    eq(after.fontSize, '10px', 'small');
+    ok(m.scrollWidth <= Math.ceil(m.getBoundingClientRect().width), 'the button holds it');
+    const w = $('#right .dirbtn[data-dir="n"]'), wa = getComputedStyle(w, '::after');
+    eq([wa.position, wa.right, wa.bottom], ['absolute', '3px', '3px'], 'arrow buttons: in the bottom right corner');
+    eq([wa.color, wa.backgroundColor], ['rgb(123, 104, 238)', 'rgb(239, 236, 253)']);
+    const oa = addOpenLeg(a.id, 'e'), ob = addOpenLeg(b.id, 'w');
+    select(oa.id, ob.id);
+    eq(tag('[data-action="contractTogether"]'), 'Space', 'Connect for two open legs');
+  });
+
+  test('the selection area picks a tensor as soon as it touches its edge', () => {
+    const t = addTensor({ x: 0, y: 0 }); select();
+    areaSelect([30, -60], [60, -30]);
+    ok(!sel.has(t.id), 'an area next to it, not touching: not selected');
+    areaSelect([20, -60], [60, -10]);
+    ok(sel.has(t.id), 'only its edge inside the area (centre outside): selected');
+    select();
+    areaSelect([-60, -3], [60, 3]);
+    ok(sel.has(t.id), 'a thin band right across it, no corner of either inside the other: selected');
+    const s = addTensor({ shape: 'square', x: 300, y: 0, rot: 45 }); select();
+    areaSelect([300 + 26, -5], [300 + 40, 5]);
+    ok(sel.has(s.id), 'a turned square, touched at its corner');
+    const p = addTensor({ shape: 'point', x: 500, y: 0 }); select();
+    areaSelect([505, -5], [520, 5]);
+    ok(!sel.has(p.id), 'an anchor point is still picked by its point only');
+  });
+
+  test('the selection area picks a contract box when it touches the box edge, not just its inside', () => {
+    const b = addBox({ shape: 'round', r: 18, pts: [[200, -50], [400, -50], [400, 50], [200, 50]] });
+    const t = addTensor({ x: 300, y: 0 }); select();
+    areaSelect([240, -30], [270, 30]);
+    ok(!sel.has(b.id), 'an area inside the box: not the box');
+    areaSelect([280, -30], [320, 30]);
+    ok(sel.has(t.id) && !sel.has(b.id), 'picks a tensor inside the box without the box');
+    select();
+    areaSelect([180, -10], [220, 10]);
+    ok(sel.has(b.id), 'an area across its edge: the box');
+    select();
+    areaSelect([150, -100], [450, 100]);
+    ok(sel.has(b.id), 'an area around the whole box: the box');
+  });
+
+  test('the selection area picks a leg as soon as one of its handles (an end or the middle) is inside', () => {
+    const a = addTensor({ x: 0, y: 0 }), o = addOpenLeg(a.id, 'n');
+    const g = legGeom(o); select();
+    areaSelect([g.p1[0] - 5, g.p1[1] - 5], [g.p1[0] + 5, g.p1[1] + 5]);
+    ok(sel.has(o.id), 'its free end inside: the open leg');
+    ok(!sel.has(a.id), 'not its tensor');
+    const c = addTensor({ x: 0, y: 300 }), d = addTensor({ x: 300, y: 300 }), l = addLink(c.id, d.id); select();
+    const gl = legGeom(l);
+    areaSelect([150 - 5, 295], [150 + 5, 305]);
+    ok(sel.has(l.id), 'only its middle handle inside: the link');
+    areaSelect([100, 295], [110, 305]);
+    ok(!sel.has(l.id), 'a bit of the line without a handle: not selected');
+    areaSelect([gl.p1[0] - 2, 295], [gl.p1[0] + 10, 305]);
+    ok(sel.has(l.id), 'one end (on a tensor edge) inside: the link');
+    l.bend = 40; const m = geomAt(legGeom(l), 0.5).p; select();
+    areaSelect([m[0] - 5, m[1] - 5], [m[0] + 5, m[1] + 5]);
+    ok(sel.has(l.id), 'a bent link: its middle handle, off the straight line');
+  });
 
   test('a selection gets a box with eight resize handles and four rotate corners', () => {
     const t = addTensor({ x: 0, y: 0 }); select(t.id);
@@ -1412,7 +1916,7 @@
     near(g.p0[0], 24, 0.3); near(g.p0[1], 0, 0.01, 'leaves the circle at its edge');
     near(g.p1[0], 144 - 22, 0.3, 'arrives at the square edge');
     const go = legGeom(o);
-    near(go.p0[1], -24, 0.3, 'open leg leaves from the top edge'); near(go.p1[1], -48, 0.01, 'free end unchanged');
+    near(go.p0[1], -24, 0.3, 'open leg leaves from the top edge'); near(go.p1[1], -(24 + LEG_OUT), 0.01, 'free end unchanged');
     const d = $(`#scene path[data-id="${l.id}"]`).getAttribute('d');
     near(+d.match(/^M([-\d.]+)/)[1], 24, 0.3, 'drawn from the edge');
     b.x = 0; b.y = 144;
@@ -1616,13 +2120,13 @@
     eq(groups(), ['selection', 'tensor', 'leg', 'box']);
     eq($$('#right .actgroup[data-group="tensor"] [data-action]').map(e => e.dataset.action), ['merge', 'matchSize']);
     eq($('#right [data-action="merge"]').textContent, 'Contract');
-    eq($$('#right .actgroup[data-group="leg"] [data-action]').map(e => e.dataset.action), ['connect'], 'contract via leg is a leg option');
+    eq($$('#right .actgroup[data-group="leg"] [data-action]').map(e => e.dataset.action), ['connect'], 'Connect is a leg option');
     select(l.id);
     eq(groups(), ['selection', 'leg']);
     ok($$('#right .actgroup[data-group="leg"] [data-action]').map(e => e.dataset.action).includes('level'), 'Level among the leg options');
     select(a.id, o.id);
     eq(groups(), ['selection', 'leg'], 'contract via a leg is a leg option');
-    eq($$('#right .actgroup[data-group="selection"] [data-action]').map(e => e.dataset.action), ['duplicate', 'delete']);
+    eq($$('#right .actgroup[data-group="selection"] [data-action]').map(e => e.dataset.action), ['selectNetwork', 'duplicate', 'delete'], 'a is part of a network');
     select(a.id, b.id, l.id);
     eq(groups(), ['selection', 'tensor', 'leg', 'box'], 'in this order');
     ok($('#right [data-group="selection"] .acticon svg rect'), 'selection: a small selection box');
@@ -1633,6 +2137,187 @@
       const ir = g.querySelector('.acticon').getBoundingClientRect(), br = g.querySelector('.btn').getBoundingClientRect();
       ok(ir.right <= br.left, 'picture at the start of its group');
     }
+  });
+
+  test('Select network is the first Selection option for a tensor or leg in a network', () => {
+    const acts = () => $$('#right .actgroup[data-group="selection"] [data-action]').map(e => e.dataset.action);
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 }), c = addTensor({ x: 192, y: 0 });
+    const ab = addLink(a.id, b.id), bc = addLink(b.id, c.id), o = addOpenLeg(a.id, 'n');
+    const lone = addTensor({ x: 0, y: 300 }), lo = addOpenLeg(lone.id, 'n');
+    select(b.id);
+    eq(acts(), ['selectNetwork', 'duplicate', 'delete'], 'first option');
+    clickRight('selectNetwork');
+    eq(new Set(sel), new Set([a.id, b.id, c.id, ab.id, bc.id, o.id]), 'all its tensors and legs');
+    eq(acts(), ['duplicate', 'delete'], 'not offered once the whole network is selected');
+    select(o.id);
+    eq(acts()[0], 'selectNetwork', 'also from an open leg');
+    clickRight('selectNetwork');
+    ok(sel.has(c.id) && sel.has(bc.id), 'from a leg too');
+    select(b.id);
+    const row = $$('#right .actgroup[data-group="selection"] .btn').map(e => e.getBoundingClientRect());
+    ok(row.every(r => Math.abs(r.top - row[0].top) < 0.5), 'Select network, Duplicate and the cross fit on one row');
+    ok(row[2].right <= $('#right .actgroup[data-group="selection"]').getBoundingClientRect().right + 0.5, 'inside the sidebar');
+    select(lone.id); eq(acts(), ['duplicate', 'delete'], 'a tensor on its own is not a network');
+    select(lo.id); eq(acts(), ['duplicate', 'delete'], 'nor its open leg');
+  });
+
+  test('Select network also selects the contract boxes that belong to the network', () => {
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 }), c = addTensor({ x: 192, y: 0 });
+    addLink(a.id, b.id); addLink(b.id, c.id);
+    const lone = addTensor({ x: 192, y: 192 });
+    const mine = fitBox([a.id, b.id]);
+    const mixed = fitBox([c.id, lone.id]);
+    const empty = addBox({ shape: 'round', r: 18, pts: [[500, 500], [600, 500], [600, 560], [500, 560]] });
+    ok(mine && mixed && empty, 'three boxes');
+    select(a.id);
+    clickRight('selectNetwork');
+    ok(sel.has(mine.id), 'a box around part of the network is selected with it');
+    ok(!sel.has(mixed.id), 'a box that also holds a tensor from elsewhere is not');
+    ok(!sel.has(empty.id), 'an empty box is not');
+    ok(!$('#right [data-action="selectNetwork"]'), 'nothing left to select');
+    sel.delete(mine.id); refreshAll();
+    ok($('#right [data-action="selectNetwork"]'), 'offered again while its box is not selected');
+    select();
+    select(c.id); clickRight('selectNetwork');
+    ok(sel.has(mine.id), 'from the other tensor: the box too');
+  });
+
+  test('Delete is a red cross; Select network still selects the rest after a delete', () => {
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 }); addLink(a.id, b.id);
+    select(a.id);
+    const del = $('#right [data-action="delete"]');
+    eq(del.textContent.trim(), '', 'no word on it');
+    eq(del.getAttribute('aria-label'), 'Delete'); eq(del.title, 'Delete (⌫)');
+    ok(del.querySelector('svg path[stroke="tomato"]'), 'a cross in tomato red');
+    clickRight('delete'); eq(state.tensors.length, 1);
+    const t = state.tensors[0], u = addTensor({ x: 200, y: 0 }), l = addLink(t.id, u.id); refreshAll();
+    select(t.id); clickRight('selectNetwork');
+    eq(new Set(sel), new Set([t.id, u.id, l.id]));
+  });
+
+  test('double-click: a tensor opens its text (even though the first click redraws it), empty canvas adds a circle', () => {
+    settings.snap = true;
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 }), l = addLink(a.id, b.id); commit(); refreshAll();
+    dblAt(tensorEl(b.id), toClient([b.x, b.y]));
+    eq([...sel], [b.id], 'just that tensor, not its network');
+    ok(document.activeElement && document.activeElement.closest('#right') && document.activeElement.matches('input[type="text"]'), 'its text box is focused');
+    document.activeElement.blur();
+    const n = state.tensors.length;
+    dblAt(() => svgEl, toClient([205, 130]));
+    eq(state.tensors.length, n + 1, 'empty canvas: a new tensor');
+    const t = state.tensors[n];
+    eq([t.shape, t.x, t.y], ['circle', 204, 132], 'a circle where it was double-clicked (snapped)');
+    eq(t.fill, settings.newFill, 'in the colour for new tensors');
+    ok(sel.has(t.id) && sel.size === 1, 'selected');
+    undo(); eq(state.tensors.length, n, 'one undo step'); refreshAll();
+    ptr('pointerdown', svgEl, toClient([300, 300])); ptr('pointerup', svgEl, toClient([300, 300]));
+    ptr('pointerdown', svgEl, toClient([360, 300])); ptr('pointerup', svgEl, toClient([360, 300]));
+    eq(state.tensors.length, n, 'two clicks in different places: no tensor');
+    ptr('pointerdown', svgEl, toClient([300, 400])); ptr('pointerup', svgEl, toClient([300, 400]));
+    ptr('pointerdown', svgEl, toClient([300, 400]), { shiftKey: true }); ptr('pointerup', svgEl, toClient([300, 400]));
+    eq(state.tensors.length, n, 'a shift-click is not a double-click');
+    select(); ok($('#right').textContent.includes('or empty canvas to add a circle'), 'the hint says so');
+  });
+
+  test('Turn buttons turn and reflect a selected group as a whole', () => {
+    settings.snap = true;
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 }), c = addTensor({ x: 192, y: 0 });
+    const ab = addLink(a.id, b.id, { bend: 20 }), bc = addLink(b.id, c.id);
+    const o = addOpenLeg(a.id, 'n');
+    const pos = () => [a, b, c].map(t => [r2(t.x), r2(t.y)]);
+    const start = pos();
+    select(a.id, b.id, c.id, ab.id, bc.id, o.id);
+    clickRight('rotR');
+    eq(new Set([a.x, b.x, c.x].map(r2)).size, 1, 'the row is now a column');
+    ok(a.y < b.y && b.y < c.y, 'turned clockwise: left end at the top');
+    eq([a.rot, b.rot, c.rot], [90, 90, 90], 'each tensor turned too');
+    ok(o.end[0] > 0 && Math.abs(o.end[1]) < 1e-6, 'the open leg turned with the group (north -> east)');
+    ok([a, b, c].every(t => Math.abs(t.x % SNAP) < 1e-6 && Math.abs(t.y % SNAP) < 1e-6), 'still on snap points');
+    clickRight('rotR'); clickRight('rotR'); clickRight('rotR');
+    eq(pos(), start, 'four quarter turns: back where it was');
+    eq([a.rot, b.rot, c.rot], [0, 0, 0]);
+    clickRight('rotL');
+    ok(a.y > b.y && b.y > c.y, 'rotate left: left end at the bottom');
+    clickRight('rotR');
+    eq(pos(), start);
+    clickRight('flipH');
+    near(a.x, start[2][0], 1e-6, 'left end moves to the right'); near(c.x, start[0][0], 1e-6);
+    eq(L(ab.id).bend, -20, 'a bent link bends the other way');
+    ok(a.fh && b.fh && c.fh, 'each tensor mirrored');
+    clickRight('flipH');
+    eq(pos(), start, 'flipping twice: back');
+    eq(L(ab.id).bend, 20);
+    clickRight('flipV');
+    ok(o.end[1] > 0, 'reflect vertically: the open leg now points down');
+    eq(pos(), start, 'a row reflected up-down keeps its tensors in place (it turns about the middle of its tensors)');
+    clickRight('flipV');
+    eq(pos(), start, 'reflecting twice: back');
+    const x = addText({ x: 96, y: -100, text: 'hi' });
+    select(a.id, b.id, c.id, x.id);
+    clickRight('flipV');
+    ok(x.y > 0, 'texts in the group move with it');
+  });
+
+  test('one tensor still turns in place; the angle field turns a group as a whole', () => {
+    const t = addTensor({ x: 48, y: 48 });
+    select(t.id); clickRight('rotR');
+    eq([t.x, t.y, t.rot], [48, 48, 90], 'single tensor: in place');
+    clickRight('flipH');
+    eq([t.x, t.y], [48, 48]);
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 }); addLink(a.id, b.id);
+    select(a.id, b.id);
+    const f = $('#right input[data-prop="rot"]'); f.value = 90; f.dispatchEvent(new Event('change', { bubbles: true }));
+    near(a.x, b.x, 1e-6, 'the pair turned into a column'); eq([a.rot, b.rot], [90, 90]);
+  });
+
+  test('right sidebar buttons: white, without edges, option buttons as wide as their text', () => {
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 }); addLink(a.id, b.id); addOpenLeg(a.id, 'n');
+    select(a.id, b.id, ...state.legs.map(l => l.id));
+    const buttons = $$('#right .btn, #right .ibtn, #right .dirbtn, #right .shapebtn');
+    ok(buttons.length > 20, 'options, turn, align, leg pad and shape buttons');
+    for (const el of buttons) {
+      eq(css(el, 'border-top-width'), '0px', `${el.dataset.action || el.className} without edges`);
+      eq(css(el, 'background-color'), 'rgb(255, 255, 255)', 'white');
+    }
+    for (const el of $$('#right .actions .btn')) {
+      if (!el.textContent.trim()) continue;
+      const r = document.createRange(); r.selectNodeContents(el);
+      const text = r.getBoundingClientRect().width, pad = parseFloat(css(el, 'padding-left')) + parseFloat(css(el, 'padding-right'));
+      const w = el.getBoundingClientRect().width;
+      if (el.dataset.key) ok(w > text + pad + 10 && w < text + pad + 50, `"${el.textContent}" hugs its text and key cap`);
+      else near(w, text + pad, 1, `"${el.textContent}" hugs its text`);
+    }
+  });
+
+  test('Size is only offered for one tensor', () => {
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 });
+    select(a.id);
+    ok($('#right input[data-prop="w"]') && $('#right input[data-prop="h"]'), 'one tensor: size');
+    select(a.id, b.id);
+    ok(!$('#right input[data-prop="w"]') && !$('#right input[data-prop="h"]'), 'two tensors: no size');
+    ok($('#right input[data-prop="sw"]'), 'edge width still there');
+  });
+
+  test('text options: "Text" and the box on one row, font size and colour below it, without words', () => {
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 }), l = addLink(a.id, b.id);
+    const x = addText({ x: 0, y: 200, text: 'hi' });
+    for (const [id, size, chip] of [[a.id, 'tsize', 'tlabel'], [l.id, 'lsize', 'llabel'], [x.id, 'xsize', 'textColor']]) {
+      select(id);
+      const box = $('#right input.maintext'), tr = box.closest('.row');
+      eq(tr.querySelector('.lbl').textContent, 'Text', `${size}: "Text" before the box`);
+      const sz = $(`#right input[data-prop="${size}"]`), ch = $(`#right [data-colorpop="${chip}"]`);
+      eq(sz.closest('.row'), ch.closest('.row'), `${size}: size and colour on one row`);
+      eq(sz.closest('.row').previousElementSibling, tr, 'right below the text row');
+      near(sz.getBoundingClientRect().left, box.getBoundingClientRect().left, 0.5, 'lined up with the text box');
+      ok(ch.getBoundingClientRect().left > sz.getBoundingClientRect().right, 'colour after the size');
+      ok(Math.abs(ch.getBoundingClientRect().top + ch.getBoundingClientRect().height / 2 - sz.getBoundingClientRect().top - sz.getBoundingClientRect().height / 2) < 1, 'same height');
+      eq(sz.title, 'Font size');
+      ok(!/Font size|Font colou?r/.test($('#right').textContent), 'no "Font size" / "Font color" words');
+      const gap = box.getBoundingClientRect().left - tr.querySelector('.lbl').getBoundingClientRect().left;
+      ok(gap <= 40, `${size}: the box sits close to "Text" (${r2(gap)} px from it)`);
+    }
+    select(a.id); eq($('#right input.maintext').placeholder, 'e.g. U^\\dagger', 'tensor hint');
+    select(l.id); eq($('#right input.maintext').placeholder, 'e.g. \\chi', 'leg hint');
   });
 
   test('Match size scales the tensors to the one selected first, keeping their proportions', () => {
@@ -1684,11 +2369,9 @@
     near(Math.abs(p[1]), 24, 1e-6, 'label 24 pt from the link');
     select(l.id);
     eq($('#right input[data-prop="lsize"]').value, '28', 'shown in the panel');
-    const off = $('#right input[data-prop="loff"]');
-    eq([+off.min, +off.max], [-64, 64], 'Offset slider reaches farther (was ±40)');
-    off.value = 60; off.dispatchEvent(new Event('input', { bubbles: true })); off.dispatchEvent(new Event('change', { bubbles: true }));
-    eq(L(l.id).label.off, 60, 'and can be set that far');
-    near(Math.abs(legLabelPos(L(l.id))[1]), 60, 1e-6);
+    eq(LEG_LABEL_MAX_OFF, 64, 'dragging reaches farther (was ±40)');
+    L(l.id).label.off = 60;
+    near(Math.abs(legLabelPos(L(l.id))[1]), 60, 1e-6, 'a label 60 pt off is drawn there');
     const lsz = $('#right input[data-prop="lsize"]'); lsz.value = ''; lsz.dispatchEvent(new Event('change', { bubbles: true }));
     eq(L(l.id).label.size, 28, 'an empty size falls back to 28');
   });
@@ -1696,6 +2379,65 @@
   /* ======================================================================
      Cut, and leg labels of older drawings
      ====================================================================== */
+  test('Lines: colour, width and length first, the text options last', () => {
+    const a = addTensor({ x: 0, y: 0 }), o = addOpenLeg(a.id, 'n');
+    select(o.id);
+    const sec = $$('#right .sec').find(s => /^Lines/.test(s.querySelector('h2').textContent));
+    const y = sel => sec.querySelector(sel).getBoundingClientRect().top;
+    ok(y('.sw[data-field="legColor"]') < y('input[data-prop="lw"]'), 'colour, then width');
+    ok(y('input[data-prop="lw"]') < y('input[data-prop="llen"]'), 'then length');
+    ok(y('input[data-prop="llen"]') < y('input.maintext'), 'then the text');
+    ok(y('input.maintext') < y('input[data-prop="lsize"]'), 'font size and colour at the very end');
+    eq(sec.lastElementChild, sec.querySelector('input[data-prop="lsize"]').closest('.row'), 'nothing after the text options');
+  });
+
+  test('Add tensor on leg: a new tensor on one selected open leg, the leg carrying on from it', () => {
+    settings.snap = true;
+    const a = addTensor({ x: 0, y: 0, fill: 'tomato' }), o = addOpenLeg(a.id, 'e', { color: 'olive', sw: 3, dash: true });
+    o.label.text = 'i';
+    select(o.id);
+    const b = $('#right [data-group="leg"] [data-action="splitTensor"]');
+    ok(b, 'offered in the leg group'); eq(b.textContent, 'Add tensor on leg');
+    clickRight('splitTensor');
+    eq(state.tensors.length, 2, 'one new tensor');
+    const t = state.tensors.find(x => x.id !== a.id);
+    eq([t.x, t.y], [96, 0], 'one link length along the leg (like MPS neighbours), on the grid');
+    eq(t.fill, 'tomato', 'in the colour of its neighbour');
+    ok(sel.has(t.id) && sel.size === 1, 'the new tensor is selected');
+    ok(!L(o.id), 'the old leg is gone');
+    const link = state.legs.find(l => l.b), open = state.legs.find(l => !l.b);
+    eq([link.a, link.b], [a.id, t.id], 'linked to the old tensor');
+    eq(open.a, t.id, 'an open leg carries on from it');
+    ok(open.end[0] > 0 && Math.abs(open.end[1]) < 1e-6, 'in the same direction');
+    eq([open.color, open.sw, open.dash, open.label.text], ['olive', 3, true, 'i'], 'with the old style and label');
+    eq([link.color, link.sw, link.dash], ['olive', 3, true]);
+    // a turned leg, and the other cases
+    const c = addTensor({ x: 0, y: 300 }), n = addOpenLeg(c.id, 'ne'); select(n.id); clickRight('splitTensor');
+    const u = state.tensors[state.tensors.length - 1];
+    ok(u.x > c.x && u.y < c.y && Math.abs((u.x - c.x) + (u.y - c.y)) < SNAP, 'along a diagonal leg too');
+    const l = addLink(a.id, c.id); select(l.id);
+    eq($('#right [data-action="splitTensor"]').textContent, 'Add tensor on link', 'a link keeps "Add tensor on link"');
+    select(o.id === open.id ? a.id : open.id, a.id);
+    ok(!$('#right [data-action="splitTensor"]'), 'not with tensors selected too');
+  });
+
+  test('Lines has no Position, Offset, label side or Bend options (drag the label or the middle handle instead)', () => {
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 144, y: 0 });
+    const l = addLink(a.id, b.id, { label: { text: '\\chi' } }), o = addOpenLeg(a.id, 'n');
+    for (const ids of [[l.id], [o.id], [l.id, o.id]]) {
+      select(...ids);
+      ok($$('#right h2').some(h => /^Lines/.test(h.textContent)), 'Lines shown');
+      for (const p of ['lt', 'loff', 'bend']) ok(!$(`#right [data-prop="${p}"]`), `no ${p} control`);
+      ok(!$('#right [data-action="flipLabel"]'), 'no "Label to other side"');
+      ok(!/Position|Offset|Bend|other side/.test($('#right').textContent), 'none of the words either');
+      ok($('#right input[data-prop="lsize"]') && $('#right input[data-prop="lw"]') && $('#right .sw[data-field="legColor"]'), 'text, width and colour stay');
+    }
+    select(o.id); ok($('#right input[data-prop="llen"]'), 'open legs keep Length');
+    const sub = $('#right .sw[data-field="legColor"]').closest('.swatches').previousElementSibling;
+    eq(sub.textContent, 'Color', 'the line colours are headed "Color"');
+    ok(!$$('#right .sub').some(s => s.textContent === 'Line'), 'not "Line"');
+  });
+
   test('Cut turns a link into two open legs, one on each tensor', () => {
     const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 144, y: 0 });
     const l = addLink(a.id, b.id, { color: 'tomato', label: { text: '\\chi', t: 0.3 } });
@@ -1711,7 +2453,7 @@
     near(gb.p0[0], 120, 0.3); near(gb.p1[0], 120 - LEG_OUT, 0.3, 'b points towards a');
     ok(gb.p1[0] - ga.p1[0] > 8, 'a gap where it was cut');
     eq([oa.color, ob.color], ['tomato', 'tomato'], 'same style');
-    eq([oa.label.text, ob.label.text], ['\\chi', ''], 'label stays on its side');
+    eq([oa.label.text, ob.label.text], ['\\chi', '\\chi'], 'both new legs get the label');
     eq([...sel].sort(), [oa.id, ob.id].sort(), 'the new legs are selected');
   });
 
@@ -1958,6 +2700,33 @@
     eq(tensorsInBox(box).map(t => t.id).sort(), [a.id, b.id].sort());
     deleteIds([a.id, b.id]); select(box.id);
     ok(!$('#right [data-action="boxRefit"]'), 'no refit for an empty box');
+  });
+
+  test('contract box: Color and Edge side by side in two rows, Width under Edge, colours with dashed edges', () => {
+    const [a, b] = row3();
+    select(a.id, b.id); clickRight('boxFit');
+    const sec = $$('#right .sec').find(s => s.querySelector('h2').textContent === 'Contract box');
+    eq([...sec.querySelectorAll('.colorpair .sub')].map(s => s.textContent), ['Color', 'Edge']);
+    const fill = sec.querySelector('.sw.pale').closest('.swatches'), edge = sec.querySelector('.sw[data-field="boxStroke"]').closest('.swatches');
+    ok(edge.getBoundingClientRect().left > fill.getBoundingClientRect().right, 'side by side');
+    near(edge.getBoundingClientRect().top, fill.getBoundingClientRect().top, 0.5, 'on the same height');
+    for (const [name, pal, n, cols] of [['color', fill, 5, 3], ['edge', edge, 7, 4]]) {
+      const sws = [...pal.children];
+      eq(sws.length, n, `${name}: ${n} choices`);
+      eq(new Set(sws.map(s => Math.round(s.getBoundingClientRect().top))).size, 2, `${name}: two rows`);
+      eq(new Set(sws.map(s => Math.round(s.getBoundingClientRect().left))).size, cols, `${name}: ${cols} columns`);
+    }
+    const w = sec.querySelector('input[data-prop="boxsw"]'), wl = w.closest('.row').querySelector('.lbl');
+    eq(wl.textContent, 'Width');
+    near(wl.getBoundingClientRect().left, edge.getBoundingClientRect().left, 0.5, 'Width lined up with the edge colours');
+    ok(wl.getBoundingClientRect().top >= edge.getBoundingClientRect().bottom, 'below them');
+    for (const sw of sec.querySelectorAll('.sw.pale')) {
+      eq(css(sw, 'border-top-style'), 'dashed', `${sw.dataset.color}: dashed edge`);
+      eq(colorToHex(css(sw, 'border-top-color')), colorToHex(sw.dataset.color), 'in its own colour');
+    }
+    // the tensor section uses the same layout
+    select(a.id);
+    eq($$('#right .colorpair .sub').map(s => s.textContent), ['Color', 'Edge'], 'tensor: same names');
   });
 
   test('a contract box can be recoloured, moved, resized, copied, exported and deleted', async () => {

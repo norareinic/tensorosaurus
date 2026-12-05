@@ -7,7 +7,6 @@ const view = { x: 0, y: 0, k: DEFAULT_ZOOM };
 let svgEl, worldEl, sceneEl, overlayEl, haloEl, marqueeEl, gridRect;
 let drag = null;
 let spaceDown = false;
-let hoverId = null;
 let lastPointer = null; // [clientX, clientY]
 /* world point under the pointer if it is over the canvas, else the middle of the view */
 function pointerWorldOrCenter() {
@@ -30,10 +29,14 @@ function initCanvas() {
   view.x = r.width / 2; view.y = r.height / 2;
 
   svgEl.addEventListener('pointerdown', onDown);
+  // the browser's own mousedown would move the focus after onDown (e.g. away from the text box a double-click opens);
+  // the canvas needs none of it: onDown blurs fields itself
+  svgEl.addEventListener('mousedown', e => e.preventDefault());
   svgEl.addEventListener('pointermove', onMove);
   svgEl.addEventListener('pointerup', onUp);
   svgEl.addEventListener('pointercancel', onUp);
-  svgEl.addEventListener('dblclick', onDbl);
+  // a click outside the canvas while a right-clicked leg hangs on the pointer: the leg stays where it is
+  window.addEventListener('pointerdown', e => { if (drag && drag.mode === 'placeleg' && !svgEl.contains(e.target)) finishPlaceLeg(null); }, true);
   svgEl.addEventListener('wheel', onWheel, { passive: false });
   svgEl.addEventListener('contextmenu', e => e.preventDefault());
 
@@ -138,7 +141,7 @@ function aimForSlide(t, ao, toward) { // an aim point inside the shape that give
 }
 function startSlide(l) {
   const r = legAims(l);
-  const base = { aoA: aimForSlide(r.A, l.aoA, r.c || r.q1), aoB: r.B ? aimForSlide(r.B, l.aoB, r.c || r.q0) : l.aoB.slice() };
+  const base = { aoA: aimForSlide(r.A, l.aoA, r.ta), aoB: r.B ? aimForSlide(r.B, l.aoB, r.tb) : l.aoB.slice() };
   const need = [];
   const keepIn = (t, ao) => { if (!isAnchor(t)) need.push({ t, ao, min: Math.min(3, outlineDepth(t, [t.x + ao[0], t.y + ao[1]])) - 1e-6 }); };
   keepIn(r.A, base.aoA);
@@ -221,7 +224,7 @@ function dragAttach(d, m) {
   if (settings.snap) a = (t.rot || 0) + Math.round((a - (t.rot || 0)) / 15) * 15;
   const e = edgePoint(t, [Math.cos(a * Math.PI / 180), Math.sin(a * Math.PI / 180)]);
   const r = legAims(l);
-  const toward = r.c || d.free || (d.side === 'a' ? r.q1 : r.q0);
+  const toward = (r.c || r.tan) ? (d.side === 'a' ? r.ta : r.tb) : d.free || (d.side === 'a' ? r.q1 : r.q0);
   const auto = attachPoint(t, [0, 0], toward);
   l[key] = Math.hypot(e[0] - auto[0], e[1] - auto[1]) < 4 ? [0, 0] : [e[0] - t.x, e[1] - t.y];
   if (d.free) l.end = [d.free[0] - t.x - l.aoA[0], d.free[1] - t.y - l.aoA[1]]; // the free end stays put
@@ -260,11 +263,12 @@ function frameOf(pts, ang) {
   const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2;
   return { c: [e1[0] * cu + e2[0] * cv, e1[1] * cu + e2[1] * cv], w: u1 - u0, h: v1 - v0, ang, e1, e2 };
 }
-/* the box around the selection: turned with the object when one tensor or one text is selected */
-function selectionFrame() {
+/* the box around the selection: turned with the object when one tensor or one text is selected
+   (forceAng: always use this angle, e.g. 0 for the box along the page axes) */
+function selectionFrame(forceAng) {
   const { ts, xs, bs, legs } = transformTargets();
   if (!ts.length && !xs.length && !bs.length) return null;
-  const ang = bs.length ? 0 : ts.length === 1 && !xs.length ? (ts[0].rot || 0) : xs.length === 1 && !ts.length ? (xs[0].rot || 0) : 0;
+  const ang = forceAng != null ? forceAng : bs.length ? 0 : ts.length === 1 && !xs.length ? (ts[0].rot || 0) : xs.length === 1 && !ts.length ? (xs[0].rot || 0) : 0;
   const pts = [];
   for (const t of ts) {
     if (isAnchor(t)) { pts.push([t.x, t.y]); continue; }
@@ -321,17 +325,18 @@ function boxSVG(F) {
   return s;
 }
 
-function startTransform(el, m, screen) {
-  const frame = selectionFrame();
-  if (!frame) return;
+/* what a transform of the selection starts from: copies of everything it changes, and the free ends of open legs */
+function transformStart(frame) {
   const { ts, xs, bs, tset, legs } = transformTargets();
   const touched = state.legs.filter(l => tset.has(l.a) || (l.b && tset.has(l.b)) || sel.has(l.id));
   const free = new Map(); // open leg id -> free end at the start
   for (const l of legs) { const A = T(l.a); free.set(l.id, [A.x + l.aoA[0] + l.end[0], A.y + l.aoA[1] + l.end[1]]); }
-  drag = {
-    mode: el.dataset.xf, handle: el.dataset.h, start: m, screen, frame, moved: false, delta: 0,
-    orig: { tensors: ts.map(deepClone), texts: xs.map(deepClone), legs: touched.map(deepClone), boxes: bs.map(deepClone) }, free,
-  };
+  return { frame, tset, orig: { tensors: ts.map(deepClone), texts: xs.map(deepClone), legs: touched.map(deepClone), boxes: bs.map(deepClone) }, free };
+}
+function startTransform(el, m, screen) {
+  const frame = selectionFrame();
+  if (!frame) return;
+  drag = Object.assign(transformStart(frame), { mode: el.dataset.xf, handle: el.dataset.h, start: m, screen, moved: false, delta: 0 });
   svgEl.style.setProperty('--xcur', el.style.cursor);
   svgEl.classList.add('xform');
 }
@@ -389,6 +394,7 @@ function applyScale(d, k) {
     if (ma) l.aoA = ma(o.aoA);
     if (mb) l.aoB = mb(o.aoB);
     if (ma && mb) l.bend = o.bend * g;
+    if (o.tan) l.tan = [ma ? norm(ma(o.tan[0])) : o.tan[0].slice(), mb ? norm(mb(o.tan[1])) : o.tan[1].slice()];
     if (d.free.has(l.id)) {
       const A2 = T(l.a), p = f(d.free.get(l.id));
       l.end = [p[0] - A2.x - l.aoA[0], p[1] - A2.y - l.aoA[1]];
@@ -425,6 +431,73 @@ function applyRotate(d, deg) {
   }
 }
 
+/* ---------- turning / reflecting the selection as one group (sidebar Turn buttons) ---------- */
+/* more than one object selected (tensors, texts, boxes; legs go with their tensors) */
+function selIsGroup() { return selTensors().length + selTexts().length + selBoxes().length > 1; }
+/* the point a group turns / reflects about: the middle of its tensor centres (so a network keeps its place and only
+   its legs swing round), or of the whole selection box when no tensor is selected. With snapping on it moves to the
+   nearest point that keeps objects on snap points: for flips a multiple of SNAP/2, for quarter turns also with
+   x + y a multiple of SNAP. For tensors on snap points the middle of their centres already is such a point when
+   the group is symmetric, so turning four times (or reflecting twice) brings everything back exactly */
+function groupCentre(forTurn, free) {
+  const ts = selTensors();
+  const F = ts.length ? frameOf(ts.map(t => [t.x, t.y]), 0) : selectionFrame(0);
+  if (!F) return null;
+  let c = F.c.slice();
+  if (settings.snap && !free) {
+    const h = SNAP / 2;
+    c = c.map(v => Math.round(v / h) * h);
+    if (forTurn && Math.abs(Math.round((c[0] + c[1]) / SNAP) * SNAP - (c[0] + c[1])) > 1e-6) {
+      c[0] += F.c[0] >= c[0] ? h : -h; // the nearer of the two neighbours that fit
+    }
+  }
+  return c;
+}
+/* turn the whole selection by deg about its centre */
+function turnSelection(deg) {
+  const exact = Math.abs(deg % 90) < 1e-9;
+  const c = groupCentre(true, !exact); // any other angle: about the exact middle, no snapping
+  if (!c) return;
+  applyRotate(transformStart({ c }), deg);
+}
+/* reflect the whole selection: 'h' mirrors left <-> right, 'v' up <-> down, about its centre */
+function flipSelection(axis) {
+  const c = groupCentre(false);
+  if (!c) return;
+  const d = transformStart({ c });
+  const m = p => axis === 'h' ? [2 * c[0] - p[0], p[1]] : [p[0], 2 * c[1] - p[1]];
+  for (const o of d.orig.tensors) {
+    const t = T(o.id);
+    [t.x, t.y] = m([o.x, o.y]);
+    flipTensors([t.id], axis); // mirrors the shape and the legs on it
+  }
+  for (const o of d.orig.texts) {
+    const x = X(o.id);
+    [x.x, x.y] = m([o.x, o.y]);
+    x.rot = o.rot ? -o.rot : 0;
+  }
+  for (const o of d.orig.boxes) B(o.id).pts = o.pts.map(m);
+  for (const [id, p0] of d.free) {
+    const l = L(id), A = T(l.a), p = m(p0);
+    l.end = [p[0] - A.x - l.aoA[0], p[1] - A.y - l.aoA[1]];
+  }
+  // mirrored legs: bends and labels change side
+  for (const l of state.legs) {
+    const inA = d.tset.has(l.a), inB = l.b && d.tset.has(l.b);
+    if (inA && inB) { l.bend = -l.bend; l.label.off = -l.label.off; }
+    else if (!l.b && (inA || d.free.has(l.id))) l.label.off = -l.label.off;
+  }
+}
+/* ---------- selecting whole networks (the Select network button) ---------- */
+/* select the whole network(s) of the given tensors, with all their legs and their contract boxes */
+function selectNetwork(ids) {
+  const net = networkOf(ids);
+  sel.clear();
+  net.forEach(id => sel.add(id));
+  state.legs.forEach(l => { if (sel.has(l.a)) sel.add(l.id); });
+  networkBoxes(net).forEach(b => sel.add(b.id));
+}
+
 /* ---------- hit helpers ---------- */
 function targetOf(e) {
   const el = e.target.closest && e.target.closest('[data-id]');
@@ -443,11 +516,18 @@ function tensorAt(m, exclude) {
 /* ---------- pointer handlers ---------- */
 function onDown(e) {
   if (e.target.closest('#zoomctl')) return;
+  if (drag && drag.mode === 'placeleg') { finishPlaceLeg(toWorld(e)); return; } // this click drops the new leg
+  if (isDoublePress(e)) { onDbl(e); return; }
   try { svgEl.setPointerCapture(e.pointerId); } catch (_) { /* pointer already gone */ }
   document.activeElement && document.activeElement.blur && document.activeElement !== document.body && document.activeElement.blur();
   const m = toWorld(e);
   const screen = [e.clientX, e.clientY];
 
+  // right button on a tensor: draw a new leg out of it (see 'newleg'); elsewhere the right button pans
+  if (e.button === 2 && !spaceDown) {
+    const hit = targetOf(e), t = hit && (hit.role === 'tensor' || hit.role === 'tlabel') && T(hit.id);
+    if (t) { drag = { mode: 'newleg', tid: t.id, start: m, screen, moved: false, legId: null }; return; }
+  }
   if (e.button === 1 || e.button === 2 || spaceDown) {
     drag = { mode: 'pan', screen, vx: view.x, vy: view.y };
     svgEl.classList.add('panning');
@@ -536,12 +616,17 @@ function onMove(e) {
       marqueeEl.setAttribute('x', Math.min(sa[0], sb[0])); marqueeEl.setAttribute('y', Math.min(sa[1], sb[1]));
       marqueeEl.setAttribute('width', Math.abs(sa[0] - sb[0])); marqueeEl.setAttribute('height', Math.abs(sa[1] - sb[1]));
       marqueeEl.style.display = '';
-      const inside = p => p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1;
+      const inside = p => p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1, R = { x0, y0, x1, y1 };
       sel.clear(); drag.base.forEach(id => sel.add(id));
-      for (const t of state.tensors) if (inside([t.x, t.y])) sel.add(t.id);
+      // tensors as soon as the area touches them; contract boxes as soon as it touches their edge (not just their
+      // inside, so an area drawn inside a box picks tensors without the box); legs as soon as one of their three
+      // handles (either end or the middle) is inside
+      for (const t of state.tensors) {
+        if (isAnchor(t) ? inside([t.x, t.y]) : flattenCmds(tensorCmds(t)).some(p => polyTouchesRect(p, R, true))) sel.add(t.id);
+      }
       for (const x of state.texts) if (inside([x.x, x.y])) sel.add(x.id);
-      for (const b of state.boxes) if (b.pts.length && b.pts.every(inside)) sel.add(b.id);
-      for (const l of state.legs) { const g = legGeom(l); if (g && inside(g.p0) && inside(g.p1)) sel.add(l.id); }
+      for (const b of state.boxes) if (b.pts.length && flattenCmds(boxCmds(b)).some(p => polyTouchesRect(p, R, false))) sel.add(b.id);
+      for (const l of state.legs) { const g = legGeom(l); if (g && (inside(g.p0) || inside(g.p1) || inside(geomAt(g, 0.5).p))) sel.add(l.id); }
       renderOverlay();
       return;
     }
@@ -575,6 +660,7 @@ function onMove(e) {
       return;
     case 'bend': {
       const l = L(drag.id);
+      l.tan = null; // a curved link (from Connect) becomes an ordinary bent one
       const { q0: p0, q1: p1 } = legAims(l);
       const d = [p1[0] - p0[0], p1[1] - p0[1]], len = Math.hypot(d[0], d[1]) || 1;
       const n = [-d[1] / len, d[0] / len];
@@ -601,6 +687,31 @@ function onMove(e) {
     case 'label': {
       dragLabel(drag, m);
       renderCanvas();
+      return;
+    }
+    case 'placeleg': { // after a right-click: the new leg's free end follows the pointer, no button held
+      const t = T(drag.tid), l = L(drag.legId);
+      if (!t || !l) { drag = null; svgEl.classList.remove('grabbing', 'dropok'); return; }
+      const p = settings.snap ? [snapV(m[0]), snapV(m[1])] : m, v = [p[0] - t.x - l.aoA[0], p[1] - t.y - l.aoA[1]];
+      if (Math.hypot(m[0] - t.x, m[1] - t.y) > Math.max(t.w, t.h) / 2 + 4) l.end = v; // not back into its tensor
+      svgEl.classList.toggle('dropok', !!tensorAt(m, t.id));
+      renderCanvas();
+      return;
+    }
+    case 'newleg': {
+      // the leg appears once the pointer leaves its tensor; its free end then follows the pointer (snapped)
+      const t = T(drag.tid);
+      if (!t) return;
+      const p = settings.snap ? [snapV(m[0]), snapV(m[1])] : m, v = [p[0] - t.x, p[1] - t.y];
+      if (!drag.legId) {
+        if (Math.hypot(m[0] - t.x, m[1] - t.y) <= Math.max(t.w, t.h) / 2 + 4) return;
+        const l = addOpenLeg(t.id, norm(v), { len: Math.max(4, Math.hypot(v[0], v[1])) });
+        drag.legId = l.id;
+        sel.clear(); sel.add(l.id);
+        svgEl.classList.add('grabbing');
+      } else if (Math.hypot(v[0], v[1]) >= 4) L(drag.legId).end = v;
+      svgEl.classList.toggle('dropok', !!tensorAt(m, t.id));
+      renderCanvas(); renderPanel();
       return;
     }
     case 'scale': {
@@ -630,6 +741,7 @@ function onMove(e) {
 function onUp(e) {
   if (!drag) return;
   const d = drag;
+  lastPress = !d.moved && e.button === 0 && d.mode !== 'pan' ? { t: e.timeStamp, x: e.clientX, y: e.clientY } : null;
   drag = null;
   svgEl.classList.remove('panning', 'dropok', 'grabbing', 'xform');
   marqueeEl.style.display = 'none';
@@ -644,6 +756,23 @@ function onUp(e) {
       toast('Leg contracted');
     }
   }
+  if (d.mode === 'newleg') {
+    const l = d.legId && L(d.legId), t = T(d.tid), m = toWorld(e);
+    if (l) {
+      // dropped on another tensor: a link to it; anywhere else: an open leg ending there
+      const over = tensorAt(m, d.tid);
+      const n = over ? contractViaLeg(l.id, over.id) : null;
+      sel.clear(); sel.add(n ? n.id : l.id);
+      if (n) toast('Leg contracted');
+    } else if (t && !isAnchor(t)) {
+      // a plain right-click: a leg of the usual length, pointing to where the tensor was clicked, that then
+      // hangs on the pointer (no button held) until the next click drops it (finishPlaceLeg); Escape takes it back
+      const v = [m[0] - t.x, m[1] - t.y], o = addOpenLeg(t.id, Math.hypot(v[0], v[1]) < 2 ? 'n' : norm(v));
+      sel.clear(); sel.add(o.id);
+      drag = { mode: 'placeleg', tid: t.id, legId: o.id, screen: [e.clientX, e.clientY], moved: true };
+      svgEl.classList.add('grabbing');
+    }
+  }
   if (d.mode === 'draw') {
     setDrawMode(false);
     const b = d.moved ? finishDrawnBox(d.pts) : null;
@@ -655,16 +784,56 @@ function onUp(e) {
   renderCanvas(); renderPanel();
 }
 
+/* the click after a right-click: the leg stays where it is, open, or becomes a link to the tensor under the pointer */
+function finishPlaceLeg(m) {
+  const d = drag;
+  drag = null;
+  svgEl.classList.remove('grabbing', 'dropok');
+  const l = L(d.legId);
+  if (l) {
+    const over = m && tensorAt(m, d.tid), n = over ? contractViaLeg(l.id, over.id) : null;
+    sel.clear(); sel.add(n ? n.id : l.id);
+    if (n) toast('Leg contracted');
+    commit();
+  }
+  renderCanvas(); renderPanel();
+}
+function cancelPlaceLeg() {
+  const d = drag;
+  drag = null;
+  svgEl.classList.remove('grabbing', 'dropok');
+  state.legs = state.legs.filter(l => l.id !== d.legId);
+  sel.delete(d.legId);
+  refreshAll();
+}
+
+/* double-clicks are told by hand: the browser's dblclick does not come when the first click redrew what is under
+   the pointer (selecting a tensor rebuilds the scene), so a left press soon after a plain left click (no drag, see
+   onUp), in the same place, counts as one */
+const DBL_MS = 400, DBL_PX = 5;
+let lastPress = null; // the last plain left click: {t, x, y}
+function isDoublePress(e) {
+  const p = lastPress;
+  lastPress = null;
+  if (!p || e.button !== 0 || spaceDown || drawMode || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return false;
+  return e.timeStamp - p.t <= DBL_MS && Math.hypot(e.clientX - p.x, e.clientY - p.y) <= DBL_PX;
+}
+/* what is under the pointer: the event's own target, or below handles of the overlay */
+function hitAt(e) {
+  const direct = targetOf(e);
+  if (direct) return direct;
+  for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+    if (!sceneEl.contains(el)) continue;
+    const h = targetOf({ target: el });
+    if (h) return h;
+  }
+  return null;
+}
 function onDbl(e) {
-  const hit = targetOf(e);
-  if (!hit) return;
-  if (hit.role === 'tensor' || hit.role === 'tlabel') {
-    sel.clear();
-    networkOf([hit.id]).forEach(id => sel.add(id));
-    state.legs.forEach(l => { if (sel.has(l.a)) sel.add(l.id); });
-    refreshAll();
-    toast('Selected the whole network');
-  } else if (hit.role === 'leg' || hit.role === 'llabel' || hit.role === 'text') {
+  const hit = hitAt(e);
+  if (!hit) { addShapeAt('circle', ...toWorld(e)); return; } // empty canvas: a new circle tensor there
+  // a tensor, leg or text: select it alone and type its text (the whole network: the Select network button)
+  if (['tensor', 'tlabel', 'leg', 'llabel', 'text'].includes(hit.role)) {
     sel.clear(); sel.add(hit.id); refreshAll();
     focusTextField();
   }
