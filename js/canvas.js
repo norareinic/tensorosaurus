@@ -1,0 +1,682 @@
+'use strict';
+/* ---------- Editor canvas: view, rendering, mouse interaction ---------- */
+
+/* the default zoom (shown as 100%): one grid step of 24 pt is about 19 px on screen */
+const DEFAULT_ZOOM = 0.8;
+const view = { x: 0, y: 0, k: DEFAULT_ZOOM };
+let svgEl, worldEl, sceneEl, overlayEl, haloEl, marqueeEl, gridRect;
+let drag = null;
+let spaceDown = false;
+let hoverId = null;
+let lastPointer = null; // [clientX, clientY]
+/* world point under the pointer if it is over the canvas, else the middle of the view */
+function pointerWorldOrCenter() {
+  if (lastPointer) {
+    const r = svgEl.getBoundingClientRect();
+    if (lastPointer[0] >= r.left && lastPointer[0] <= r.right && lastPointer[1] >= r.top && lastPointer[1] <= r.bottom) return toWorld({ clientX: lastPointer[0], clientY: lastPointer[1] });
+  }
+  return viewCenterWorld();
+}
+
+function initCanvas() {
+  svgEl = document.getElementById('canvas');
+  worldEl = document.getElementById('world');
+  sceneEl = document.getElementById('scene');
+  overlayEl = document.getElementById('overlay');
+  haloEl = document.getElementById('halo');
+  marqueeEl = document.getElementById('marquee');
+  gridRect = document.getElementById('gridRect');
+  const r = svgEl.getBoundingClientRect();
+  view.x = r.width / 2; view.y = r.height / 2;
+
+  svgEl.addEventListener('pointerdown', onDown);
+  svgEl.addEventListener('pointermove', onMove);
+  svgEl.addEventListener('pointerup', onUp);
+  svgEl.addEventListener('pointercancel', onUp);
+  svgEl.addEventListener('dblclick', onDbl);
+  svgEl.addEventListener('wheel', onWheel, { passive: false });
+  svgEl.addEventListener('contextmenu', e => e.preventDefault());
+
+  // remember where the pointer is (paste goes there)
+  window.addEventListener('pointermove', e => { lastPointer = [e.clientX, e.clientY]; }, true);
+  applyView();
+  // keep the drawing centred when the window / pane changes size
+  let last = [r.width, r.height];
+  new ResizeObserver(() => {
+    const nr = svgEl.getBoundingClientRect();
+    if (!nr.width || !nr.height) return;
+    view.x += (nr.width - last[0]) / 2;
+    view.y += (nr.height - last[1]) / 2;
+    last = [nr.width, nr.height];
+    applyView();
+  }).observe(svgEl);
+}
+
+function toWorld(e) {
+  const r = svgEl.getBoundingClientRect();
+  return [(e.clientX - r.left - view.x) / view.k, (e.clientY - r.top - view.y) / view.k];
+}
+function viewCenterWorld() {
+  const r = svgEl.getBoundingClientRect();
+  return [(r.width / 2 - view.x) / view.k, (r.height / 2 - view.y) / view.k];
+}
+let overlayK = null; // zoom the overlay was drawn for (handles keep their size on screen)
+function applyView() {
+  worldEl.setAttribute('transform', `translate(${r2(view.x)} ${r2(view.y)}) scale(${view.k})`);
+  document.getElementById('zoomPct').textContent = Math.round(view.k / DEFAULT_ZOOM * 100) + '%';
+  if (overlayK !== null && overlayK !== view.k) renderOverlay();
+}
+function zoomAt(factor, sx, sy) {
+  const k = clamp(view.k * factor, 0.15, 8);
+  const f = k / view.k;
+  view.x = sx - (sx - view.x) * f;
+  view.y = sy - (sy - view.y) * f;
+  view.k = k;
+  applyView();
+}
+function zoomCenter(factor) {
+  const r = svgEl.getBoundingClientRect();
+  zoomAt(factor, r.width / 2, r.height / 2);
+}
+function fitView() {
+  const items = sceneEl.querySelectorAll('[data-id]');
+  if (!items.length) { const r = svgEl.getBoundingClientRect(); view.x = r.width / 2; view.y = r.height / 2; view.k = DEFAULT_ZOOM; applyView(); return; }
+  const bb = sceneEl.getBBox();
+  const r = svgEl.getBoundingClientRect();
+  const pad = 60;
+  const k = clamp(Math.min((r.width - 2 * pad) / Math.max(bb.width, 1), (r.height - 2 * pad) / Math.max(bb.height, 1)), 0.15, DEFAULT_ZOOM); // fitting never zooms in past the default
+  view.k = k;
+  view.x = r.width / 2 - (bb.x + bb.width / 2) * k;
+  view.y = r.height / 2 - (bb.y + bb.height / 2) * k;
+  applyView();
+}
+
+/* ---------- rendering ---------- */
+function renderCanvas() {
+  const items = buildScene(null, false);
+  sceneEl.innerHTML = items.map(it => itemSVG(it, true)).join('');
+  renderOverlay();
+}
+/* selection is shown as a pale mediumslateblue halo behind the objects (#halo);
+   handles that must stay on top (open leg ends) go in #overlay */
+const HALO = 7; // how far the halo reaches past an object's edge, in pt
+function renderOverlay() {
+  let h = '', o = '';
+  for (const t of selTensors()) {
+    if (isAnchor(t)) { h += `<circle cx="${r2(t.x)}" cy="${r2(t.y)}" r="${r2(4.5 + HALO)}"/>`; continue; }
+    h += `<path d="${cmdsToD(tensorCmds(t))}" stroke-width="${r2(t.sw + 2 * HALO)}"/>`;
+  }
+  for (const b of selBoxes()) h += `<path d="${cmdsToD(boxCmds(b))}" class="leghalo" stroke-width="${r2(b.sw + 2 * HALO)}"/>`;
+  for (const l of selLegs()) {
+    const g = legGeom(l); if (!g) continue;
+    h += `<path d="${cmdsToD(legCmds(g))}" class="leghalo" stroke-width="${r2(l.sw + 2 * HALO)}"/>`;
+    o += legHandlesSVG(l, g);
+    if (l.label.text) {
+      const p = legLabelPos(l, g);
+      h += `<circle cx="${r2(p[0])}" cy="${r2(p[1])}" r="${r2(l.label.size * 0.75)}"/>`;
+    }
+  }
+  for (const x of selTexts()) {
+    const b = textBox(x);
+    const rot = x.rot ? ` transform="rotate(${r2(x.rot)} ${r2(x.x)} ${r2(x.y)})"` : '';
+    h += `<rect x="${r2(x.x + b.cx - b.hw - HALO)}" y="${r2(x.y + b.cy - b.hh - HALO)}" width="${r2(2 * b.hw + 2 * HALO)}" height="${r2(2 * b.hh + 2 * HALO)}" rx="${HALO + 2}"${rot}/>`;
+  }
+  const F = drag && drag.mode === 'rotate' ? turnFrame(drag.frame, drag.delta) : selectionFrame();
+  if (F && Math.max(F.w, F.h) >= 1) o = boxSVG(F) + o;
+  haloEl.innerHTML = h;
+  overlayEl.innerHTML = o;
+  overlayK = view.k;
+}
+
+/* sliding a leg: the whole leg moves with the pointer, in any direction; its ends slide along the
+   tensor edges and the part in between keeps its shape. Works on aim points kept inside the shapes. */
+function aimForSlide(t, ao, toward) { // an aim point inside the shape that gives the same edge point
+  if (isAnchor(t) || (!ao[0] && !ao[1]) || outlineDepth(t, [t.x + ao[0], t.y + ao[1]]) > 0.5) return ao.slice();
+  const p = attachPoint(t, ao, toward), d = norm([toward[0] - p[0], toward[1] - p[1]]);
+  const aim = [p[0] - d[0] * 4 - t.x, p[1] - d[1] * 4 - t.y];
+  return outlineDepth(t, [t.x + aim[0], t.y + aim[1]]) > 0.5 ? aim : ao.slice();
+}
+function startSlide(l) {
+  const r = legAims(l);
+  const base = { aoA: aimForSlide(r.A, l.aoA, r.c || r.q1), aoB: r.B ? aimForSlide(r.B, l.aoB, r.c || r.q0) : l.aoB.slice() };
+  const need = [];
+  const keepIn = (t, ao) => { if (!isAnchor(t)) need.push({ t, ao, min: Math.min(3, outlineDepth(t, [t.x + ao[0], t.y + ao[1]])) - 1e-6 }); };
+  keepIn(r.A, base.aoA);
+  if (r.B) keepIn(r.B, base.aoB);
+  return { mode: 'slide', base, need, fixA: isAnchor(r.A), fixB: !!r.B && isAnchor(r.B), orig: { aoA: l.aoA.slice(), aoB: l.aoB.slice() } };
+}
+const slideOk = (d, v) => d.need.every(e => outlineDepth(e.t, [e.t.x + e.ao[0] + v[0], e.t.y + e.ao[1] + v[1]]) >= e.min);
+function slideFurthest(d, from, step) { // as far along step as the ends stay on their tensors
+  const at = f => [from[0] + step[0] * f, from[1] + step[1] * f];
+  if (slideOk(d, at(1))) return at(1);
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 14; i++) { const mid = (lo + hi) / 2; if (slideOk(d, at(mid))) lo = mid; else hi = mid; }
+  return at(lo);
+}
+function dragSlide(d, m) {
+  let want = [m[0] - d.start[0], m[1] - d.start[1]];
+  if (settings.snap) { // whole half-lanes, so slid legs line up with levelled ones
+    const a = d.base.aoA, st = LANE_GAP / 2;
+    want = [Math.round((a[0] + want[0]) / st) * st - a[0], Math.round((a[1] + want[1]) / st) * st - a[1]];
+  }
+  let v = [0, 0];
+  for (let i = 0; i < 3; i++) { // stopped by an edge: keep sliding along it
+    v = slideFurthest(d, v, [want[0] - v[0], want[1] - v[1]]);
+    v = slideFurthest(d, v, [want[0] - v[0], 0]);
+    v = slideFurthest(d, v, [0, want[1] - v[1]]);
+  }
+  const l = L(d.id), move = ao => { const w = [ao[0] + v[0], ao[1] + v[1]]; return Math.hypot(w[0], w[1]) < 1e-6 ? [0, 0] : w; };
+  l.aoA = d.fixA ? d.orig.aoA.slice() : move(d.base.aoA);
+  if (l.b) l.aoB = d.fixB ? d.orig.aoB.slice() : move(d.base.aoB);
+}
+
+/* a leg label goes along its leg and away from it, up to LEG_LABEL_MAX_OFF either side */
+function dragLabel(d, m) {
+  const l = L(d.id), p = [m[0] + d.grab[0], m[1] + d.grab[1]];
+  const t = projectOnLeg(l, p), at = geomAt(legGeom(l), t), n = labelNormal(at.d);
+  const off = (p[0] - at.p[0]) * n[0] + (p[1] - at.p[1]) * n[1];
+  l.label.t = Math.round(t * 1000) / 1000;
+  l.label.off = Math.round(clamp(off, -LEG_LABEL_MAX_OFF, LEG_LABEL_MAX_OFF));
+}
+
+/* ---------- hand-drawn contract boxes: Misc > Hand-drawn, then draw a loop on the canvas ---------- */
+let drawMode = false;
+function setDrawMode(on) {
+  drawMode = !!on;
+  svgEl.classList.toggle('drawmode', drawMode);
+  const btn = document.getElementById('btnBoxHand');
+  if (btn) btn.classList.toggle('on', drawMode);
+}
+function finishDrawnBox(pts) {
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  if (pts.length < 4 || Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) < 12) return null;
+  const s = smoothLoop(pts); // closed back to where it started, evenly spaced
+  if (s.length < 3) return null;
+  return addBox({ shape: 'hand', pts: s.map(p => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100]) });
+}
+
+/* three handles on a selected leg: where it leaves each tensor (or its free end) and its middle */
+const LEG_HANDLE_PX = 5;
+function legHandlesSVG(l, g) {
+  const r = LEG_HANDLE_PX / view.k, A = T(l.a), B = l.b ? T(l.b) : null;
+  const dot = (p, lh, cls = '') => `<circle class="leghandle${cls}" data-lh="${lh}" data-lid="${l.id}" cx="${r2(p[0])}" cy="${r2(p[1])}" r="${r2(r)}"/>`;
+  let s = dot(geomAt(g, 0.5).p, 'mid', ' mid');
+  if (!isAnchor(A)) s += dot(g.p0, 'a', ' edge');
+  if (B) { if (!isAnchor(B)) s += dot(g.p1, 'b', ' edge'); }
+  else s += dot(g.p1, 'end', ' endhandle');
+  return s;
+}
+function startLegHandle(el, m, screen) {
+  const id = el.dataset.lid, l = L(id), kind = el.dataset.lh;
+  if (!l) return;
+  if (kind === 'end') drag = { mode: 'end', id, start: m, screen, orig: l.end.slice(), moved: false };
+  else if (kind === 'mid') drag = { mode: 'bend', id, start: m, screen, moved: false };
+  else drag = { mode: 'attach', id, side: kind, start: m, screen, moved: false, free: l.b ? null : legAims(l).q1 };
+  svgEl.classList.add('grabbing');
+}
+/* slide a leg's end around the tensor's edge; near the automatic spot it lets go and follows the tensors again */
+function dragAttach(d, m) {
+  const l = L(d.id), t = T(d.side === 'a' ? l.a : l.b), key = d.side === 'a' ? 'aoA' : 'aoB';
+  let a = angleOf([m[0] - t.x, m[1] - t.y]);
+  if (settings.snap) a = (t.rot || 0) + Math.round((a - (t.rot || 0)) / 15) * 15;
+  const e = edgePoint(t, [Math.cos(a * Math.PI / 180), Math.sin(a * Math.PI / 180)]);
+  const r = legAims(l);
+  const toward = r.c || d.free || (d.side === 'a' ? r.q1 : r.q0);
+  const auto = attachPoint(t, [0, 0], toward);
+  l[key] = Math.hypot(e[0] - auto[0], e[1] - auto[1]) < 4 ? [0, 0] : [e[0] - t.x, e[1] - t.y];
+  if (d.free) l.end = [d.free[0] - t.x - l.aoA[0], d.free[1] - t.y - l.aoA[1]]; // the free end stays put
+}
+
+/* ---------- selection box: resize handles on the frame, rotation just outside the corners ---------- */
+const HANDLES = { nw: [-1, -1], n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0] };
+const HANDLE_PX = 8;   // handle side on screen
+const ROTZONE_PX = 22; // rotate area past each corner, on screen
+const MIN_SIDE = 6;    // smallest side (pt) a resize leaves
+const RESIZE_CURSORS = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'];
+
+/* unrotated box of a free text around its point: offset of the box centre and half sizes */
+function textBox(x) {
+  const el = sceneEl && sceneEl.querySelector(`text[data-role="text"][data-id="${x.id}"]`);
+  if (el) {
+    try {
+      const b = el.getBBox(); // in the text's own frame (its rotation is not applied)
+      if (b.width > 0) return { cx: b.x + b.width / 2 - x.x, cy: b.y + b.height / 2 - x.y, hw: b.width / 2, hh: b.height / 2 };
+    } catch (_) { /* not laid out */ }
+  }
+  return { cx: 0, cy: 0, hw: Math.max(10, x.text.length * x.size * 0.275), hh: x.size * 0.6 };
+}
+/* what a resize / rotation changes: selected tensors and texts, and selected open legs (their free ends) */
+function transformTargets() {
+  const ts = selTensors(), xs = selTexts();
+  return { ts, xs, bs: selBoxes(), tset: new Set(ts.map(t => t.id)), legs: selLegs().filter(l => !l.b) };
+}
+function frameOf(pts, ang) {
+  const a = ang * Math.PI / 180, e1 = [Math.cos(a), Math.sin(a)], e2 = [-Math.sin(a), Math.cos(a)];
+  let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+  for (const p of pts) {
+    const u = p[0] * e1[0] + p[1] * e1[1], v = p[0] * e2[0] + p[1] * e2[1];
+    u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+  }
+  const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2;
+  return { c: [e1[0] * cu + e2[0] * cv, e1[1] * cu + e2[1] * cv], w: u1 - u0, h: v1 - v0, ang, e1, e2 };
+}
+/* the box around the selection: turned with the object when one tensor or one text is selected */
+function selectionFrame() {
+  const { ts, xs, bs, legs } = transformTargets();
+  if (!ts.length && !xs.length && !bs.length) return null;
+  const ang = bs.length ? 0 : ts.length === 1 && !xs.length ? (ts[0].rot || 0) : xs.length === 1 && !ts.length ? (xs[0].rot || 0) : 0;
+  const pts = [];
+  for (const t of ts) {
+    if (isAnchor(t)) { pts.push([t.x, t.y]); continue; }
+    for (const c of tensorCmds(t)) for (let i = 1; i < c.length; i += 2) pts.push([c[i], c[i + 1]]);
+  }
+  for (const x of xs) {
+    const b = textBox(x);
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      const v = rotVec([b.cx + sx * b.hw, b.cy + sy * b.hh], x.rot || 0);
+      pts.push([x.x + v[0], x.y + v[1]]);
+    }
+  }
+  for (const l of legs) { const g = legGeom(l); if (g) pts.push(g.p1); }
+  for (const b of bs) pts.push(...b.pts);
+  return frameOf(pts, ang);
+}
+function turnFrame(F, deg) {
+  const ang = F.ang + deg, a = ang * Math.PI / 180;
+  return { ...F, ang, e1: [Math.cos(a), Math.sin(a)], e2: [-Math.sin(a), Math.cos(a)] };
+}
+const frameLocal = (F, p) => { const q = [p[0] - F.c[0], p[1] - F.c[1]]; return [q[0] * F.e1[0] + q[1] * F.e1[1], q[0] * F.e2[0] + q[1] * F.e2[1]]; };
+const frameWorld = (F, u, v) => [F.c[0] + F.e1[0] * u + F.e2[0] * v, F.c[1] + F.e1[1] * u + F.e2[1] * v];
+const dirAngle = (F, hx, hy) => F.ang + Math.atan2(hy, hx) * 180 / Math.PI;
+
+function resizeCursor(deg) {
+  return RESIZE_CURSORS[((Math.round(deg / 45) % 4) + 4) % 4];
+}
+/* curved double arrow, bulging towards the corner it sits at (deg = direction of that corner) */
+const rotCursorCache = new Map();
+function rotateCursor(deg) {
+  const k = Math.round(deg) % 360;
+  if (!rotCursorCache.has(k)) {
+    const shape = (stroke, sw, aw) => `<path d="M8 6A10 10 0 0 1 18 16" fill="none" stroke="${stroke}" stroke-width="${sw}"/><path d="M4 6 9 2.5 9 9.5ZM18 20 14.5 15 21.5 15Z" fill="${stroke}" stroke="${stroke}" stroke-width="${aw}" stroke-linejoin="round"/>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><g transform="rotate(${k + 45} 12 12)">${shape('#fff', 4, 2.5)}${shape('#000', 1.6, 0)}</g></svg>`;
+    rotCursorCache.set(k, `url('data:image/svg+xml,${encodeURIComponent(svg)}') 12 12, alias`);
+  }
+  return rotCursorCache.get(k);
+}
+function boxSVG(F) {
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => frameWorld(F, a * F.w / 2, b * F.h / 2));
+  let s = `<path class="selbox" d="M${corners.map(p => r2(p[0]) + ' ' + r2(p[1])).join('L')}Z"/>`;
+  const hs = HANDLE_PX / view.k, z = ROTZONE_PX / view.k, rot = `rotate(${r2(F.ang)}`;
+  for (const [name, [hx, hy]] of Object.entries(HANDLES)) {
+    if (!hx || !hy) continue;
+    // a square past the corner, along the diagonal, that turns the selection
+    const p = frameWorld(F, hx * (F.w / 2 + z / 2), hy * (F.h / 2 + z / 2));
+    s += `<rect class="rotzone" data-xf="rotate" data-h="${name}" x="${r2(p[0] - z / 2)}" y="${r2(p[1] - z / 2)}" width="${r2(z)}" height="${r2(z)}" transform="${rot} ${r2(p[0])} ${r2(p[1])})" style="cursor: ${rotateCursor(dirAngle(F, hx, hy))}"/>`;
+  }
+  for (const [name, [hx, hy]] of Object.entries(HANDLES)) {
+    if ((!hx && F.w < 1) || (!hy && F.h < 1)) continue;
+    const p = frameWorld(F, hx * F.w / 2, hy * F.h / 2);
+    s += `<rect class="handle" data-xf="scale" data-h="${name}" x="${r2(p[0] - hs / 2)}" y="${r2(p[1] - hs / 2)}" width="${r2(hs)}" height="${r2(hs)}" transform="${rot} ${r2(p[0])} ${r2(p[1])})" style="cursor: ${resizeCursor(dirAngle(F, hx, hy))}"/>`;
+  }
+  return s;
+}
+
+function startTransform(el, m, screen) {
+  const frame = selectionFrame();
+  if (!frame) return;
+  const { ts, xs, bs, tset, legs } = transformTargets();
+  const touched = state.legs.filter(l => tset.has(l.a) || (l.b && tset.has(l.b)) || sel.has(l.id));
+  const free = new Map(); // open leg id -> free end at the start
+  for (const l of legs) { const A = T(l.a); free.set(l.id, [A.x + l.aoA[0] + l.end[0], A.y + l.aoA[1] + l.end[1]]); }
+  drag = {
+    mode: el.dataset.xf, handle: el.dataset.h, start: m, screen, frame, moved: false, delta: 0,
+    orig: { tensors: ts.map(deepClone), texts: xs.map(deepClone), legs: touched.map(deepClone), boxes: bs.map(deepClone) }, free,
+  };
+  svgEl.style.setProperty('--xcur', el.style.cursor);
+  svgEl.classList.add('xform');
+}
+function restoreTransform(d) {
+  for (const o of d.orig.tensors) Object.assign(T(o.id), deepClone(o));
+  for (const o of d.orig.texts) Object.assign(X(o.id), deepClone(o));
+  for (const o of d.orig.boxes) Object.assign(B(o.id), deepClone(o));
+  for (const o of d.orig.legs) Object.assign(L(o.id), deepClone(o));
+}
+/* scale factors along the box axes for the handle being dragged to world point p */
+function scaleFactors(F, handle, p, uniform, fromCenter) {
+  const [hx, hy] = HANDLES[handle];
+  const q = frameLocal(F, p);
+  const A = fromCenter ? [0, 0] : [-hx * F.w / 2, -hy * F.h / 2];
+  const H = [hx * F.w / 2, hy * F.h / 2];
+  const dx = H[0] - A[0], dy = H[1] - A[1];
+  let sx = hx && Math.abs(dx) > 0.5 ? (q[0] - A[0]) / dx : 1;
+  let sy = hy && Math.abs(dy) > 0.5 ? (q[1] - A[1]) / dy : 1;
+  if (uniform) {
+    let s;
+    if (hx && hy) s = (dx * dx + dy * dy) > 0 ? ((q[0] - A[0]) * dx + (q[1] - A[1]) * dy) / (dx * dx + dy * dy) : 1;
+    else s = hx ? sx : sy;
+    sx = sy = s;
+  }
+  // never flip or shrink a side below MIN_SIDE
+  const minX = F.w > 0.5 ? MIN_SIDE / F.w : 0, minY = F.h > 0.5 ? MIN_SIDE / F.h : 0;
+  if (uniform) { sx = sy = Math.max(sx, minX, minY); }
+  else { sx = Math.max(sx, minX); sy = Math.max(sy, minY); }
+  return { sx, sy, A, corner: !!(hx && hy), axis: hx ? 'x' : 'y' };
+}
+/* resize the selection: positions follow the box, tensors and texts grow with it */
+function applyScale(d, k) {
+  restoreTransform(d);
+  const F = d.frame, { sx, sy, A } = k;
+  const f = p => { const l = frameLocal(F, p); return frameWorld(F, A[0] + sx * (l[0] - A[0]), A[1] + sy * (l[1] - A[1])); };
+  const g = Math.sqrt(sx * sy);
+  const maps = new Map(); // tensor id -> how its attach points stretch
+  for (const o of d.orig.tensors) {
+    const t = T(o.id);
+    [t.x, t.y] = f([o.x, o.y]);
+    if (isAnchor(t)) { maps.set(t.id, v => v); continue; }
+    const rel = ((((o.rot || 0) - F.ang) % 180) + 180) % 180;
+    let fw = g, fh = g; // turned against the box: keep its proportions
+    if (rel < 0.5 || rel > 179.5) { fw = sx; fh = sy; } else if (Math.abs(rel - 90) < 0.5) { fw = sy; fh = sx; }
+    t.w = Math.max(MIN_SIDE, o.w * fw); t.h = Math.max(MIN_SIDE, o.h * fh);
+    fw = t.w / o.w; fh = t.h / o.h;
+    const a = (o.rot || 0) * Math.PI / 180, u1 = [Math.cos(a), Math.sin(a)], u2 = [-Math.sin(a), Math.cos(a)];
+    maps.set(t.id, v => {
+      const p = (v[0] * u1[0] + v[1] * u1[1]) * fw, q = (v[0] * u2[0] + v[1] * u2[1]) * fh;
+      return [u1[0] * p + u2[0] * q, u1[1] * p + u2[1] * q];
+    });
+  }
+  for (const o of d.orig.legs) {
+    const l = L(o.id), ma = maps.get(l.a), mb = l.b ? maps.get(l.b) : null;
+    if (ma) l.aoA = ma(o.aoA);
+    if (mb) l.aoB = mb(o.aoB);
+    if (ma && mb) l.bend = o.bend * g;
+    if (d.free.has(l.id)) {
+      const A2 = T(l.a), p = f(d.free.get(l.id));
+      l.end = [p[0] - A2.x - l.aoA[0], p[1] - A2.y - l.aoA[1]];
+    }
+  }
+  const ts = k.corner ? g : k.axis === 'x' ? sx : sy;
+  for (const o of d.orig.texts) {
+    const x = X(o.id);
+    [x.x, x.y] = f([o.x, o.y]);
+    x.size = Math.max(4, Math.round(o.size * ts * 10) / 10);
+  }
+  for (const o of d.orig.boxes) B(o.id).pts = o.pts.map(f);
+}
+/* turn the selection by deg about the box centre */
+function applyRotate(d, deg) {
+  restoreTransform(d);
+  const c = d.frame.c, turn = p => { const v = rotVec([p[0] - c[0], p[1] - c[1]], deg); return [c[0] + v[0], c[1] + v[1]]; };
+  for (const o of d.orig.tensors) {
+    const t = T(o.id);
+    [t.x, t.y] = turn([o.x, o.y]);
+    rotateTensors([t.id], deg); // turns the shape and the legs on it
+  }
+  for (const o of d.orig.texts) {
+    const x = X(o.id);
+    [x.x, x.y] = turn([o.x, o.y]);
+    let r = ((((o.rot || 0) + deg) % 360) + 360) % 360;
+    if (r > 180) r -= 360;
+    x.rot = Math.round(r * 100) / 100;
+  }
+  for (const o of d.orig.boxes) B(o.id).pts = o.pts.map(turn);
+  for (const [id, p0] of d.free) {
+    const l = L(id), A = T(l.a), p = turn(p0);
+    l.end = [p[0] - A.x - l.aoA[0], p[1] - A.y - l.aoA[1]];
+  }
+}
+
+/* ---------- hit helpers ---------- */
+function targetOf(e) {
+  const el = e.target.closest && e.target.closest('[data-id]');
+  return el ? { id: el.dataset.id, role: el.dataset.role } : null;
+}
+function tensorAt(m, exclude) {
+  for (let i = state.tensors.length - 1; i >= 0; i--) {
+    const t = state.tensors[i];
+    if (t.id === exclude) continue;
+    const r = Math.max(t.w, t.h) / 2 + (isAnchor(t) ? 8 : 4);
+    if (Math.hypot(m[0] - t.x, m[1] - t.y) <= r) return t;
+  }
+  return null;
+}
+
+/* ---------- pointer handlers ---------- */
+function onDown(e) {
+  if (e.target.closest('#zoomctl')) return;
+  try { svgEl.setPointerCapture(e.pointerId); } catch (_) { /* pointer already gone */ }
+  document.activeElement && document.activeElement.blur && document.activeElement !== document.body && document.activeElement.blur();
+  const m = toWorld(e);
+  const screen = [e.clientX, e.clientY];
+
+  if (e.button === 1 || e.button === 2 || spaceDown) {
+    drag = { mode: 'pan', screen, vx: view.x, vy: view.y };
+    svgEl.classList.add('panning');
+    return;
+  }
+  if (drawMode) { drag = { mode: 'draw', pts: [m], screen, moved: false }; return; }
+  const lh = e.target.closest && e.target.closest('#overlay [data-lh]');
+  if (lh) { startLegHandle(lh, m, screen); renderOverlay(); return; }
+  const xf = e.target.closest && e.target.closest('#overlay [data-xf]');
+  if (xf) { startTransform(xf, m, screen); return; }
+  const hit = targetOf(e);
+  const add = e.shiftKey || e.metaKey || e.ctrlKey;
+
+  if (!hit) {
+    if (!add) sel.clear();
+    drag = { mode: 'marquee', start: m, screen, base: new Set(sel) };
+    renderOverlay(); renderPanel();
+    return;
+  }
+  const { id, role } = hit;
+
+  if (role === 'end') {
+    if (!add) { sel.clear(); }
+    sel.add(id);
+    const l = L(id);
+    drag = { mode: 'end', id, start: m, screen, orig: l.end.slice(), moved: false };
+    svgEl.classList.add('grabbing');
+    renderOverlay(); renderPanel();
+    return;
+  }
+  if (role === 'llabel') {
+    if (!add) sel.clear();
+    sel.add(id);
+    const lp = legLabelPos(L(id)); // keep the label where it was grabbed, relative to the pointer
+    drag = { mode: 'label', id, start: m, screen, grab: [lp[0] - m[0], lp[1] - m[1]], moved: false };
+    svgEl.classList.add('grabbing');
+    renderOverlay(); renderPanel();
+    return;
+  }
+
+  // tensors (incl. their labels), free texts, legs
+  const objId = id;
+  let collapseOnUp = false;
+  if (add) {
+    if (sel.has(objId)) sel.delete(objId); else sel.add(objId);
+  } else if (!sel.has(objId)) {
+    sel.clear(); sel.add(objId);
+  } else {
+    collapseOnUp = true;
+  }
+  if (role === 'leg') {
+    // dragging a leg slides it sideways and keeps its shape; bending is done with its middle handle
+    drag = Object.assign(startSlide(L(objId)), { id: objId, start: m, screen, collapseOnUp, moved: false });
+  } else if (sel.has(objId)) {
+    const orig = new Map();
+    for (const t of selTensors()) orig.set(t.id, [t.x, t.y]);
+    for (const x of selTexts()) orig.set(x.id, [x.x, x.y]);
+    for (const b of selBoxes()) orig.set(b.id, b.pts.map(p => p.slice()));
+    drag = { mode: 'move', id: objId, start: m, screen, orig, collapseOnUp, moved: false };
+  } else {
+    drag = null;
+  }
+  if (drag) svgEl.classList.add('grabbing');
+  renderOverlay(); renderPanel();
+}
+
+function onMove(e) {
+  if (!drag) {
+    return;
+  }
+  const m = toWorld(e);
+  const dist = Math.hypot(e.clientX - drag.screen[0], e.clientY - drag.screen[1]);
+  if (!drag.moved && dist < 3) return;
+  drag.moved = true;
+
+  switch (drag.mode) {
+    case 'pan':
+      view.x = drag.vx + e.clientX - drag.screen[0];
+      view.y = drag.vy + e.clientY - drag.screen[1];
+      applyView();
+      return;
+    case 'marquee': {
+      const a = drag.start;
+      const x0 = Math.min(a[0], m[0]), y0 = Math.min(a[1], m[1]), x1 = Math.max(a[0], m[0]), y1 = Math.max(a[1], m[1]);
+      const sa = [a[0] * view.k + view.x, a[1] * view.k + view.y], sb = [m[0] * view.k + view.x, m[1] * view.k + view.y];
+      marqueeEl.setAttribute('x', Math.min(sa[0], sb[0])); marqueeEl.setAttribute('y', Math.min(sa[1], sb[1]));
+      marqueeEl.setAttribute('width', Math.abs(sa[0] - sb[0])); marqueeEl.setAttribute('height', Math.abs(sa[1] - sb[1]));
+      marqueeEl.style.display = '';
+      const inside = p => p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1;
+      sel.clear(); drag.base.forEach(id => sel.add(id));
+      for (const t of state.tensors) if (inside([t.x, t.y])) sel.add(t.id);
+      for (const x of state.texts) if (inside([x.x, x.y])) sel.add(x.id);
+      for (const b of state.boxes) if (b.pts.length && b.pts.every(inside)) sel.add(b.id);
+      for (const l of state.legs) { const g = legGeom(l); if (g && inside(g.p0) && inside(g.p1)) sel.add(l.id); }
+      renderOverlay();
+      return;
+    }
+    case 'move': {
+      let dx = m[0] - drag.start[0], dy = m[1] - drag.start[1];
+      let o = drag.orig.get(drag.id);
+      if (o && kindOf(drag.id) === 'box') o = o[0]; // a box snaps by its first corner
+      if (settings.snap && o) { dx = snapV(o[0] + dx) - o[0]; dy = snapV(o[1] + dy) - o[1]; }
+      if (e.altKey === false && e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+      for (const [id, p] of drag.orig) {
+        if (kindOf(id) === 'box') { const b = B(id); if (b) b.pts = p.map(q => [q[0] + dx, q[1] + dy]); continue; }
+        const obj = kindOf(id) === 'tensor' ? T(id) : X(id);
+        if (obj) { obj.x = p[0] + dx; obj.y = p[1] + dy; }
+      }
+      renderCanvas();
+      return;
+    }
+    case 'attach':
+      dragAttach(drag, m);
+      renderCanvas();
+      return;
+    case 'draw': {
+      const last = drag.pts[drag.pts.length - 1];
+      if (Math.hypot(m[0] - last[0], m[1] - last[1]) * view.k >= 2) drag.pts.push(m);
+      overlayEl.innerHTML = `<path class="drawpath" d="${cmdsToD(drag.pts.map((p, i) => [i ? 'L' : 'M', p[0], p[1]]))}"/>`;
+      return;
+    }
+    case 'slide':
+      dragSlide(drag, m);
+      renderCanvas();
+      return;
+    case 'bend': {
+      const l = L(drag.id);
+      const { q0: p0, q1: p1 } = legAims(l);
+      const d = [p1[0] - p0[0], p1[1] - p0[1]], len = Math.hypot(d[0], d[1]) || 1;
+      const n = [-d[1] / len, d[0] / len];
+      let b = (m[0] - (p0[0] + p1[0]) / 2) * n[0] + (m[1] - (p0[1] + p1[1]) / 2) * n[1];
+      if (Math.abs(b) < 4) b = 0;
+      l.bend = Math.round(b);
+      renderCanvas();
+      return;
+    }
+    case 'end': {
+      const l = L(drag.id);
+      let end = [drag.orig[0] + m[0] - drag.start[0], drag.orig[1] + m[1] - drag.start[1]];
+      if (settings.snap) {
+        const A = T(l.a), base = [A.x + l.aoA[0], A.y + l.aoA[1]];
+        end = [snapV(base[0] + end[0]) - base[0], snapV(base[1] + end[1]) - base[1]];
+      }
+      if (Math.hypot(end[0], end[1]) < 4) return;
+      l.end = end;
+      const over = tensorAt(m, l.a);
+      svgEl.classList.toggle('dropok', !!over);
+      renderCanvas();
+      return;
+    }
+    case 'label': {
+      dragLabel(drag, m);
+      renderCanvas();
+      return;
+    }
+    case 'scale': {
+      // where the grabbed handle goes (keeps the offset between pointer and handle)
+      const F = drag.frame, [hx, hy] = HANDLES[drag.handle];
+      const h0 = frameWorld(F, hx * F.w / 2, hy * F.h / 2);
+      let p = [h0[0] + m[0] - drag.start[0], h0[1] + m[1] - drag.start[1]];
+      if (settings.snap && !e.shiftKey && Math.abs(Math.round(F.ang / 90) * 90 - F.ang) < 1e-6) p = [snapV(p[0]), snapV(p[1])];
+      applyScale(drag, scaleFactors(F, drag.handle, p, e.shiftKey, e.altKey));
+      renderCanvas();
+      return;
+    }
+    case 'rotate': {
+      const c = drag.frame.c, ang = p => Math.atan2(p[1] - c[1], p[0] - c[0]) * 180 / Math.PI;
+      let deg = ang(m) - ang(drag.start);
+      deg = ((deg + 540) % 360) - 180;
+      if (e.shiftKey) deg = Math.round((drag.frame.ang + deg) / 15) * 15 - drag.frame.ang; // whole 15° steps
+      deg = Math.round(deg * 100) / 100;
+      drag.delta = deg;
+      applyRotate(drag, deg);
+      renderCanvas();
+      return;
+    }
+  }
+}
+
+function onUp(e) {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+  svgEl.classList.remove('panning', 'dropok', 'grabbing', 'xform');
+  marqueeEl.style.display = 'none';
+  try { svgEl.releasePointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+  if (d.mode === 'end' && d.moved) {
+    const m = toWorld(e);
+    const l = L(d.id);
+    const over = l && tensorAt(m, l.a);
+    if (over) {
+      const n = contractViaLeg(l.id, over.id);
+      sel.clear(); if (n) sel.add(n.id);
+      toast('Leg contracted');
+    }
+  }
+  if (d.mode === 'draw') {
+    setDrawMode(false);
+    const b = d.moved ? finishDrawnBox(d.pts) : null;
+    if (!b) { renderCanvas(); renderPanel(); return; }
+    sel.clear(); sel.add(b.id);
+  }
+  if (!d.moved && d.collapseOnUp && d.id) { sel.clear(); sel.add(d.id); }
+  if (d.moved && d.mode !== 'pan') commit();
+  renderCanvas(); renderPanel();
+}
+
+function onDbl(e) {
+  const hit = targetOf(e);
+  if (!hit) return;
+  if (hit.role === 'tensor' || hit.role === 'tlabel') {
+    sel.clear();
+    networkOf([hit.id]).forEach(id => sel.add(id));
+    state.legs.forEach(l => { if (sel.has(l.a)) sel.add(l.id); });
+    refreshAll();
+    toast('Selected the whole network');
+  } else if (hit.role === 'leg' || hit.role === 'llabel' || hit.role === 'text') {
+    sel.clear(); sel.add(hit.id); refreshAll();
+    focusTextField();
+  }
+}
+
+function onWheel(e) {
+  e.preventDefault();
+  const r = svgEl.getBoundingClientRect();
+  if (e.ctrlKey || e.metaKey) {
+    zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
+  } else {
+    view.x -= e.deltaX; view.y -= e.deltaY;
+    applyView();
+  }
+}

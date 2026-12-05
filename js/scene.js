@@ -1,0 +1,106 @@
+'use strict';
+/* ---------- Scene: state -> display list -> SVG ----------
+   path item: {kind:'path', id, role, cmds, fill, stroke, sw, dash}
+   text item: {kind:'text', id, role, x, y, size, color, runs, rot?}   (x,y = visual centre; rot in degrees about it)  */
+
+function legCmds(g) {
+  if (!g.c) return [['M', g.p0[0], g.p0[1]], ['L', g.p1[0], g.p1[1]]];
+  const c1 = [g.p0[0] + 2 / 3 * (g.c[0] - g.p0[0]), g.p0[1] + 2 / 3 * (g.c[1] - g.p0[1])];
+  const c2 = [g.p1[0] + 2 / 3 * (g.c[0] - g.p1[0]), g.p1[1] + 2 / 3 * (g.c[1] - g.p1[1])];
+  return [['M', g.p0[0], g.p0[1]], ['C', c1[0], c1[1], c2[0], c2[1], g.p1[0], g.p1[1]]];
+}
+
+/* filter: null (everything) or {tensors:Set, legs:Set, texts:Set} */
+function buildScene(filter, forExport) {
+  const items = [];
+  const inc = (kind, id) => !filter || (filter[kind] && filter[kind].has(id));
+
+  // contract boxes go below everything else
+  for (const b of state.boxes) {
+    if (!inc('boxes', b.id) || b.pts.length < 3) continue;
+    items.push({ kind: 'path', id: b.id, role: 'box', cmds: boxCmds(b), fill: paleOf(b.color), stroke: b.stroke || BOX_EDGE, sw: b.sw, dash: BOX_DASH.map(v => v * b.sw / BOX_SW) });
+  }
+
+  for (const l of state.legs) {
+    if (!inc('legs', l.id)) continue;
+    const g = legGeom(l);
+    if (!g) continue;
+    items.push({ kind: 'path', id: l.id, role: 'leg', cmds: legCmds(g), fill: 'none', stroke: l.color, sw: l.sw, dash: l.dash ? [l.sw * 3, l.sw * 2.2] : null, open: !l.b });
+  }
+  for (const t of state.tensors) {
+    if (!inc('tensors', t.id)) continue;
+    if (isAnchor(t)) { if (!forExport) items.push({ kind: 'anchor', id: t.id, x: t.x, y: t.y }); continue; }
+    items.push({ kind: 'path', id: t.id, role: 'tensor', cmds: tensorCmds(t), fill: t.fill, stroke: t.stroke, sw: t.sw, dash: null });
+  }
+  for (const t of state.tensors) {
+    if (!inc('tensors', t.id) || !t.label || !t.label.text) continue;
+    items.push({ kind: 'text', id: t.id, role: 'tlabel', x: t.x, y: t.y, size: t.label.size, color: t.label.color || autoTextColor(t.fill), runs: parseRich(t.label.text) });
+  }
+  for (const l of state.legs) {
+    if (!inc('legs', l.id) || !l.label || !l.label.text) continue;
+    const g = legGeom(l);
+    if (!g) continue;
+    const p = legLabelPos(l, g);
+    items.push({ kind: 'text', id: l.id, role: 'llabel', x: p[0], y: p[1], size: l.label.size, color: l.label.color, runs: parseRich(l.label.text) });
+  }
+  for (const x of state.texts) {
+    if (!inc('texts', x.id)) continue;
+    items.push({ kind: 'text', id: x.id, role: 'text', x: x.x, y: x.y, size: x.size, color: x.color, runs: parseRich(x.text), rot: x.rot || 0 });
+  }
+  return items;
+}
+
+function textSVG(it, attrs = '') {
+  // baseline so that the base-size glyphs are visually centred on y
+  const base = it.y + it.size * 0.36;
+  let prev = 0, inner = '';
+  for (const r of it.runs) {
+    const shift = RUN_SHIFT[r.mode], sz = it.size * RUN_SCALE[r.mode];
+    const dy = (shift - prev) * it.size;
+    prev = shift;
+    inner += `<tspan${dy ? ` dy="${r2(dy)}"` : ''}${r.mode ? ` font-size="${r2(sz)}"` : ''}>${escXML(r.text)}</tspan>`;
+  }
+  return `<text x="${r2(it.x)}" y="${r2(base)}" font-family="${FONT_STACK}" font-size="${r2(it.size)}" fill="${it.color}" text-anchor="middle"${it.rot ? ` transform="rotate(${r2(it.rot)} ${r2(it.x)} ${r2(it.y)})"` : ''}${attrs}>${inner}</text>`;
+}
+
+function itemSVG(it, editor) {
+  if (it.kind === 'path') {
+    const d = cmdsToD(it.cmds);
+    const da = it.dash ? ` stroke-dasharray="${it.dash.map(r2).join(' ')}"` : '';
+    const stroke = it.stroke && it.stroke !== 'none' && it.sw > 0 ? ` stroke="${it.stroke}" stroke-width="${r2(it.sw)}" stroke-linecap="round" stroke-linejoin="round"${da}` : '';
+    const data = editor ? ` data-id="${it.id}" data-role="${it.role}"` : '';
+    let s = `<path d="${d}" fill="${it.fill || 'none'}"${stroke}${data}/>`;
+    if (editor && it.role === 'leg') {
+      s += `<path d="${d}" class="hit" data-id="${it.id}" data-role="leg"/>`;
+      if (it.open) { const e = it.cmds[it.cmds.length - 1]; s += `<circle class="endhit" cx="${r2(e[e.length - 2])}" cy="${r2(e[e.length - 1])}" r="7" data-id="${it.id}" data-role="end"/>`; }
+    }
+    return s;
+  }
+  if (it.kind === 'text') {
+    return textSVG(it, editor ? ` data-id="${it.id}" data-role="${it.role}" class="label"` : '');
+  }
+  if (it.kind === 'anchor' && editor) {
+    return `<circle cx="${r2(it.x)}" cy="${r2(it.y)}" r="4.5" class="anchor" data-id="${it.id}" data-role="tensor"/>`;
+  }
+  return '';
+}
+
+/* ---------- export filter ---------- */
+function exportFilter() {
+  if (!settings.selOnly || !sel.size) return null;
+  const tensors = new Set(), legs = new Set(), texts = new Set(), boxes = new Set();
+  for (const id of sel) {
+    const k = kindOf(id);
+    if (k === 'tensor') tensors.add(id);
+    if (k === 'text') texts.add(id);
+    if (k === 'box') boxes.add(id);
+  }
+  for (const id of sel) {
+    if (kindOf(id) !== 'leg') continue;
+    const l = L(id); if (!l) continue;
+    legs.add(id);
+    tensors.add(l.a); if (l.b) tensors.add(l.b);
+  }
+  for (const l of state.legs) if (tensors.has(l.a) && (!l.b || tensors.has(l.b))) legs.add(l.id);
+  return { tensors, legs, texts, boxes };
+}

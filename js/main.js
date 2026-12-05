@@ -1,0 +1,188 @@
+'use strict';
+/* ---------- Boot, banner and keyboard ---------- */
+
+let clipboardFrag = null;
+
+function refreshAll() {
+  cleanSel();
+  renderCanvas();
+  renderPanel();
+  renderLeft();
+  updateUndoButtons();
+}
+
+function loadSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('tensorosaurus.settings') || '{}');
+    if (!(saved.sv >= 2)) delete saved.snap; // stored before snap was on by default
+    for (const k of SAVED_SETTINGS) if (k in saved) settings[k] = saved[k];
+    if (settings.projName === 'tensorosaurus') settings.projName = ''; // the old default name
+    if (settings.newFill === 'gold') settings.newFill = GOLD; // our yellow is #ffc400 now
+  } catch (e) { /* ignore */ }
+}
+function saveSettings() {
+  const out = { sv: SETTINGS_VERSION };
+  for (const k of SAVED_SETTINGS) out[k] = settings[k];
+  try { localStorage.setItem('tensorosaurus.settings', JSON.stringify(out)); } catch (e) { /* ignore */ }
+}
+
+/* ---------- project files (.json) ---------- */
+function projectName() {
+  const n = document.getElementById('projName').value.trim().replace(/\.json$/i, '').replace(/[\\/:*?"<>|]+/g, '-');
+  return n || 'tensorosaurus';
+}
+function saveProject() {
+  const name = projectName();
+  document.getElementById('projName').value = name;
+  settings.projName = name; saveSettings();
+  downloadBlob(new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' }), name + '.json');
+  toast('Saved ' + name + '.json');
+}
+function openProject() { document.getElementById('fileOpen').click(); }
+function initProjectBar() {
+  const name = document.getElementById('projName');
+  name.value = settings.projName || '';
+  name.addEventListener('change', () => { name.value = projectName(); settings.projName = name.value; saveSettings(); });
+  name.addEventListener('keydown', e => { if (e.key === 'Enter') name.blur(); });
+  document.getElementById('btnSave').onclick = saveProject;
+  document.getElementById('btnOpen').onclick = openProject;
+  document.getElementById('fileOpen').onchange = async e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      loadDoc(await f.text()); commit(); refreshAll(); fitView();
+      name.value = f.name.replace(/\.json$/i, ''); settings.projName = name.value; saveSettings();
+      toast('Opened ' + f.name);
+    } catch (err) { toast('Could not open file: ' + err.message); }
+    e.target.value = '';
+  };
+}
+
+function initBanner() {
+  document.getElementById('btnUndo').onclick = undo;
+  document.getElementById('btnRedo').onclick = redo;
+  const snap = document.getElementById('chkSnap');
+  const white = document.getElementById('chkWhite');
+  const selOnly = document.getElementById('chkSelOnly');
+  snap.checked = settings.snap; white.checked = settings.white; selOnly.checked = settings.selOnly;
+  snap.onchange = () => { settings.snap = snap.checked; saveSettings(); renderCanvas(); };
+  white.onchange = () => { settings.white = white.checked; saveSettings(); };
+  selOnly.onchange = () => { settings.selOnly = selOnly.checked; saveSettings(); };
+  document.getElementById('btnCopy').onclick = e => copyToClipboard(e.altKey || e.shiftKey);
+  document.getElementById('btnSVG').onclick = exportSVG;
+  document.getElementById('btnPNG').onclick = exportPNG;
+  document.getElementById('btnPDF').onclick = exportPDF;
+  document.getElementById('zoomIn').onclick = () => zoomCenter(1.25);
+  document.getElementById('zoomOut').onclick = () => zoomCenter(0.8);
+  document.getElementById('zoomFit').onclick = fitView;
+  document.getElementById('zoomPct').onclick = () => { const r = svgEl.getBoundingClientRect(); zoomAt(DEFAULT_ZOOM / view.k, r.width / 2, r.height / 2); };
+}
+
+function typingInField(e) {
+  const t = e.target;
+  return t && (t.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'range', 'color'].includes(t.type) || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+}
+
+function initKeys() {
+  window.addEventListener('keydown', e => {
+    const mod = e.metaKey || e.ctrlKey;
+    if (e.key === 'Escape') {
+      closeColorPop();
+      if (drawMode) { setDrawMode(false); return; }
+      if (typingInField(e)) { e.target.blur(); return; }
+      sel.clear(); refreshAll(); return;
+    }
+    if (mod && e.key.toLowerCase() === 'z') {
+      if (typingInField(e)) return; // let the field undo its own text
+      e.preventDefault(); e.shiftKey ? redo() : undo(); return;
+    }
+    if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveProject(); return; }
+    if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); openProject(); return; }
+    if (mod && e.key.toLowerCase() === 'y') { if (typingInField(e)) return; e.preventDefault(); redo(); return; }
+    if (typingInField(e)) return;
+
+    if (e.key === ' ') { spaceDown = true; svgEl.classList.add('panready'); e.preventDefault(); return; }
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (!sel.size) return;
+      e.preventDefault(); deleteIds([...sel]); sel.clear(); commit(); refreshAll(); return;
+    }
+    if (mod && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      state.tensors.forEach(t => sel.add(t.id)); state.legs.forEach(l => sel.add(l.id)); state.texts.forEach(x => sel.add(x.id));
+      refreshAll(); return;
+    }
+    if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelection(); commit(); refreshAll(); return; }
+    if (mod && e.key.toLowerCase() === 'c') {
+      if (window.getSelection && String(window.getSelection())) return;
+      e.preventDefault();
+      if (e.shiftKey) { copyToClipboard(e.altKey); return; }
+      clipboardFrag = fragmentOf([...sel]);
+      return;
+    }
+    if (mod && e.key.toLowerCase() === 'x') {
+      e.preventDefault(); clipboardFrag = fragmentOf([...sel]); deleteIds([...sel]); sel.clear(); commit(); refreshAll(); return;
+    }
+    if (mod && e.key.toLowerCase() === 'v') {
+      if (!clipboardFrag) return;
+      e.preventDefault();
+      // centre the pasted objects on the pointer (or the middle of the view)
+      const f = clipboardFrag, pts = f.tensors.map(t => [t.x, t.y]).concat(f.texts.map(x => [x.x, x.y]), (f.boxes || []).flatMap(b => b.pts));
+      if (!pts.length) return;
+      const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+      const c = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+      const at = pointerWorldOrCenter();
+      let dx = at[0] - c[0], dy = at[1] - c[1];
+      if (settings.snap) { dx = snapV(dx); dy = snapV(dy); } // keeps snapped objects on snap points
+      const ids = pasteFragment(f, dx, dy);
+      sel.clear(); ids.forEach(id => sel.add(id)); commit(); refreshAll(); return;
+    }
+    if (mod) return;
+    const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (arrows[e.key] && sel.size) {
+      e.preventDefault();
+      const step = e.shiftKey ? 10 : (settings.snap ? SNAP : 1);
+      const [dx, dy] = arrows[e.key];
+      selTensors().forEach(t => { t.x += dx * step; t.y += dy * step; });
+      selTexts().forEach(t => { t.x += dx * step; t.y += dy * step; });
+      commit(); renderCanvas(); return;
+    }
+    const k = e.key.toLowerCase();
+    if (k === 'g') { settings.snap = !settings.snap; document.getElementById('chkSnap').checked = settings.snap; saveSettings(); renderCanvas(); toast('Snap to grid ' + (settings.snap ? 'on' : 'off')); return; }
+    if (k === '0' || k === 'f') { fitView(); return; }
+    if (k === '=' || k === '+') { zoomCenter(1.25); return; }
+    if (k === '-') { zoomCenter(0.8); return; }
+    if (k === 't' || e.key === 'Enter') { if (sel.size) { e.preventDefault(); focusTextField(); } return; }
+    if (k === 'r' && selTensors().length) { rotateTensors(selTensors().map(t => t.id), e.shiftKey ? -90 : 90); commit(); refreshAll(); return; }
+    if (k === 'c' && selTensors().length >= 2) { ACTIONS.connect(); commit(); refreshAll(); return; }
+    if (k === 'm' && selTensors().length >= 2) { ACTIONS.merge(); commit(); refreshAll(); return; }
+  });
+  window.addEventListener('keyup', e => {
+    if (e.key === ' ') { spaceDown = false; svgEl.classList.remove('panready'); }
+  });
+  window.addEventListener('blur', () => { spaceDown = false; svgEl && svgEl.classList.remove('panready'); });
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  loadSettings();
+  try {
+    const saved = localStorage.getItem('tensorosaurus.doc');
+    if (saved) loadDoc(saved);
+  } catch (e) { state = newState(); }
+  initHistory();
+  initCanvas();
+  initBanner();
+  initLeftPanel();
+  initRightPanel();
+  initColorPop();
+  initProjectBar();
+  initKeys();
+  refreshAll();
+  if (state.tensors.length) fitView();
+  window.addEventListener('resize', renderOverlay);
+  // index.html?test runs the test suite on top of the real page
+  if (/[?&]test\b/.test(location.search)) {
+    const s = document.createElement('script');
+    s.src = 'tests/tests.js';
+    document.body.appendChild(s);
+  }
+});

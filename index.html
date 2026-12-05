@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tensorosaurus</title>
+<link rel="icon" type="image/png" href="tensorosaurus-logo.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header id="banner">
+  <img class="logo" src="tensorosaurus-logo.png" alt="" width="68" height="68">
+  <div class="brand">TENSOROSAURUS</div>
+  <div class="hcol">
+    <div class="hgroup">
+      <button id="btnUndo" class="hbtn icon" title="Undo (⌘Z)" disabled>
+        <svg viewBox="0 0 20 20"><path d="M7 5 3 9l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.5 9H12a5 5 0 0 1 0 10h-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+      <button id="btnRedo" class="hbtn icon" title="Redo (⇧⌘Z)" disabled>
+        <svg viewBox="0 0 20 20"><path d="m13 5 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.5 9H8a5 5 0 0 0 0 10h2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <label class="htick" title="Snap positions to the dot grid (G)"><input type="checkbox" id="chkSnap"> Snap to grid</label>
+  </div>
+  <div class="export">
+    <span class="hlabel">EXPORT</span>
+    <div class="hgroup">
+      <button id="btnCopy" class="hbtn" title="Copy a picture to the clipboard for Keynote, PowerPoint, Illustrator… (⇧-click: copy SVG code)">Copy</button>
+      <button id="btnSVG" class="hbtn" title="Download SVG">SVG</button>
+      <button id="btnPNG" class="hbtn" title="Download PNG (4× resolution)">PNG</button>
+      <button id="btnPDF" class="hbtn" title="Download vector PDF">PDF</button>
+    </div>
+  </div>
+  <div class="htickcol">
+    <label class="htick"><input type="checkbox" id="chkWhite"> White background</label>
+    <label class="htick" title="Export only the selected objects (everything when nothing is selected)"><input type="checkbox" id="chkSelOnly" checked> Selection only</label>
+  </div>
+  <div class="spacer"></div>
+  <div class="hgroup project">
+    <label class="hname" title="Project name, used as the file name when saving">Name: <input type="text" id="projName" spellcheck="false" value=""><span class="ext">.json</span></label>
+    <button id="btnOpen" class="hbtn" title="Open a .json project (⌘O)">Open</button>
+    <button id="btnSave" class="hbtn" title="Save the project as a .json file (⌘S)">Save</button>
+  </div>
+</header>
+
+<main>
+  <aside id="left">
+    <div class="sec">
+      <h2>Add tensor</h2>
+      <div id="shapeLib" class="shapegrid big"></div>
+      <div class="sub">Color for new tensors</div>
+      <div id="newColor"></div>
+    </div>
+
+    <div class="sec">
+      <h2>Add network</h2>
+      <div class="netrow">
+        <button class="neticon" data-net="mps" title="Add an MPS"></button>
+        <div class="netfields"><span class="netname">MPS</span><input type="number" id="netMpsN" value="5" min="2" max="40" title="Number of sites"><span class="unit">sites</span></div>
+      </div>
+      <div class="netrow">
+        <button class="neticon" data-net="mpo" title="Add an MPO"></button>
+        <div class="netfields"><span class="netname">MPO</span><input type="number" id="netMpoN" value="5" min="2" max="40" title="Number of sites"><span class="unit">sites</span></div>
+      </div>
+      <div class="netrow">
+        <button class="neticon" data-net="peps" title="Add a PEPS"></button>
+        <div class="netfields"><span class="netname">PEPS</span><input type="number" id="netLx" value="4" min="1" max="20" title="Columns"><span class="unit">×</span><input type="number" id="netLy" value="3" min="1" max="20" title="Rows"></div>
+      </div>
+      <div class="netrow">
+        <button class="neticon" data-net="ttn" title="Add a TTN"></button>
+        <div class="netfields"><span class="netname">TTN</span><input type="number" id="netDepth" value="3" min="1" max="6" title="Number of layers"><span class="unit">layers</span></div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <h2>Misc</h2>
+      <div class="misctiles">
+        <div class="misctile">
+          <button id="btnText" class="miscbtn" aria-label="Text" title="Add a text in the middle of the view"><svg viewBox="0 0 36 26" width="30" height="22"><path d="M9 5.5h18M18 5.5v15M9 5.5v3M27 5.5v3M15 20.5h6" fill="none" stroke="#222" stroke-width="2.4" stroke-linecap="round"/></svg></button>
+          <span class="cap">Text</span>
+        </div>
+        <div class="misctile">
+          <div class="miscpair">
+          <button id="btnBoxRect" class="miscbtn" aria-label="Rounded rectangle contract box" title="Add a rounded rectangle contract box in the middle of the view"><svg viewBox="0 0 36 26" width="24" height="17"><rect x="3" y="4" width="30" height="18" rx="5" fill="#efedfd" stroke="#000" stroke-width="1.6" stroke-dasharray="3.4 2.4"/></svg></button>
+          <button id="btnBoxHand" class="miscbtn" aria-label="Hand-drawn contract box" title="Draw a contract box by hand: drag a loop around tensors on the canvas (Esc cancels)"><svg viewBox="0 0 36 26" width="24" height="17"><path d="M23 21.5C16 23.5 5.5 20.5 4.5 13.5S10 3.5 17 3.5s13 2.5 12.5 8.5-2.5 7-6.5 9.5Z" fill="#efedfd"/><path d="M13 22C7.5 20.5 4.8 17 4.5 13.5S10 3.5 17 3.5s13 2.5 12.5 8.5-2.5 7-6.5 9.5" fill="none" stroke="#000" stroke-width="1.6" stroke-dasharray="3.4 2.4"/><g transform="rotate(-50 23 21.5)"><path d="M23 21.5l3.4-1.7v3.4Z" fill="#222"/><rect x="26.4" y="19.8" width="9" height="3.4" rx="0.8" fill="tomato" stroke="#222" stroke-width="0.9"/></g></svg></button>
+          </div>
+          <span class="cap">Contract<br>box</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <h2>Mouse &amp; keys</h2>
+      <dl class="keys">
+        <dt>Click</dt><dd>select</dd>
+        <dt>⇧ Click</dt><dd>add to selection</dd>
+        <dt>Drag empty</dt><dd>select area</dd>
+        <dt>Double-click</dt><dd>select network / edit text</dd>
+        <dt>Drag a leg</dt><dd>slide it, keeping its shape</dd>
+        <dt>Drag leg end</dt><dd>move it; drop on a tensor to contract</dd>
+        <dt>Hand-drawn box</dt><dd>drag a loop on the canvas (Esc cancels)</dd>
+        <dt>Drag label</dt><dd>move it along or off its leg</dd>
+        <dt>Drag leg handle</dt><dd>end: slide on the edge · middle: bend</dd>
+        <dt>Drag box handle</dt><dd>resize (⇧ keep shape, ⌥ from centre)</dd>
+        <dt>Drag past a corner</dt><dd>rotate (⇧ 15° steps)</dd>
+        <dt>Scroll / Space-drag</dt><dd>pan</dd>
+        <dt>Pinch / ⌘ Scroll</dt><dd>zoom</dd>
+        <dt>⌫</dt><dd>delete</dd>
+        <dt>⌘Z / ⇧⌘Z</dt><dd>undo / redo</dd>
+        <dt>⌘C ⌘V ⌘D</dt><dd>copy, paste, duplicate</dd>
+        <dt>⇧⌘C</dt><dd>copy picture</dd>
+        <dt>⌘S / ⌘O</dt><dd>save / open project</dd>
+        <dt>Arrows</dt><dd>nudge (⇧ ×10)</dd>
+        <dt>R / ⇧R</dt><dd>rotate</dd>
+        <dt>C · M</dt><dd>contract via leg · contract</dd>
+        <dt>T / Enter</dt><dd>edit text</dd>
+        <dt>G</dt><dd>snap to grid</dd>
+        <dt>F</dt><dd>fit to view</dd>
+      </dl>
+    </div>
+  </aside>
+
+  <section id="stage">
+    <svg id="canvas" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <pattern id="gridPat" width="24" height="24" patternUnits="userSpaceOnUse" x="-12" y="-12">
+          <circle cx="12" cy="12" r="1.2" fill="#d2d2d2"/>
+        </pattern>
+      </defs>
+      <g id="world">
+        <rect id="gridRect" x="-50000" y="-50000" width="100000" height="100000" fill="url(#gridPat)"/>
+        <g id="halo"></g>
+        <g id="scene"></g>
+        <g id="overlay"></g>
+      </g>
+      <rect id="marquee" style="display:none"/>
+    </svg>
+    <div id="zoomctl">
+      <button id="zoomOut" title="Zoom out (−)">−</button>
+      <button id="zoomPct" title="Back to the default zoom">100%</button>
+      <button id="zoomIn" title="Zoom in (+)">+</button>
+      <button id="zoomFit" title="Fit drawing (F)">Fit</button>
+    </div>
+    <div id="toast"></div>
+  </section>
+
+  <aside id="right"></aside>
+</main>
+
+<div id="colorPop" class="hidden"></div>
+
+<input type="file" id="fileOpen" accept=".json,application/json" hidden>
+
+<script src="js/util.js"></script>
+<script src="js/shapes.js"></script>
+<script src="js/model.js"></script>
+<script src="js/scene.js"></script>
+<script src="js/canvas.js"></script>
+<script src="js/panels.js"></script>
+<script src="js/presets.js"></script>
+<script src="js/export.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

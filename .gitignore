@@ -1,0 +1,16 @@
+# macOS
+.DS_Store
+Icon?
+
+# Claude Code: project instructions, local settings, session handoffs
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+HANDOFF*.md
+handoff*.md
+*.handoff.md
+handoff/
+
+# local working notes
+NOTES.md
+TODO.md

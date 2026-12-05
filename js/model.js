@@ -1,0 +1,951 @@
+'use strict';
+/* ---------- Document model, operations and undo history ----------
+   tensor: {id:'t…', x, y, shape, w, h, rot, fh, fv, fill, stroke, sw, label:{text,size,color|null}}
+   leg:    {id:'l…', a, b|null, aoA:[x,y], aoB:[x,y], end:[dx,dy]|null, bend, color, sw, dash,
+            label:{text, t, off, size, color}}
+           b === null  -> open leg, free end at A + aoA + end
+           Legs are drawn from the tensor's edge. aoA/aoB say where:
+             [0,0]            aim from the centre at the other end (follows the tensors around)
+             inside the shape aim from that point, parallel to the centre line (lanes for side-by-side legs)
+             on the edge      pinned there (dragged by hand); kept on the edge if the shape shrinks
+   text:   {id:'x…', x, y, text, size, color}
+   box:    {id:'b…', shape:'round'|'hand', pts:[[x,y]…], r, color, sw, dash}   contract box: a closed outline,
+           filled with a pale version of color and edged in color; drawn below everything                                                      */
+
+const DOC_VERSION = 4;
+const LEG_LABEL_OFF = 24; // how far a leg label sits from its leg, pt
+const LEG_LABEL_MAX_OFF = 64; // the Offset slider goes this far either side
+/* bring older drawings up to date:
+   before 2: 13 / 14 px tensor labels and text become 22 px, 12 px leg labels 28 px;  before 3: the CSS 'gold' becomes our yellow #ffc400;
+   before 4: leg labels still at the old 22 px default become 28 px, and move from 16 to 24 pt off the leg */
+function upgradeDoc(d, from) {
+  if (from < 2) {
+    d.tensors.forEach(t => { if (t.label && t.label.size === 13) t.label.size = FONT_SIZE; });
+    d.legs.forEach(l => { if (l.label && l.label.size === 12) { l.label.size = LEG_FONT_SIZE; if (l.label.off === 10) l.label.off = LEG_LABEL_OFF; } });
+    (d.texts || []).forEach(x => { if (x.size === 14) x.size = FONT_SIZE; });
+  }
+  if (from < 3) {
+    const g = c => (typeof c === 'string' && c.toLowerCase() === 'gold' ? GOLD : c);
+    d.tensors.forEach(t => { t.fill = g(t.fill); t.stroke = g(t.stroke); if (t.label) t.label.color = g(t.label.color); });
+    d.legs.forEach(l => { l.color = g(l.color); if (l.label) l.label.color = g(l.label.color); });
+    (d.texts || []).forEach(x => { x.color = g(x.color); });
+  }
+  if (from < 4) {
+    d.legs.forEach(l => {
+      if (!l.label) return;
+      if (l.label.size === FONT_SIZE) l.label.size = LEG_FONT_SIZE;
+      if (Math.abs(l.label.off) === 16) l.label.off = Math.sign(l.label.off) * LEG_LABEL_OFF;
+    });
+  }
+}
+function newState() {
+  return { v: DOC_VERSION, tensors: [], legs: [], texts: [], boxes: [], nextId: 1 };
+}
+let state = newState();
+const sel = new Set();
+
+const settings = {
+  snap: true, white: false, selOnly: true,
+  newFill: 'mediumslateblue',
+  edge: '#222222', edgeW: 4,
+  projName: ''
+};
+/* settings remembered between visits (styling defaults are not, so new defaults take effect) */
+const SAVED_SETTINGS = ['snap', 'white', 'selOnly', 'newFill', 'projName'];
+const SETTINGS_VERSION = 2; // 2: snap became on by default
+const DEFAULT_SETTINGS = Object.freeze(Object.assign({}, settings));
+const LEG_OUT = 24; // how far an open leg sticks out of a circle: free ends land on the dot grid
+
+const uid = p => p + (state.nextId++);
+const T = id => state.tensors.find(t => t.id === id);
+const L = id => state.legs.find(l => l.id === id);
+const X = id => state.texts.find(x => x.id === id);
+const B = id => state.boxes.find(b => b.id === id);
+const kindOf = id => (id[0] === 't' ? 'tensor' : id[0] === 'l' ? 'leg' : id[0] === 'b' ? 'box' : 'text');
+const isAnchor = t => t && t.shape === 'point';
+const isDot = t => t && t.shape === 'dot';
+
+const selTensors = () => state.tensors.filter(t => sel.has(t.id));
+const selOrder = () => [...sel].map(T).filter(Boolean); // selected tensors, in the order they were picked
+const selLegs = () => state.legs.filter(l => sel.has(l.id));
+const selTexts = () => state.texts.filter(x => sel.has(x.id));
+const selBoxes = () => state.boxes.filter(b => sel.has(b.id));
+
+function cleanSel() {
+  for (const id of [...sel]) {
+    const k = kindOf(id);
+    if ((k === 'tensor' && !T(id)) || (k === 'leg' && !L(id)) || (k === 'text' && !X(id)) || (k === 'box' && !B(id))) sel.delete(id);
+  }
+}
+
+/* ---------- history ---------- */
+const history = { past: [], future: [], current: null };
+function snapshot() { return JSON.stringify(state); }
+function initHistory() { history.past = []; history.future = []; history.current = snapshot(); }
+function commit() {
+  const s = snapshot();
+  if (s === history.current) return;
+  history.past.push(history.current);
+  if (history.past.length > 300) history.past.shift();
+  history.current = s;
+  history.future = [];
+  autosave();
+  updateUndoButtons();
+}
+function undo() {
+  if (!history.past.length) return;
+  history.future.push(history.current);
+  history.current = history.past.pop();
+  state = JSON.parse(history.current);
+  cleanSel(); autosave(); refreshAll();
+}
+function redo() {
+  if (!history.future.length) return;
+  history.past.push(history.current);
+  history.current = history.future.pop();
+  state = JSON.parse(history.current);
+  cleanSel(); autosave(); refreshAll();
+}
+function updateUndoButtons() {
+  const u = document.getElementById('btnUndo'), r = document.getElementById('btnRedo');
+  if (u) u.disabled = !history.past.length;
+  if (r) r.disabled = !history.future.length;
+}
+function autosave() {
+  try { localStorage.setItem('tensorosaurus.doc', history.current || snapshot()); } catch (e) { /* ignore */ }
+}
+function loadDoc(json) {
+  const s = typeof json === 'string' ? JSON.parse(json) : deepClone(json);
+  if (!s || !Array.isArray(s.tensors) || !Array.isArray(s.legs)) throw new Error('Not a Tensorosaurus file');
+  const from = s.v >= 2 ? s.v : 1;
+  state = Object.assign(newState(), s);
+  if (!Array.isArray(state.boxes)) state.boxes = [];
+  if (from < DOC_VERSION) upgradeDoc(state, from);
+  state.v = DOC_VERSION;
+  sel.clear();
+}
+
+/* ---------- creation ---------- */
+function addTensor(props = {}) {
+  const shape = props.shape || 'circle';
+  const def = getShapeDef(shape);
+  const t = {
+    id: uid('t'), x: 0, y: 0, shape, w: def.w, h: def.h, rot: 0, fh: false, fv: false,
+    fill: settings.newFill, stroke: settings.edge, sw: settings.edgeW,
+    label: { text: '', size: FONT_SIZE, color: null }
+  };
+  if (shape === 'dot') { t.fill = '#111111'; t.stroke = 'none'; }
+  Object.assign(t, props);
+  if (props.label) t.label = Object.assign({ text: '', size: FONT_SIZE, color: null }, props.label);
+  state.tensors.push(t);
+  return t;
+}
+function newLegLabel(open) {
+  return { text: '', t: open ? 0.78 : 0.5, off: LEG_LABEL_OFF, size: LEG_FONT_SIZE, color: '#222222' };
+}
+function linksBetween(a, b) {
+  return state.legs.filter(l => l.b && ((l.a === a && l.b === b) || (l.a === b && l.b === a)));
+}
+function addLink(a, b, props = {}) {
+  if (!a || !b || a === b) return null;
+  const n = linksBetween(a, b).length;
+  const bends = [0, 16, -16, 32, -32, 48, -48];
+  const l = {
+    id: uid('l'), a, b, aoA: [0, 0], aoB: [0, 0], end: null, bend: bends[n] || 0,
+    color: settings.edge, sw: settings.edgeW, dash: false, label: newLegLabel(false)
+  };
+  Object.assign(l, props);
+  if (props.label) l.label = Object.assign(newLegLabel(false), props.label);
+  state.legs.push(l);
+  return l;
+}
+const DIRS = {
+  n: [0, -1], s: [0, 1], w: [-1, 0], e: [1, 0],
+  nw: [-Math.SQRT1_2, -Math.SQRT1_2], ne: [Math.SQRT1_2, -Math.SQRT1_2],
+  sw: [-Math.SQRT1_2, Math.SQRT1_2], se: [Math.SQRT1_2, Math.SQRT1_2]
+};
+function legLength(t, d) { return shapeExtent(t, d) + (isDot(t) ? 22 : LEG_OUT); }
+function addOpenLeg(tid, dir, props = {}) {
+  const t = T(tid);
+  if (!t) return null;
+  const d = norm(typeof dir === 'string' ? DIRS[dir] : dir);
+  const len = props.len || legLength(t, d);
+  const l = {
+    id: uid('l'), a: tid, b: null, aoA: [0, 0], aoB: [0, 0], end: [d[0] * len, d[1] * len], bend: 0,
+    color: settings.edge, sw: settings.edgeW, dash: false, label: newLegLabel(true)
+  };
+  delete props.len;
+  Object.assign(l, props);
+  state.legs.push(l);
+  return l;
+}
+/* ---------- contract boxes ---------- */
+const BOX_PAD = 14;   // room between a fitted box and the tensors in it, pt
+const BOX_SW = 3;     // edge width
+const BOX_EDGE = '#000000';
+const BOX_DASH = [9, 6]; // for BOX_SW; scales with the edge width
+function addBox(props = {}) {
+  const b = Object.assign({ id: uid('b'), shape: 'round', pts: [], r: 18, color: SEL_COLOR, stroke: BOX_EDGE, sw: BOX_SW }, props);
+  state.boxes.push(b);
+  return b;
+}
+/* a rounded rectangle box of size w x h around c */
+function addRectBox(c, w = 216, h = 120) {
+  const [x, y] = c;
+  return addBox({ shape: 'round', r: 18, pts: [[x - w / 2, y - h / 2], [x + w / 2, y - h / 2], [x + w / 2, y + h / 2], [x - w / 2, y + h / 2]] });
+}
+/* smooth closed curve through the points (for hand-drawn and fitted boxes); the handles are scaled by the
+   lengths of the pieces, so unevenly spaced points do not make loops or kinks */
+function smoothClosedCmds(pts) {
+  const n = pts.length;
+  if (n < 3) return roundedPolyCmds(pts, 0);
+  const cmds = [['M', pts[0][0], pts[0][1]]];
+  const len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-9;
+  for (let i = 0; i < n; i++) {
+    const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
+    const d01 = len(p0, p1), d12 = len(p1, p2), d23 = len(p2, p3);
+    const k1 = d12 / (3 * (d01 + d12)), k2 = d12 / (3 * (d12 + d23));
+    cmds.push(['C', p1[0] + (p2[0] - p0[0]) * k1, p1[1] + (p2[1] - p0[1]) * k1, p2[0] - (p3[0] - p1[0]) * k2, p2[1] - (p3[1] - p1[1]) * k2, p2[0], p2[1]]);
+  }
+  cmds.push(['Z']);
+  return cmds;
+}
+function boxCmds(b) { return b.shape === 'round' ? roundedPolyCmds(b.pts, b.r) : smoothClosedCmds(b.pts); }
+function pointInPoly(p, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i], c = pts[j];
+    if ((a[1] > p[1]) !== (c[1] > p[1]) && p[0] < (c[0] - a[0]) * (p[1] - a[1]) / (c[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
+}
+/* a tensor is in a box when its centre is */
+const tensorsInBox = b => state.tensors.filter(t => pointInPoly([t.x, t.y], b.pts));
+/* points around each tensor, BOX_PAD outside its edge */
+function boxRing(t) {
+  const out = [];
+  for (let i = 0; i < 32; i++) {
+    const a = i / 32 * 2 * Math.PI, d = [Math.cos(a), Math.sin(a)];
+    const e = isAnchor(t) ? [t.x, t.y] : edgePoint(t, d), g = BOX_PAD + (isAnchor(t) ? 0 : (t.sw || 0) / 2);
+    out.push([e[0] + d[0] * g, e[1] + d[1] * g]);
+  }
+  return out;
+}
+
+/* ---------- fitted boxes ----------
+   1. the tensors, BOX_PAD around each, and bands along the legs between them that are as wide as the
+      tensors (so every contracting leg is inside and the box does not narrow along it); groups with no
+      leg between them are joined by such a band too, so it is one box;
+   2. bays narrower than BOX_CLOSE are filled (a closing: grow by BOX_CLOSE, then shrink by it);
+   3. tensors left out keep BOX_CARVE of room.
+   Traced on a fine grid (marching squares). */
+const BOX_STEP = 2;    // tracing grid, pt
+const BOX_CLOSE = 72;  // bays narrower than about twice this are filled in
+const BOX_CARVE = 8;   // room kept around tensors that are left out
+const sminK = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k / 4; };
+function segDist(p, a, b) {
+  const d = [b[0] - a[0], b[1] - a[1]], L2 = d[0] * d[0] + d[1] * d[1];
+  const s = L2 ? clamp(((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / L2, 0, 1) : 0;
+  return Math.hypot(p[0] - a[0] - d[0] * s, p[1] - a[1] - d[1] * s);
+}
+function lineDist(p, line) {
+  let d = Infinity;
+  for (let i = 1; i < line.length; i++) d = Math.min(d, segDist(p, line[i - 1], line[i]));
+  return d;
+}
+/* signed distance to a polygon: negative inside */
+function polyDist(p, poly) {
+  let d = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) d = Math.min(d, segDist(p, poly[j], poly[i]));
+  return pointInPoly(p, poly) ? -d : d;
+}
+const polyArea = pts => pts.reduce((s, p, i) => { const q = pts[(i + 1) % pts.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
+const bbOf = pts => { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+/* half the smaller side of a tensor, edge line included (0 for anchor points) */
+const tensorHalf = t => isAnchor(t) ? 0 : Math.min(t.w, t.h) / 2 + (t.sw || 0) / 2;
+/* a tensor's outline in the world, edge line included */
+function outlinePoly(t, extra = 0) {
+  const g = (t.sw || 0) / 2 + extra, poly = [];
+  for (let i = 0; i < 48; i++) { const a = i / 48 * 2 * Math.PI, d = [Math.cos(a), Math.sin(a)], e = edgePoint(t, d); poly.push([e[0] + d[0] * g, e[1] + d[1] * g]); }
+  return poly;
+}
+/* shapes whose union is the box before bays are filled; each part: bounding box, how far it reaches past it, distance */
+function fitParts(ts, oldPts = null) {
+  const parts = [], ids = new Set(ts.map(t => t.id));
+  const band = (line, r) => parts.push({ bb: bbOf(line), off: r, f: p => lineDist(p, line) - r });
+  for (const t of ts) {
+    if (isAnchor(t)) { band([[t.x, t.y], [t.x, t.y]], BOX_PAD); continue; }
+    const poly = outlinePoly(t);
+    parts.push({ bb: bbOf(poly), off: BOX_PAD, solid: true, f: p => polyDist(p, poly) - BOX_PAD });
+  }
+  const width = (A, B) => Math.min(tensorHalf(A), tensorHalf(B)) + BOX_PAD;
+  // groups joined by legs (and everything already in the old box is one group)
+  const group = new Map(ts.map(t => [t.id, t.id]));
+  const root = id => { while (group.get(id) !== id) id = group.get(id); return id; };
+  const join = (a, b) => group.set(root(a), root(b));
+  if (oldPts) ts.filter(t => pointInPoly([t.x, t.y], oldPts)).forEach((t, i, a) => i && join(a[0].id, t.id));
+  for (const l of state.legs) {
+    if (!l.b || !ids.has(l.a) || !ids.has(l.b)) continue;
+    const A = T(l.a), B = T(l.b), g = legGeom(l);
+    if (!g) continue;
+    const line = [[A.x, A.y]];
+    for (let i = 0; i <= (g.c ? 16 : 1); i++) line.push(geomAt(g, i / (g.c ? 16 : 1)).p);
+    line.push([B.x, B.y]);
+    band(line, width(A, B));
+    join(l.a, l.b);
+  }
+  // join the groups that no leg joins: shortest bands first (Kruskal)
+  const nodes = ts.map(t => ({ id: t.id, p: [t.x, t.y], t }));
+  if (oldPts && !ts.some(t => pointInPoly([t.x, t.y], oldPts))) {
+    group.set('box', 'box');
+    for (const q of oldPts) nodes.push({ id: 'box', p: q, t: null });
+  }
+  const pairs = [];
+  for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+    if (nodes[i].id === nodes[j].id) continue;
+    pairs.push([Math.hypot(nodes[i].p[0] - nodes[j].p[0], nodes[i].p[1] - nodes[j].p[1]), nodes[i], nodes[j]]);
+  }
+  pairs.sort((a, b) => a[0] - b[0]);
+  for (const [, a, b] of pairs) {
+    if (root(a.id) === root(b.id)) continue;
+    join(a.id, b.id);
+    const ta = a.t || b.t, tb = b.t || a.t;
+    band([a.p, b.p], width(ta, tb));
+  }
+  if (oldPts) parts.push({ bb: bbOf(oldPts), off: 0, solid: true, f: p => polyDist(p, oldPts) });
+  return parts;
+}
+/* distance to the union of the parts (exact outside it) */
+function unionDist(parts, p) {
+  let v = Infinity;
+  for (const e of parts) {
+    const dx = Math.max(e.bb[0] - p[0], 0, p[0] - e.bb[2]), dy = Math.max(e.bb[1] - p[1], 0, p[1] - e.bb[3]), out = Math.hypot(dx, dy);
+    const lb = out > 0 ? out - e.off : (e.solid ? -Infinity : -e.off);
+    if (lb >= v) continue; // cannot be nearer
+    v = Math.min(v, e.f(p));
+  }
+  return v;
+}
+/* closed lines where the grid values v (nx × ny, step h from x0, y0) cross 0 (marching squares) */
+function traceGrid(v, nx, ny, x0, y0, h) {
+  const at = (i, j) => v[j * nx + i], pt = new Map(), nb = new Map();
+  const cross = (key, i0, j0, i1, j1) => {
+    if (!pt.has(key)) { const a = at(i0, j0), s = a / (a - at(i1, j1)); pt.set(key, [x0 + (i0 + (i1 - i0) * s) * h, y0 + (j0 + (j1 - j0) * s) * h]); }
+    return key;
+  };
+  const link = (a, b) => { for (const [p, q] of [[a, b], [b, a]]) { if (!nb.has(p)) nb.set(p, []); nb.get(p).push(q); } };
+  for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const c = [at(i, j) < 0, at(i + 1, j) < 0, at(i + 1, j + 1) < 0, at(i, j + 1) < 0];
+    if (c[0] === c[1] && c[1] === c[2] && c[2] === c[3]) continue;
+    // edges: 0 top, 1 right, 2 bottom, 3 left
+    const E = [() => cross(`h${i},${j}`, i, j, i + 1, j), () => cross(`v${i + 1},${j}`, i + 1, j, i + 1, j + 1),
+      () => cross(`h${i},${j + 1}`, i, j + 1, i + 1, j + 1), () => cross(`v${i},${j}`, i, j, i, j + 1)];
+    const on = [c[0] !== c[1], c[1] !== c[2], c[3] !== c[2], c[0] !== c[3]].map((x, k) => x ? k : -1).filter(k => k >= 0);
+    if (on.length === 2) link(E[on[0]](), E[on[1]]());
+    else if (on.length === 4) { // saddle: the centre decides which corners join
+      const mid = (at(i, j) + at(i + 1, j) + at(i + 1, j + 1) + at(i, j + 1)) / 4 < 0;
+      if (mid === c[0]) { link(E[0](), E[1]()); link(E[2](), E[3]()); } else { link(E[0](), E[3]()); link(E[1](), E[2]()); }
+    }
+  }
+  const seen = new Set(), loops = [];
+  for (const k0 of nb.keys()) {
+    if (seen.has(k0)) continue;
+    const loop = [];
+    let prev = null, k = k0;
+    while (k && !seen.has(k)) {
+      seen.add(k); loop.push(pt.get(k));
+      const n = nb.get(k), next = n[0] !== prev ? n[0] : n[1];
+      prev = k; k = next;
+    }
+    if (loop.length >= 3) loops.push(loop);
+  }
+  return loops;
+}
+/* the box outline around the tensors (and an old box), as a closed line for smoothClosedCmds */
+function fitOutline(ts, oldPts = null) {
+  const parts = fitParts(ts, oldPts), ids = new Set(ts.map(t => t.id));
+  const out = state.tensors.filter(t => !ids.has(t.id) && !(oldPts && pointInPoly([t.x, t.y], oldPts)));
+  // fill bays, but never so much that a tensor left out ends up inside
+  for (const R of [BOX_CLOSE, BOX_CLOSE / 2, 0]) {
+    const pts = traceOutline(parts, out, R);
+    if (!pts || R === 0 || !out.some(t => pointInPoly([t.x, t.y], pts))) return pts;
+  }
+}
+function traceOutline(parts, out, R) {
+  const all = parts.map(e => [e.bb[0] - e.off, e.bb[1] - e.off, e.bb[2] + e.off, e.bb[3] + e.off]);
+  const span = (Math.max(...all.map(b => b[2])) - Math.min(...all.map(b => b[0])) + 2 * R) * (Math.max(...all.map(b => b[3])) - Math.min(...all.map(b => b[1])) + 2 * R);
+  const h = Math.max(BOX_STEP, Math.sqrt(span / 40000)), m = R + 4 * h; // at most about 40 000 grid points
+  const x0 = Math.min(...all.map(b => b[0])) - m, y0 = Math.min(...all.map(b => b[1])) - m;
+  const nx = Math.ceil((Math.max(...all.map(b => b[2])) + m - x0) / h) + 1, ny = Math.ceil((Math.max(...all.map(b => b[3])) + m - y0) / h) + 1;
+  const P = (i, j) => [x0 + i * h, y0 + j * h], fix = x => x || 1e-9;
+  // grown by R
+  const grown = new Float64Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) grown[j * nx + i] = fix(unionDist(parts, P(i, j)) - R);
+  const rim = traceGrid(grown, nx, ny, x0, y0, h).flat();
+  if (!rim.length) return null;
+  // shrunk back by R: R minus the distance to the rim of the grown shape
+  const cell = R + 4 * h, buckets = new Map(), key = (a, b) => a + ',' + b;
+  for (const q of rim) { const k = key(Math.floor(q[0] / cell), Math.floor(q[1] / cell)); if (!buckets.has(k)) buckets.set(k, []); buckets.get(k).push(q); }
+  const shut = new Float64Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const g = grown[j * nx + i];
+    if (g > 0) { shut[j * nx + i] = g + R; continue; }
+    const p = P(i, j), bi = Math.floor(p[0] / cell), bj = Math.floor(p[1] / cell);
+    let d = Infinity;
+    for (let a = bi - 1; a <= bi + 1; a++) for (let b = bj - 1; b <= bj + 1; b++) {
+      for (const q of buckets.get(key(a, b)) || []) d = Math.min(d, (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2);
+    }
+    shut[j * nx + i] = fix(R - Math.min(Math.sqrt(d), R + 4 * h));
+  }
+  // room around the tensors left out
+  const lx = x0 + nx * h, ly = y0 + ny * h;
+  for (const t of out) {
+    const poly = isAnchor(t) ? null : outlinePoly(t), bb = poly ? bbOf(poly) : [t.x, t.y, t.x, t.y], reach = BOX_CARVE + 12;
+    if (bb[2] + reach < x0 || bb[0] - reach > lx || bb[3] + reach < y0 || bb[1] - reach > ly) continue;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const p = P(i, j);
+      if (p[0] < bb[0] - reach || p[0] > bb[2] + reach || p[1] < bb[1] - reach || p[1] > bb[3] + reach) continue;
+      const d = poly ? polyDist(p, poly) : Math.hypot(p[0] - t.x, p[1] - t.y);
+      const k = j * nx + i;
+      shut[k] = fix(-sminK(-shut[k], -(BOX_CARVE - d), 8)); // smooth max: keep out of the room
+    }
+  }
+  const loops = traceGrid(shut, nx, ny, x0, y0, h);
+  if (!loops.length) return null;
+  const loop = loops.reduce((a, b) => Math.abs(polyArea(b)) > Math.abs(polyArea(a)) ? b : a); // the outside line, no holes
+  // evenly spaced points (a curve through them stays smooth), the grid's little steps smoothed away
+  return smoothLoop(loop, 4, 3).map(p => [r2(p[0]), r2(p[1])]);
+}
+function fitBox(tids) {
+  const ts = tids.map(T).filter(Boolean);
+  const pts = ts.length ? fitOutline(ts) : null;
+  return pts ? addBox({ shape: 'fit', pts }) : null;
+}
+/* stretch a box so that it also takes in these tensors */
+function addToBox(bid, tids) {
+  const b = B(bid), ts = tids.map(T).filter(Boolean);
+  if (!b || !ts.length) return;
+  const inside = tensorsInBox(b);
+  const pts = fitOutline(inside.concat(ts.filter(t => !inside.includes(t))), b.shape === 'round' ? roundedPolyPts(b) : b.pts);
+  if (pts) { b.pts = pts; b.shape = 'fit'; }
+}
+/* fit a box again around the tensors that are in it now */
+function refitBox(bid) {
+  const b = B(bid);
+  if (!b) return;
+  const ts = tensorsInBox(b), pts = ts.length ? fitOutline(ts) : null;
+  if (pts) { b.pts = pts; b.shape = 'fit'; }
+}
+/* a rounded rectangle box as a polygon (corners cut by its radius), to stretch it */
+function roundedPolyPts(b) {
+  const n = b.pts.length, out = [];
+  for (let i = 0; i < n; i++) {
+    const p = b.pts[i], a = b.pts[(i - 1 + n) % n], c = b.pts[(i + 1) % n];
+    const da = norm([a[0] - p[0], a[1] - p[1]]), dc = norm([c[0] - p[0], c[1] - p[1]]);
+    const r = Math.min(b.r || 0, Math.hypot(a[0] - p[0], a[1] - p[1]) / 2, Math.hypot(c[0] - p[0], c[1] - p[1]) / 2);
+    for (let k = 0; k <= 6; k++) { // quadratic corner from one side to the other
+      const s = k / 6, P = [p[0] + da[0] * r, p[1] + da[1] * r], Q = [p[0] + dc[0] * r, p[1] + dc[1] * r];
+      out.push([(1 - s) ** 2 * P[0] + 2 * s * (1 - s) * p[0] + s * s * Q[0], (1 - s) ** 2 * P[1] + 2 * s * (1 - s) * p[1] + s * s * Q[1]]);
+    }
+  }
+  return out;
+}
+/* a hand-drawn loop made smooth: even spacing, then a low-pass that keeps its size (Taubin) */
+function smoothLoop(pts, spacing = 6, passes = 30) {
+  const ring = pts.concat([pts[0]]), cum = [0];
+  for (let i = 1; i < ring.length; i++) cum.push(cum[i - 1] + Math.hypot(ring[i][0] - ring[i - 1][0], ring[i][1] - ring[i - 1][1]));
+  const per = cum[cum.length - 1];
+  if (per < 1e-6) return pts.slice();
+  const n = clamp(Math.round(per / spacing), 16, 600);
+  let q = [], j = 0;
+  for (let k = 0; k < n; k++) {
+    const s = k / n * per;
+    while (cum[j + 1] < s) j++;
+    const f = (s - cum[j]) / ((cum[j + 1] - cum[j]) || 1);
+    q.push([ring[j][0] + (ring[j + 1][0] - ring[j][0]) * f, ring[j][1] + (ring[j + 1][1] - ring[j][1]) * f]);
+  }
+  for (let k = 0; k < passes; k++) for (const w of [0.5, -0.53]) {
+    q = q.map((p, i) => {
+      const a = q[(i - 1 + n) % n], b = q[(i + 1) % n];
+      return [p[0] + w * ((a[0] + b[0]) / 2 - p[0]), p[1] + w * ((a[1] + b[1]) / 2 - p[1])];
+    });
+  }
+  return q;
+}
+
+function addText(props = {}) {
+  const x = Object.assign({ id: uid('x'), x: 0, y: 0, text: 'text', size: FONT_SIZE, color: '#222222' }, props);
+  state.texts.push(x);
+  return x;
+}
+
+/* ---------- geometry of legs ---------- */
+/* aim points of a leg (tensor centre + offset, or the free end) and its bend control point */
+function legAims(l) {
+  const A = T(l.a);
+  if (!A) return null;
+  const q0 = [A.x + l.aoA[0], A.y + l.aoA[1]];
+  let B = null, q1;
+  if (l.b) {
+    B = T(l.b);
+    if (!B) return null;
+    q1 = [B.x + l.aoB[0], B.y + l.aoB[1]];
+  } else q1 = [q0[0] + l.end[0], q0[1] + l.end[1]];
+  let c = null;
+  if (l.bend) {
+    const d = [q1[0] - q0[0], q1[1] - q0[1]], len = Math.hypot(d[0], d[1]) || 1;
+    const n = [-d[1] / len, d[0] / len];
+    c = [(q0[0] + q1[0]) / 2 + n[0] * l.bend * 2, (q0[1] + q1[1]) / 2 + n[1] * l.bend * 2];
+  }
+  return { A, B, q0, q1, c };
+}
+/* where a leg leaves tensor t: ao is its offset, toward the next point along the leg */
+function attachPoint(t, ao, toward) {
+  const aim = [t.x + ao[0], t.y + ao[1]];
+  if (isAnchor(t)) return aim;
+  if ((ao[0] || ao[1]) && outlineDepth(t, aim) <= 0.5) return edgePoint(t, norm(ao)); // pinned on the edge
+  const v = [toward[0] - aim[0], toward[1] - aim[1]];
+  if (Math.hypot(v[0], v[1]) < 1e-9) return aim;
+  const d = norm(v), s = outlineExit(t, aim, d);
+  return s === null ? aim : [aim[0] + d[0] * s, aim[1] + d[1] * s];
+}
+/* drawn geometry: from edge to edge (or to the free end), through c when bent */
+function legGeom(l) {
+  const r = legAims(l);
+  if (!r) return null;
+  const p0 = attachPoint(r.A, l.aoA, r.c || r.q1);
+  const p1 = r.B ? attachPoint(r.B, l.aoB, r.c || r.q0) : r.q1;
+  return { p0, p1, c: r.c };
+}
+function geomAt(g, t) {
+  if (g.c) return { p: quadAt(g.p0, g.c, g.p1, t), d: norm(quadTan(g.p0, g.c, g.p1, t)) };
+  return { p: [g.p0[0] + (g.p1[0] - g.p0[0]) * t, g.p0[1] + (g.p1[1] - g.p0[1]) * t], d: norm([g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]]) };
+}
+/* the "reading side" normal: points upward, or right for vertical lines */
+function labelNormal(d) {
+  let n = [-d[1], d[0]];
+  if (n[1] > 1e-6 || (Math.abs(n[1]) <= 1e-6 && n[0] < 0)) n = [-n[0], -n[1]];
+  return n;
+}
+function legLabelPos(l, g = legGeom(l)) {
+  const { p, d } = geomAt(g, l.label.t);
+  const n = labelNormal(d);
+  return [p[0] + n[0] * l.label.off, p[1] + n[1] * l.label.off];
+}
+function projectOnLeg(l, m) {
+  const g = legGeom(l);
+  if (!g.c) {
+    const d = [g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]];
+    const t = ((m[0] - g.p0[0]) * d[0] + (m[1] - g.p0[1]) * d[1]) / ((d[0] ** 2 + d[1] ** 2) || 1);
+    return l.b ? clamp(t, 0, 1) : clamp(t, 0, 1.4);
+  }
+  let best = 0.5, bd = Infinity;
+  for (let i = 0; i <= 100; i++) {
+    const p = quadAt(g.p0, g.c, g.p1, i / 100);
+    const dd = (p[0] - m[0]) ** 2 + (p[1] - m[1]) ** 2;
+    if (dd < bd) { bd = dd; best = i / 100; }
+  }
+  return best;
+}
+
+/* ---------- networks ---------- */
+function components() {
+  const parent = new Map(state.tensors.map(t => [t.id, t.id]));
+  const find = x => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+  for (const l of state.legs) if (l.b && parent.has(l.a) && parent.has(l.b)) parent.set(find(l.a), find(l.b));
+  const comp = new Map();
+  for (const t of state.tensors) comp.set(t.id, find(t.id));
+  return comp;
+}
+function networkOf(ids) {
+  const comp = components();
+  const roots = new Set([...ids].map(id => comp.get(id)));
+  return state.tensors.filter(t => roots.has(comp.get(t.id))).map(t => t.id);
+}
+
+/* ---------- operations ---------- */
+function deleteIds(ids) {
+  const set = new Set(ids);
+  state.tensors = state.tensors.filter(t => !set.has(t.id));
+  const alive = new Set(state.tensors.map(t => t.id));
+  state.legs = state.legs.filter(l => !set.has(l.id) && alive.has(l.a) && (!l.b || alive.has(l.b)));
+  state.texts = state.texts.filter(x => !set.has(x.id));
+  state.boxes = state.boxes.filter(b => !set.has(b.id));
+  cleanSel();
+}
+
+/* copy a fragment (tensors + legs touching only them + texts) */
+function fragmentOf(ids) {
+  const set = new Set(ids);
+  const tensors = state.tensors.filter(t => set.has(t.id));
+  const tset = new Set(tensors.map(t => t.id));
+  const legs = state.legs.filter(l => tset.has(l.a) && (!l.b || tset.has(l.b)));
+  const texts = state.texts.filter(x => set.has(x.id));
+  const boxes = state.boxes.filter(b => set.has(b.id));
+  return deepClone({ tensors, legs, texts, boxes });
+}
+function pasteFragment(frag, dx, dy) {
+  const map = new Map();
+  const newIds = [];
+  for (const t of frag.tensors) {
+    const n = deepClone(t); n.id = uid('t'); n.x += dx; n.y += dy;
+    map.set(t.id, n.id); state.tensors.push(n); newIds.push(n.id);
+  }
+  for (const l of frag.legs) {
+    const n = deepClone(l); n.id = uid('l'); n.a = map.get(l.a); n.b = l.b ? map.get(l.b) : null;
+    state.legs.push(n);
+  }
+  for (const x of frag.texts) {
+    const n = deepClone(x); n.id = uid('x'); n.x += dx; n.y += dy; state.texts.push(n); newIds.push(n.id);
+  }
+  for (const b of frag.boxes || []) {
+    const n = deepClone(b); n.id = uid('b'); n.pts = n.pts.map(p => [p[0] + dx, p[1] + dy]); state.boxes.push(n); newIds.push(n.id);
+  }
+  return newIds;
+}
+
+function addLegsDir(tids, dirKey) {
+  const made = [];
+  for (const id of tids) {
+    const t = T(id);
+    if (!t || isAnchor(t)) continue;
+    made.push(addOpenLeg(id, dirKey));
+    spreadLegs(t, dirKey);
+  }
+  return made;
+}
+/* several open legs leaving in the same direction get spread across the face */
+function spreadLegs(t, dirKey) {
+  const d = DIRS[dirKey];
+  const legs = state.legs.filter(l => !l.b && l.a === t.id && Math.abs(norm(l.end)[0] - d[0]) < 0.05 && Math.abs(norm(l.end)[1] - d[1]) < 0.05);
+  if (legs.length < 2) return;
+  const perp = [-d[1], d[0]];
+  const ext = Math.abs(perp[0]) * t.w / 2 + Math.abs(perp[1]) * t.h / 2;
+  const span = Math.min(ext * 1.2, 20 * (legs.length - 1));
+  legs.forEach((l, i) => {
+    const s = legs.length === 1 ? 0 : -span / 2 + span * i / (legs.length - 1);
+    // keep the free ends at the same "distance" from the face
+    const base = shapeExtent(t, d) + LEG_OUT;
+    l.aoA = [perp[0] * s, perp[1] * s];
+    l.end = [d[0] * base, d[1] * base];
+  });
+}
+
+/* ---------- levelling: straight legs in tidy, non-overlapping lanes ---------- */
+const LANE_GAP = 12; // distance between side-by-side legs, pt
+/* new offsets for lines now at `want`, at least LANE_GAP from the `occupied` ones and each other:
+   evenly around the middle when nothing else is there, else snug against what is there */
+function pickLanes(want, occupied) {
+  const idx = want.map((_, i) => i);
+  const out = [];
+  if (!occupied.length) {
+    idx.sort((i, j) => want[i] - want[j]).forEach((i, r) => { out[i] = (r - (want.length - 1) / 2) * LANE_GAP; });
+    return out;
+  }
+  const taken = occupied.slice();
+  idx.sort((i, j) => Math.abs(want[i]) - Math.abs(want[j]));
+  for (const i of idx) {
+    // the free lane closest to the legs already there, on the side this leg is on now
+    const side = want[i] < -1e-6 ? -1 : 1;
+    let k = 0;
+    while (taken.some(o => Math.abs(o - side * k * LANE_GAP / 2) < LANE_GAP - 1e-6)) k++;
+    out[i] = side * k * LANE_GAP / 2; taken.push(out[i]);
+  }
+  return out;
+}
+const angleOf = v => Math.atan2(v[1], v[0]) * 180 / Math.PI;
+/* links: straight, side by side between the same two tensors, around the links that are not being moved */
+function levelLinks(ids) {
+  const set = new Set(ids), groups = new Map();
+  for (const l of state.legs) {
+    if (!l.b || !set.has(l.id)) continue;
+    const k = [l.a, l.b].sort().join(' ');
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(l);
+  }
+  for (const [k, ls] of groups) {
+    const [a, b] = k.split(' ').map(T);
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len < 1e-6) { ls.forEach(l => (l.bend = 0)); continue; }
+    const u = [(b.x - a.x) / len, (b.y - a.y) / len], n = [-u[1], u[0]], mid = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+    const off = l => { const p = geomAt(legGeom(l), 0.5).p; return (p[0] - mid[0]) * n[0] + (p[1] - mid[1]) * n[1]; };
+    const fixed = linksBetween(a.id, b.id).filter(l => !set.has(l.id)).map(off);
+    const lanes = pickLanes(ls.map(off), fixed);
+    ls.forEach((l, i) => {
+      const o = lanes[i], v = Math.abs(o) < 1e-9 ? [0, 0] : [n[0] * o, n[1] * o];
+      l.aoA = v.slice(); l.aoB = v.slice(); l.bend = 0;
+    });
+  }
+}
+/* open legs: straight, standard length, pointing in one of 8 directions (turned with the tensor)
+   that no link uses; legs that share a direction sit side by side */
+/* lanes as close as possible to the wanted offsets, within ±lim, LANE_GAP from the occupied ones and each other */
+function nearLanes(want, occupied, lim) {
+  const taken = occupied.slice(), out = [];
+  const idx = want.map((_, i) => i).sort((i, j) => Math.abs(want[i]) - Math.abs(want[j]));
+  for (const i of idx) {
+    let best = null;
+    const kMax = Math.floor(lim / (LANE_GAP / 2) + 1e-9);
+    for (let k = -kMax; k <= kMax; k++) {
+      const c = k * LANE_GAP / 2;
+      if (taken.some(o => Math.abs(o - c) < LANE_GAP - 1e-6)) continue;
+      if (best === null || Math.abs(c - want[i]) < Math.abs(best - want[i]) - 1e-9) best = c;
+    }
+    if (best === null) best = pickLanes([want[i]], taken)[0]; // no room on the face: snug against the others
+    out[i] = best; taken.push(best);
+  }
+  return out;
+}
+/* sideOf (optional): leg id -> point the leg should lean towards (where it came from) */
+function levelOpenLegs(ids, sideOf = null) {
+  const set = new Set(ids), byT = new Map();
+  for (const l of state.legs) {
+    if (l.b || !set.has(l.id)) continue;
+    if (!byT.has(l.a)) byT.set(l.a, []);
+    byT.get(l.a).push(l);
+  }
+  for (const [tid, ls] of byT) {
+    const t = T(tid), rot = t.rot || 0;
+    const slot = a => ((Math.round((a - rot) / 45) % 8) + 8) % 8;
+    const linkSlots = new Set();
+    for (const l of state.legs) {
+      if (!l.b || (l.a !== tid && l.b !== tid)) continue;
+      const r = legAims(l); if (!r) continue;
+      const other = r.c || (l.a === tid ? r.q1 : r.q0);
+      linkSlots.add(slot(angleOf([other[0] - t.x, other[1] - t.y])));
+    }
+    const fixedOpen = state.legs.filter(l => !l.b && l.a === tid && !set.has(l.id));
+    const groups = new Map();
+    for (const l of ls) {
+      const a = angleOf(l.end);
+      let best = 0, bd = Infinity;
+      for (let k = 0; k < 8; k++) {
+        if (linkSlots.has(k) && linkSlots.size < 8) continue;
+        const dd = Math.abs((((a - rot - 45 * k) % 360) + 540) % 360 - 180);
+        if (dd < bd - 1e-9) { bd = dd; best = k; }
+      }
+      if (!groups.has(best)) groups.set(best, []);
+      groups.get(best).push(l);
+    }
+    for (const [k, group] of groups) {
+      const ang = (rot + 45 * k) * Math.PI / 180, d = [Math.cos(ang), Math.sin(ang)], n = [-d[1], d[0]];
+      const off = l => { const p = legGeom(l).p1; return (p[0] - t.x) * n[0] + (p[1] - t.y) * n[1]; };
+      const fixed = fixedOpen.filter(l => slot(angleOf(l.end)) === k).map(off);
+      let lanes;
+      if (sideOf && group.some(l => sideOf.has(l.id))) {
+        // lean towards where each leg came from: up to half-way to the side of the face
+        const e = isAnchor(t) ? 0 : Math.min(outlineExit(t, [t.x, t.y], n) || 0, outlineExit(t, [t.x, t.y], [-n[0], -n[1]]) || 0);
+        const want = group.map(l => {
+          const P = sideOf.get(l.id);
+          return P ? clamp((P[0] - t.x) * n[0] + (P[1] - t.y) * n[1], -e / 2, e / 2) : 0;
+        });
+        lanes = nearLanes(want, fixed, Math.max(0, e - 6));
+      } else lanes = pickLanes(group.map(off), fixed);
+      group.forEach((l, i) => {
+        const o = lanes[i], aim = Math.abs(o) < 1e-9 ? [0, 0] : [n[0] * o, n[1] * o];
+        const s = isAnchor(t) ? 0 : (outlineExit(t, [t.x + aim[0], t.y + aim[1]], d) || 0);
+        const len = s + (isDot(t) ? 22 : LEG_OUT);
+        l.aoA = aim; l.bend = 0;
+        l.end = [d[0] * len, d[1] * len];
+      });
+    }
+  }
+}
+function levelLegs(ids) { levelLinks(ids); levelOpenLegs(ids); }
+/* straighten bent legs; links move into a free lane next to the straight ones already there */
+function straightenLegs(ids) {
+  const bent = ids.map(L).filter(l => l && l.bend);
+  levelLinks(bent.filter(l => l.b).map(l => l.id));
+  bent.filter(l => !l.b).forEach(l => (l.bend = 0));
+}
+
+function splitLink(lid, shape = 'circle') {
+  const l = L(lid);
+  if (!l || !l.b) return null;
+  const g = legGeom(l);
+  const m = geomAt(g, 0.5).p;
+  const A = T(l.a);
+  const props = { x: m[0], y: m[1], shape };
+  if (shape === 'circle' || shape === 'square') props.fill = A && !isDot(A) && !isAnchor(A) ? A.fill : settings.newFill;
+  const t = addTensor(props);
+  const style = { color: l.color, sw: l.sw, dash: l.dash };
+  const l1 = addLink(l.a, t.id, Object.assign({ aoA: l.aoA.slice(), aoB: [0, 0], bend: 0 }, style));
+  const l2 = addLink(t.id, l.b, Object.assign({ aoA: [0, 0], aoB: l.aoB.slice(), bend: 0 }, style));
+  if (l.label.text) {
+    const lab = deepClone(l.label);
+    if (lab.t < 0.5) { lab.t = lab.t * 2; l1.label = lab; } else { lab.t = (lab.t - 0.5) * 2; l2.label = lab; }
+  }
+  state.legs = state.legs.filter(x => x.id !== lid);
+  return t;
+}
+
+function contractTogether(l1id, l2id) {
+  const l1 = L(l1id), l2 = L(l2id);
+  if (!l1 || !l2 || l1.b || l2.b || l1.a === l2.a) return null;
+  // the new link starts exactly where the two legs left their tensors
+  const edge = l => { const A = T(l.a); if (isAnchor(A)) return l.aoA.slice(); const p = legGeom(l).p0; return [p[0] - A.x, p[1] - A.y]; };
+  const n = addLink(l1.a, l2.a, { aoA: edge(l1), aoB: edge(l2), bend: 0, color: l1.color, sw: l1.sw, dash: l1.dash });
+  const lab = l1.label.text ? l1.label : l2.label.text ? l2.label : null;
+  if (lab) n.label = Object.assign(deepClone(lab), { t: 0.5 });
+  state.legs = state.legs.filter(x => x.id !== l1id && x.id !== l2id);
+  return n;
+}
+function contractViaLeg(lid, tid) {
+  const l = L(lid);
+  if (!l || l.b || l.a === tid || !T(tid)) return null;
+  const n = straightLink(addLink(l.a, tid, { aoA: l.aoA.slice(), color: l.color, sw: l.sw, dash: l.dash }));
+  if (l.label.text) n.label = Object.assign(deepClone(l.label), { t: 0.5 });
+  state.legs = state.legs.filter(x => x.id !== lid);
+  return n;
+}
+/* contraction legs from tensor to tensor, in the given order (the order they were selected) */
+function connectChain(tids) {
+  const ts = tids.map(T).filter(Boolean);
+  const made = [];
+  for (let i = 0; i + 1 < ts.length; i++) made.push(straightLink(addLink(ts[i].id, ts[i + 1].id)));
+  return made;
+}
+/* a new contraction leg is straight; next to links already between the same tensors it takes a free lane */
+function straightLink(l) {
+  if (!l) return l;
+  l.bend = 0;
+  if (linksBetween(l.a, l.b).length > 1) levelLinks([l.id]);
+  return l;
+}
+/* cut links: each becomes two open legs, one on each tensor, pointing where the link went */
+function cutLinks(ids) {
+  const made = [];
+  for (const id of ids) {
+    const l = L(id);
+    if (!l || !l.b) continue;
+    const g = legGeom(l);
+    let total = 0, prev = g.p0; // length along the leg
+    for (let i = 1; i <= 16; i++) { const p = geomAt(g, i / 16).p; total += Math.hypot(p[0] - prev[0], p[1] - prev[1]); prev = p; }
+    const len = Math.min(LEG_OUT, Math.max(2, total / 2 - 4)); // stubs, with a gap of 8 pt or more where the cut was
+    const half = (tid, ao, p, toward) => {
+      const t = T(tid), d = norm([toward[0] - p[0], toward[1] - p[1]]);
+      const free = [p[0] + d[0] * len, p[1] + d[1] * len];
+      const o = addOpenLeg(tid, d, { color: l.color, sw: l.sw, dash: l.dash });
+      o.aoA = ao.slice(); o.end = [free[0] - t.x - ao[0], free[1] - t.y - ao[1]];
+      return o;
+    };
+    const oa = half(l.a, l.aoA, g.p0, g.c || g.p1), ob = half(l.b, l.aoB, g.p1, g.c || g.p0);
+    if (l.label.text) Object.assign((l.label.t <= 0.5 ? oa : ob).label, deepClone(l.label), { t: newLegLabel(true).t });
+    state.legs = state.legs.filter(x => x !== l);
+    made.push(oa, ob);
+  }
+  return made;
+}
+
+/* contract tensors into one of them (keepId, else the last): it keeps its shape, size and place.
+   Legs between them disappear. The other legs move over to it: open legs keep their direction and are
+   tidied onto its edge (Level), on the side where their tensor was; links that would lie on top of another
+   one go beside it. */
+function mergeTensors(tids, keepId) {
+  const ts = tids.map(T).filter(t => t && !isAnchor(t));
+  if (ts.length < 2) return null;
+  const K = ts.find(t => t.id === keepId) || ts[ts.length - 1];
+  const all = new Set(ts.map(t => t.id)), gone = new Set([...all].filter(id => id !== K.id));
+  const movedOpen = [], movedLinks = [], cameFrom = new Map();
+  for (const l of [...state.legs]) {
+    if (all.has(l.a) && l.b && all.has(l.b)) { state.legs = state.legs.filter(x => x !== l); continue; }
+    if (gone.has(l.a)) {
+      if (!l.b) { const G = T(l.a), d = norm(l.end); l.end = [d[0] * 48, d[1] * 48]; movedOpen.push(l.id); cameFrom.set(l.id, [G.x, G.y]); }
+      else movedLinks.push(l.id);
+      l.aoA = [0, 0]; l.a = K.id;
+    }
+    if (l.b && gone.has(l.b)) { l.aoB = [0, 0]; l.b = K.id; movedLinks.push(l.id); }
+  }
+  state.tensors = state.tensors.filter(t => !gone.has(t.id));
+  levelOpenLegs(movedOpen, cameFrom); // on the side of the kept tensor where they came from
+  levelLinks(movedLinks.filter(id => { const l = L(id); return l && !l.bend && linksBetween(l.a, l.b).length > 1; }));
+  cleanSel();
+  return K;
+}
+/* give tensor t a new size; legs pinned on its edge stay on the edge, open legs keep their visible length */
+function resizeTensor(t, w, h) {
+  if (!t || isAnchor(t) || !(w > 0) || !(h > 0)) return;
+  const fw = w / t.w, fh = h / t.h, a = (t.rot || 0) * Math.PI / 180, u1 = [Math.cos(a), Math.sin(a)], u2 = [-u1[1], u1[0]];
+  const stretch = v => { const p = (v[0] * u1[0] + v[1] * u1[1]) * fw, q = (v[0] * u2[0] + v[1] * u2[1]) * fh; return [u1[0] * p + u2[0] * q, u1[1] * p + u2[1] * q]; };
+  const pinned = ao => (ao[0] || ao[1]) && outlineDepth(t, [t.x + ao[0], t.y + ao[1]]) <= 0.5;
+  const legs = state.legs.filter(l => l.a === t.id || l.b === t.id);
+  const pins = legs.map(l => [l.a === t.id && pinned(l.aoA), l.b === t.id && pinned(l.aoB)]);
+  const lens = legs.map(l => { if (l.b) return 0; const g = legGeom(l); return Math.hypot(g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]); });
+  t.w = w; t.h = h;
+  legs.forEach((l, i) => {
+    if (pins[i][0]) l.aoA = stretch(l.aoA);
+    if (pins[i][1]) l.aoB = stretch(l.aoB);
+    if (!l.b) {
+      const g = legGeom(l), now = Math.hypot(g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]), d = norm(l.end);
+      l.end = [l.end[0] + d[0] * (lens[i] - now), l.end[1] + d[1] * (lens[i] - now)];
+    }
+  });
+}
+
+/* rotate / reflect tensors together with their attached open legs and attachment points */
+function rotateTensors(tids, deg) {
+  for (const id of tids) {
+    const t = T(id); if (!t) continue;
+    t.rot = (((t.rot || 0) + deg) % 360 + 360) % 360;
+    for (const l of state.legs) {
+      if (l.a === id) { l.aoA = rotVec(l.aoA, deg); if (!l.b) l.end = rotVec(l.end, deg); }
+      if (l.b === id) l.aoB = rotVec(l.aoB, deg);
+    }
+  }
+}
+function setRotation(tids, deg) {
+  for (const id of tids) { const t = T(id); if (t) rotateTensors([id], deg - (t.rot || 0)); }
+}
+function flipTensors(tids, axis) {
+  // axis 'h' mirrors left<->right, 'v' mirrors up<->down
+  const fx = axis === 'h' ? -1 : 1, fy = axis === 'v' ? -1 : 1;
+  for (const id of tids) {
+    const t = T(id); if (!t) continue;
+    // mirror in world space: equivalent to flipping the local frame and negating rotation
+    const r = t.rot || 0;
+    if (axis === 'h') { t.fh = !t.fh; t.rot = ((360 - r) % 360); }
+    else { t.fv = !t.fv; t.rot = ((360 - r) % 360); }
+    const m = v => [v[0] * fx, v[1] * fy];
+    for (const l of state.legs) {
+      if (l.a === id) { l.aoA = m(l.aoA); if (!l.b) l.end = m(l.end); }
+      if (l.b === id) l.aoB = m(l.aoB);
+    }
+  }
+}
+/* bounding box of a tensor's outline (anchors are a point) */
+function tensorBox(t) {
+  if (isAnchor(t)) return { x0: t.x, y0: t.y, x1: t.x, y1: t.y };
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const c of tensorCmds(t)) for (let i = 1; i < c.length; i += 2) {
+    x0 = Math.min(x0, c[i]); x1 = Math.max(x1, c[i]); y0 = Math.min(y0, c[i + 1]); y1 = Math.max(y1, c[i + 1]);
+  }
+  return { x0, y0, x1, y1 };
+}
+/* how: left | hcenter | right | top | vcenter | bottom (to the selection's outline), dh | dv (even spacing) */
+function alignTensors(tids, how) {
+  const ts = tids.map(T).filter(Boolean);
+  if (ts.length < 2) return;
+  const bs = new Map(ts.map(t => [t, tensorBox(t)]));
+  const all = [...bs.values()];
+  const X0 = Math.min(...all.map(b => b.x0)), X1 = Math.max(...all.map(b => b.x1));
+  const Y0 = Math.min(...all.map(b => b.y0)), Y1 = Math.max(...all.map(b => b.y1));
+  for (const [t, b] of bs) {
+    if (how === 'left') t.x += X0 - b.x0;
+    if (how === 'right') t.x += X1 - b.x1;
+    if (how === 'hcenter') t.x += (X0 + X1) / 2 - (b.x0 + b.x1) / 2;
+    if (how === 'top') t.y += Y0 - b.y0;
+    if (how === 'bottom') t.y += Y1 - b.y1;
+    if (how === 'vcenter') t.y += (Y0 + Y1) / 2 - (b.y0 + b.y1) / 2;
+  }
+  if (how === 'dh' || how === 'dv') {
+    // equal gaps between neighbours; the outermost two stay where they are
+    const [lo, hi] = how === 'dh' ? ['x0', 'x1'] : ['y0', 'y1'];
+    const k = how === 'dh' ? 'x' : 'y';
+    const order = ts.slice().sort((a, b) => (bs.get(a)[lo] + bs.get(a)[hi]) - (bs.get(b)[lo] + bs.get(b)[hi]));
+    const first = bs.get(order[0]), last = bs.get(order[order.length - 1]);
+    const sizes = order.map(t => bs.get(t)[hi] - bs.get(t)[lo]);
+    const gap = (last[hi] - first[lo] - sizes.reduce((s, v) => s + v, 0)) / (order.length - 1);
+    let pos = first[lo];
+    order.forEach((t, i) => { t[k] += pos - bs.get(t)[lo]; pos += sizes[i] + gap; });
+  }
+}

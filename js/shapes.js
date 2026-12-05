@@ -1,0 +1,188 @@
+'use strict';
+/* ---------- Shape library ----------
+   Every shape is described as path commands (M, L, C, Z) in local coordinates,
+   centred on (0,0). The same commands drive the editor SVG, SVG/PNG export and the PDF writer. */
+
+const KAPPA = 0.5522847498;
+
+function ellipseCmds(rx, ry) {
+  return [['M', rx, 0],
+    ['C', rx, ry * KAPPA, rx * KAPPA, ry, 0, ry],
+    ['C', -rx * KAPPA, ry, -rx, ry * KAPPA, -rx, 0],
+    ['C', -rx, -ry * KAPPA, -rx * KAPPA, -ry, 0, -ry],
+    ['C', rx * KAPPA, -ry, rx, -ry * KAPPA, rx, 0], ['Z']];
+}
+
+/* polygon with softly rounded corners (radius r, clamped per edge) */
+function roundedPolyCmds(pts, r) {
+  const n = pts.length;
+  if (!r) return pts.map((p, i) => [i ? 'L' : 'M', p[0], p[1]]).concat([['Z']]);
+  const cmds = [];
+  const corner = i => {
+    const p = pts[i], a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n];
+    const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+    const rr = Math.min(r, la / 2.2, lb / 2.2);
+    const pa = [p[0] + (a[0] - p[0]) / la * rr, p[1] + (a[1] - p[1]) / la * rr];
+    const pb = [p[0] + (b[0] - p[0]) / lb * rr, p[1] + (b[1] - p[1]) / lb * rr];
+    return { p, pa, pb };
+  };
+  const cs = pts.map((_, i) => corner(i));
+  cs.forEach((c, i) => {
+    cmds.push([i ? 'L' : 'M', c.pa[0], c.pa[1]]);
+    // quadratic (pa -> p -> pb) as cubic
+    const c1 = [c.pa[0] + 2 / 3 * (c.p[0] - c.pa[0]), c.pa[1] + 2 / 3 * (c.p[1] - c.pa[1])];
+    const c2 = [c.pb[0] + 2 / 3 * (c.p[0] - c.pb[0]), c.pb[1] + 2 / 3 * (c.p[1] - c.pb[1])];
+    cmds.push(['C', c1[0], c1[1], c2[0], c2[1], c.pb[0], c.pb[1]]);
+  });
+  cmds.push(['Z']);
+  return cmds;
+}
+const scalePts = (pts, w, h) => pts.map(p => [p[0] * w, p[1] * h]);
+
+const SHAPES = {
+  circle:   { name: 'Circle', w: 48, h: 48, ellipse: true, cmds: (w, h) => ellipseCmds(w / 2, h / 2) },
+  square:   { name: 'Square', w: 44, h: 44, cmds: (w, h) => roundedPolyCmds(scalePts([[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]], w, h), Math.min(w, h) * 0.16) },
+  rect:     { name: 'Rectangle', w: 76, h: 42, cmds: (w, h) => roundedPolyCmds(scalePts([[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]], w, h), Math.min(w, h) * 0.22) },
+  triangle: { name: 'Isometry (triangle)', w: 46, h: 54, cmds: (w, h) => roundedPolyCmds(scalePts([[-.5, -.5], [.5, 0], [-.5, .5]], w, h), 1.2) },
+  dot:      { name: 'Singular values (dot)', w: 16, h: 16, ellipse: true, cmds: (w, h) => ellipseCmds(w / 2, h / 2) },
+  point:    { name: 'Anchor point', w: 0, h: 0, anchor: true, cmds: () => [] }
+};
+const LIB_SHAPES = ['circle', 'square', 'rect', 'triangle', 'dot'];
+
+/* unknown shapes (e.g. from older files) are drawn as circles */
+const getShapeDef = key => SHAPES[key] || SHAPES.circle;
+
+/* local -> world for a tensor (flip, rotate, translate) */
+function tensorXf(t) {
+  const a = (t.rot || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  const fx = t.fh ? -1 : 1, fy = t.fv ? -1 : 1;
+  return (x, y) => { x *= fx; y *= fy; return [t.x + x * c - y * s, t.y + x * s + y * c]; };
+}
+function transformCmds(cmds, f) {
+  return cmds.map(cmd => {
+    if (cmd[0] === 'Z') return cmd;
+    const out = [cmd[0]];
+    for (let i = 1; i < cmd.length; i += 2) { const p = f(cmd[i], cmd[i + 1]); out.push(p[0], p[1]); }
+    return out;
+  });
+}
+function tensorCmds(t, grow = 0) {
+  const def = getShapeDef(t.shape);
+  return transformCmds(def.cmds(t.w + grow, t.h + grow), tensorXf(t));
+}
+function cmdsToD(cmds) {
+  return cmds.map(c => c[0] + c.slice(1).map(r2).join(' ')).join('');
+}
+
+/* distance from centre to the shape edge along unit direction d (approximate) */
+function shapeExtent(t, d) {
+  const def = getShapeDef(t.shape);
+  if (def.anchor) return 0;
+  // direction in local frame
+  let v = rotVec(d, -(t.rot || 0));
+  const rx = t.w / 2, ry = t.h / 2;
+  if (def.ellipse) return 1 / Math.sqrt((v[0] / rx) ** 2 + (v[1] / ry) ** 2);
+  // sample the polygon outline: ray cast on flattened path
+  const cmds = def.cmds(t.w, t.h);
+  if (t.fh) v = [-v[0], v[1]];
+  if (t.fv) v = [v[0], -v[1]];
+  let best = 0;
+  let prev = null, start = null;
+  const seg = (a, b) => {
+    // intersect ray (0,0)+s*v with segment a-b
+    const ex = b[0] - a[0], ey = b[1] - a[1];
+    const den = v[0] * ey - v[1] * ex;
+    if (Math.abs(den) < 1e-9) return;
+    const s = (a[0] * ey - a[1] * ex) / den;
+    const u = (a[0] * v[1] - a[1] * v[0]) / den;
+    if (s > 0 && u >= -1e-6 && u <= 1 + 1e-6) best = Math.max(best, s);
+  };
+  for (const c of cmds) {
+    if (c[0] === 'M') { prev = [c[1], c[2]]; start = prev; }
+    else if (c[0] === 'L') { const p = [c[1], c[2]]; seg(prev, p); prev = p; }
+    else if (c[0] === 'C') { const p = [c[5], c[6]]; seg(prev, p); prev = p; }
+    else if (c[0] === 'Z' && prev && start) { seg(prev, start); prev = start; }
+  }
+  return best || Math.max(rx, ry);
+}
+
+/* ---------- outline of a tensor as a polygon, for putting legs on its edge ---------- */
+const outlineCache = new Map();
+function localOutline(t) { // flattened outline in the tensor's own frame (no rotation or flips)
+  const key = `${t.shape}|${t.w}|${t.h}`;
+  let poly = outlineCache.get(key);
+  if (!poly) {
+    poly = [];
+    let prev = null;
+    for (const c of getShapeDef(t.shape).cmds(t.w, t.h)) {
+      if (c[0] === 'M' || c[0] === 'L') { prev = [c[1], c[2]]; poly.push(prev); }
+      else if (c[0] === 'C' && prev) {
+        for (let i = 1; i <= 8; i++) {
+          const s = i / 8, r = 1 - s;
+          poly.push([r * r * r * prev[0] + 3 * r * r * s * c[1] + 3 * r * s * s * c[3] + s * s * s * c[5],
+                     r * r * r * prev[1] + 3 * r * r * s * c[2] + 3 * r * s * s * c[4] + s * s * s * c[6]]);
+        }
+        prev = [c[5], c[6]];
+      }
+    }
+    if (outlineCache.size > 400) outlineCache.clear();
+    outlineCache.set(key, poly);
+  }
+  return poly;
+}
+function toLocalVec(t, v) { // inverse of tensorXf without the translation
+  const r = rotVec(v, -(t.rot || 0));
+  return [t.fh ? -r[0] : r[0], t.fv ? -r[1] : r[1]];
+}
+/* how far from world point p along unit direction d the ray leaves the outline (null: it never meets it) */
+function outlineExit(t, p, d) {
+  const poly = localOutline(t);
+  if (poly.length < 3) return null;
+  const P = toLocalVec(t, [p[0] - t.x, p[1] - t.y]), D = toLocalVec(t, d);
+  let best = null;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    const e = [b[0] - a[0], b[1] - a[1]], den = D[0] * e[1] - D[1] * e[0];
+    if (Math.abs(den) < 1e-12) continue;
+    const w = [a[0] - P[0], a[1] - P[1]];
+    const s = (w[0] * e[1] - w[1] * e[0]) / den, u = (w[0] * D[1] - w[1] * D[0]) / den;
+    if (u >= -1e-9 && u <= 1 + 1e-9 && s >= -1e-9 && (best === null || s > best)) best = s;
+  }
+  return best;
+}
+/* how deep world point p lies inside the outline (negative: outside) */
+function outlineDepth(t, p) {
+  const poly = localOutline(t);
+  if (poly.length < 3) return -Math.hypot(p[0] - t.x, p[1] - t.y);
+  const P = toLocalVec(t, [p[0] - t.x, p[1] - t.y]);
+  let inside = false, dist = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if ((a[1] > P[1]) !== (b[1] > P[1]) && P[0] < (b[0] - a[0]) * (P[1] - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+    const e = [b[0] - a[0], b[1] - a[1]], L2 = e[0] * e[0] + e[1] * e[1] || 1;
+    const u = clamp(((P[0] - a[0]) * e[0] + (P[1] - a[1]) * e[1]) / L2, 0, 1);
+    dist = Math.min(dist, Math.hypot(P[0] - a[0] - u * e[0], P[1] - a[1] - u * e[1]));
+  }
+  return inside ? dist : -dist;
+}
+/* the point on the outline straight out from the centre in direction d */
+function edgePoint(t, d) {
+  const s = outlineExit(t, [t.x, t.y], d);
+  return [t.x + d[0] * (s || 0), t.y + d[1] * (s || 0)];
+}
+
+/* sidebar picture of a shape. All icons share one edge width, as thick as the circle icon's
+   (a 4 pt edge on a 48 pt circle drawn 24 px wide) so they look alike. */
+const ICON_EDGE = 2;
+function shapeIconSVG(key, fill = 'mediumslateblue', size = 30) {
+  const def = getShapeDef(key);
+  const s = size - 6;
+  let w = def.w || 36, h = def.h || 36;
+  const k = s / Math.max(w, h);
+  w *= k; h *= k;
+  if (key === 'dot') { w = 10; h = 10; }
+  const cmds = transformCmds(def.cmds(w, h), (x, y) => [x + size / 2, y + size / 2]);
+  const stroke = key === 'dot' ? '' : ` stroke="#222" stroke-width="${ICON_EDGE}" stroke-linejoin="round"`;
+  const f = key === 'dot' ? '#111' : fill;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><path d="${cmdsToD(cmds)}" fill="${f}"${stroke}/></svg>`;
+}
