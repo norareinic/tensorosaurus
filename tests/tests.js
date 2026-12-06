@@ -790,6 +790,20 @@
     eq([t.x % SNAP, t.y % SNAP].map(v => Math.abs(v) < 1e-9), [true, true]);
   });
 
+  test('moving with snap on goes in whole snap steps: an object off the snap points keeps its offset', () => {
+    settings.snap = true;
+    const t = addTensor({ shape: 'rect', x: 5, y: 7 }), u = addTensor({ x: 48, y: 96 }); refreshAll(); select(t.id);
+    const el = () => $(`#scene [data-id="${t.id}"]`), c = center(el());
+    canvasDrag(el(), c, [c[0] + 3.2 * SNAP * view.k, c[1] + 0.3 * SNAP * view.k]);
+    near(t.x, 5 + 3 * SNAP, 1e-6); near(t.y, 7, 1e-6, 'slid sideways, its height kept exactly');
+    const back = center(el());
+    canvasDrag(el(), back, [back[0] - 3 * SNAP * view.k, back[1]]);
+    near(t.x, 5, 1e-6); near(t.y, 7, 1e-6, 'and back to where it was');
+    select(u.id); const cu = center($(`#scene [data-id="${u.id}"]`));
+    canvasDrag($(`#scene [data-id="${u.id}"]`), cu, [cu[0] + 1.6 * SNAP * view.k, cu[1] - 2.2 * SNAP * view.k]);
+    eq([u.x, u.y], [48 + 2 * SNAP, 96 - 2 * SNAP], 'one on a snap point lands on one');
+  });
+
   test('drag preview shows the real size while dragging', () => {
     const el = $('.neticon[data-net="peps"]');
     pointer('pointerdown', el, center(el));
@@ -1405,6 +1419,18 @@
     ok(legPoly(loop).every(p => pointInPoly(p, box.pts)), 'loop selected too: all of it in the box');
     select(box.id); clickRight('boxRefit');
     ok(pointInPoly(tip(), box.pts), 'and still in after Refit');
+  });
+
+  test('two open legs with one tensor selected: no Connect (it would join the legs, Space would not)', () => {
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 144, y: 0 });
+    for (const legs of [[addOpenLeg(a.id, 'n'), addOpenLeg(a.id, 's')], [addOpenLeg(a.id, 'e'), addOpenLeg(b.id, 'w')]]) {
+      select(a.id, legs[0].id, legs[1].id);
+      ok(!$('#right [data-action="contractTogether"]') && !$('#right [data-action="connect"]'), 'no Connect');
+      select(legs[0].id, legs[1].id);
+      ok($('#right [data-action="contractTogether"]'), 'the legs alone: Connect');
+      select(a.id, b.id, legs[0].id, legs[1].id);
+      ok($('#right [data-action="contractTogether"]') && $('#right [data-action="connect"]'), 'two tensors and the legs: Connect and Connect legs');
+    }
   });
 
   test('contract two open legs together', () => {

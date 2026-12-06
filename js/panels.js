@@ -176,7 +176,8 @@ function renderPanel() {
     const lActs = [];
     if (ts.length >= 2) lActs.push(btn('connect', 'Connect', 'title="Connect the selected tensors with legs, from tensor to tensor in the order you selected them" data-key="Space"')); // anchors too
     const openLs = ls.filter(l => !l.b);
-    if (ls.length === 2 && openLs.length === 2) lActs.push(btn('contractTogether', ts.length >= 2 ? 'Connect legs' : 'Connect', `title="Join the two open legs into one link, from where they leave their tensors (a loop when they are on one tensor)"${ts.length ? '' : ' data-key="Space"'}`));
+    // two open legs: alone (Space), or with 2+ tensors (Connect legs, beside Connect); with one tensor, nothing
+    if (ls.length === 2 && openLs.length === 2 && ts.length !== 1) lActs.push(btn('contractTogether', ts.length >= 2 ? 'Connect legs' : 'Connect', `title="Join the two open legs into one link, from where they leave their tensors (a loop when they are on one tensor)"${ts.length ? '' : ' data-key="Space"'}`));
     if (canContractVia()) lActs.push(btn('contractVia', 'Contract via this leg', 'title="Make the open leg a link to the selected tensor" data-key="Space"'));
     if (ls.length === 1 && ls[0].b && ts.length === 1 && ts[0].id !== ls[0].a && ts[0].id !== ls[0].b)
       lActs.push(btn('putOnLink', 'Put tensor on link', 'title="Move the selected tensor to the middle of the link and put it in between"'));

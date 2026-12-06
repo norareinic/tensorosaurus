@@ -858,9 +858,9 @@ function onMove(e) {
     }
     case 'move': {
       let dx = m[0] - drag.start[0], dy = m[1] - drag.start[1];
-      let o = drag.orig.get(drag.id);
-      if (o && (kindOf(drag.id) === 'box' || kindOf(drag.id) === 'line')) o = o[0]; // a box snaps by its first corner, a line by its start
-      if (settings.snap && o) { dx = snapV(o[0] + dx) - o[0]; dy = snapV(o[1] + dy) - o[1]; }
+      // snapping moves by whole snap steps: an object on a snap point lands on one, and one off them (e.g. a resized
+      // rectangle, whose centre is off) slides exactly sideways or up and down, keeping its place on the other axis
+      if (settings.snap) { dx = snapV(dx); dy = snapV(dy); }
       if (e.altKey === false && e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
       for (const [id, p] of drag.orig) {
         if (kindOf(id) === 'box') { const b = B(id); if (b) b.pts = p.map(q => [q[0] + dx, q[1] + dy]); continue; }
