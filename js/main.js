@@ -104,13 +104,13 @@ function initKeys() {
     if (typingInField(e)) return;
 
     if (e.key === ' ') {
-      // Space connects (two open legs of different tensors are joined, 2+ tensors chained in picking order);
-      // with nothing to connect, holding it lets a drag pan
+      // Space connects (two open legs are joined, a loop when on one tensor; 2+ tensors chained in picking order;
+      // an open leg and another tensor: contract via the leg); with nothing to connect, holding it lets a drag pan
       e.preventDefault();
       const open = selLegs().filter(l => !l.b);
-      const legs = selLegs().length === 2 && open.length === 2 && open[0].a !== open[1].a && !selTensors().length;
-      if (legs || selTensors().length >= 2) {
-        if (!e.repeat) { (legs ? ACTIONS.contractTogether : ACTIONS.connect)(); commit(); refreshAll(); }
+      const legs = selLegs().length === 2 && open.length === 2 && !selTensors().length, via = canContractVia();
+      if (legs || via || selTensors().length >= 2) {
+        if (!e.repeat) { (legs ? ACTIONS.contractTogether : via ? ACTIONS.contractVia : ACTIONS.connect)(); commit(); refreshAll(); }
         return;
       }
       spaceDown = true; svgEl.classList.add('panready'); return;
@@ -139,7 +139,7 @@ function initKeys() {
       if (!clipboardFrag) return;
       e.preventDefault();
       // centre the pasted objects on the pointer (or the middle of the view)
-      const f = clipboardFrag, pts = f.tensors.map(t => [t.x, t.y]).concat(f.texts.map(x => [x.x, x.y]), (f.boxes || []).flatMap(b => b.pts));
+      const f = clipboardFrag, pts = f.tensors.map(t => [t.x, t.y]).concat(f.texts.map(x => [x.x, x.y]), (f.boxes || []).flatMap(b => b.pts), (f.lines || []).flatMap(w => [w.p0, w.p1]));
       if (!pts.length) return;
       const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
       const c = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
@@ -157,6 +157,7 @@ function initKeys() {
       const [dx, dy] = arrows[e.key];
       selTensors().forEach(t => { t.x += dx * step; t.y += dy * step; });
       selTexts().forEach(t => { t.x += dx * step; t.y += dy * step; });
+      selLines().forEach(w => { w.p0 = [w.p0[0] + dx * step, w.p0[1] + dy * step]; w.p1 = [w.p1[0] + dx * step, w.p1[1] + dy * step]; });
       commit(); renderCanvas(); return;
     }
     const k = e.key.toLowerCase();
@@ -164,6 +165,8 @@ function initKeys() {
     if (k === '0' || k === 'f') { fitView(); return; }
     if (k === '=' || k === '+') { zoomCenter(1.25); return; }
     if (k === '-') { zoomCenter(0.8); return; }
+    // Enter with legs in the selection (when Level is offered): level them; otherwise, like T, type the text
+    if (e.key === 'Enter' && selLegs().length) { e.preventDefault(); ACTIONS.level(); commit(); refreshAll(); return; }
     if (k === 't' || e.key === 'Enter') { if (sel.size) { e.preventDefault(); focusTextField(); } return; }
     // W A S D: a leg up / left / down / right on each selected tensor
     const wasd = { w: 'n', a: 'w', s: 's', d: 'e' };
@@ -193,8 +196,9 @@ window.addEventListener('DOMContentLoaded', () => {
   initProjectBar();
   initKeys();
   refreshAll();
-  if (state.tensors.length) fitView();
-  window.addEventListener('resize', renderOverlay);
+  // a reload comes back to where the view was; without a saved view, the drawing is fitted in
+  if (!restoreView() && state.tensors.length) fitView();
+  window.addEventListener('resize', () => { renderOverlay(); updateScrollbars(); });
   // index.html?test runs the test suite on top of the real page
   if (/[?&]test\b/.test(location.search)) {
     const s = document.createElement('script');

@@ -11,7 +11,8 @@ const LIGHT_SWATCHES = [BEIGE, 'white']; // these keep an outline so they show o
 const COLOR_NAMES = { [BEIGE]: 'beige', [GOLD]: 'gold' };
 const SEL_COLOR = 'mediumslateblue';
 const FONT_STACK = "'DejaVu Sans', 'DejaVu Sans Web', Verdana, sans-serif";
-const FONT_SIZE = 22; // default size of tensor labels and text
+const FONT_SIZE = 22; // default size of tensor labels
+const TEXT_SIZE = 28; // default size of a free text (Misc Text)
 const LEG_FONT_SIZE = 28; // default size of leg labels
 const GRID = 24; // dot grid spacing = half a circle tensor
 const SNAP = GRID / 2; // snapping uses the dots and the points halfway between them

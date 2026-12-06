@@ -18,7 +18,10 @@
 
 :root {
   --ui: 'DejaVu Sans', 'DejaVu Sans Web', Verdana, sans-serif;
-  --head: 'DIN Condensed', 'DINCondensed-Bold', 'Bahnschrift Condensed', 'Arial Narrow', sans-serif;
+  /* headings: DIN Condensed (macOS, iOS); elsewhere a font with a condensed face, which --head-stretch picks:
+     Bahnschrift (Windows 10, 11), Arial Narrow (Office), DejaVu Sans Condensed (Linux), Roboto Condensed (Android) */
+  --head: 'DIN Condensed', 'DINCondensed-Bold', 'Bahnschrift', 'Arial Narrow', 'DejaVu Sans Condensed', sans-serif-condensed, sans-serif;
+  --head-stretch: condensed; /* DIN Condensed and Arial Narrow have one width: no change there */
   --tomato: tomato;
   --msb: mediumslateblue;
   --cream: #fdf5e6;
@@ -60,6 +63,7 @@ button, input { font-family: var(--ui); font-size: var(--fs); color: var(--ink);
 }
 .brand {
   font-family: var(--head);
+  font-stretch: var(--head-stretch);
   font-weight: bold;
   font-size: 50px;
   letter-spacing: var(--head-ls);
@@ -68,11 +72,11 @@ button, input { font-family: var(--ui); font-size: var(--fs); color: var(--ink);
   margin-right: 8px;
 }
 .logo {
-  /* the logo is drawn in black on transparent: a white badge keeps it visible on the black banner */
-  width: 68px; height: 68px; flex: none; border-radius: 50%; background: #fff; padding: 3px; margin-right: -6px;
+  /* logo/circle-tensorosaurus-logo.svg brings its own white circle, so it shows on the black banner */
+  width: 68px; height: 68px; flex: none; display: block; margin-right: -6px;
 }
 .hgroup { display: flex; align-items: center; gap: 6px; }
-.hlabel { font-family: var(--head); font-weight: bold; font-size: 16px; letter-spacing: var(--head-ls); color: #999; padding-top: 3px; margin-right: 4px; }
+.hlabel { font-family: var(--head); font-stretch: var(--head-stretch); font-weight: bold; font-size: 16px; letter-spacing: var(--head-ls); color: #999; padding-top: 3px; margin-right: 4px; }
 .hbtn {
   background: #1d1d1d;
   border: 1px solid #3a3a3a;
@@ -121,6 +125,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .sec { padding: 12px 16px 6px; }
 .sec h2 {
   font-family: var(--head);
+  font-stretch: var(--head-stretch);
   font-weight: bold;
   text-transform: uppercase;
   font-size: 22px;
@@ -167,6 +172,9 @@ input:focus { outline: 2px solid rgba(123, 104, 238, 0.35); border-color: var(--
 .btn:disabled { opacity: 0.45; cursor: default; }
 .btn[data-danger]:hover:not(:disabled) { box-shadow: inset 0 0 0 1.5px var(--tomato); color: var(--tomato); }
 .btn svg { display: block; }
+/* QR / SVD label: the one picked is yellow */
+.cutlabels { display: flex; gap: 5px; }
+.btn.cutlabel.on, .btn.toggle.on { background: #ffc400; }
 .btn[data-action="delete"] { padding: 0 5px; }
 .actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
 /* each option button is just as wide as its text */
@@ -370,8 +378,36 @@ body.adding, body.adding * { cursor: grabbing !important; }
 #overlay .endhandle { fill: #fff; stroke: var(--sel); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 /* a selected leg's handles: its two ends (on the tensor edges) and its middle */
 #overlay .leghandle { fill: #fff; stroke: var(--sel); stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: all; cursor: grab; }
+#overlay .leghandle.hk { fill: var(--sel); } /* Handles mode: the curve handles, filled */
+#overlay .hkline { stroke: var(--sel); pointer-events: none; }
 #marquee { fill: rgba(123, 104, 238, 0.08); stroke: var(--sel); stroke-width: 1; pointer-events: none; }
 #scene text { user-select: none; -webkit-user-select: none; }
+
+/* ---------- scrollbars over the board: thin, grey, only when the drawing reaches past the view ---------- */
+.scrollbar { position: absolute; z-index: 2; border-radius: 4px; display: none; }
+.scrollbar.on { display: block; }
+.scrollbar.h { left: 8px; right: 20px; bottom: 3px; height: 7px; }
+.scrollbar.v { top: 8px; bottom: 20px; right: 3px; width: 7px; }
+.scrollbar .thumb { position: absolute; border-radius: 4px; background: rgba(0, 0, 0, 0.16); cursor: default; }
+.scrollbar.h .thumb { top: 0; bottom: 0; }
+.scrollbar.v .thumb { left: 0; right: 0; }
+.scrollbar:hover .thumb, .scrollbar .thumb.dragging { background: rgba(0, 0, 0, 0.32); }
+
+/* ---------- phones: a notice instead of the app (html.phone, set in index.html) ---------- */
+#phoneNote { display: none; }
+html.phone, html.phone body { overflow: hidden; }
+html.phone #phoneNote {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  position: fixed; inset: 0; z-index: 1000; padding: 32px 28px; background: var(--cream); color: var(--ink);
+  font-family: 'DejaVu Sans', Verdana, sans-serif; font-size: 16px; line-height: 1.45;
+}
+/* the logo brings its own white circle; the title curves over it (an SVG arc around the same centre) */
+#phoneNote .badge { position: relative; width: 196px; height: 196px; margin-top: 44px; }
+#phoneNote .badge img { width: 196px; height: 196px; display: block; }
+#phoneNote .arc { position: absolute; left: -62px; top: -62px; width: 320px; height: 320px; overflow: visible; pointer-events: none; }
+#phoneNote .arc path { fill: var(--tomato); }
+#phoneNote p { margin: 0 0 6px; max-width: 300px; text-wrap: balance; }
+#phoneNote .lead { font-weight: bold; font-size: 18px; margin-top: 28px; }
 
 /* ---------- zoom buttons, toast ---------- */
 #zoomctl {

@@ -4,13 +4,35 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tensorosaurus</title>
-<link rel="icon" type="image/png" href="tensorosaurus-logo.png">
+<link rel="icon" type="image/svg+xml" href="logo/circle-tensorosaurus-logo.svg">
 <link rel="stylesheet" href="css/style.css">
+<script>
+/* phones get a notice instead of the app (it needs a mouse or trackpad, and room): a touch screen with no fine
+   pointer, whose shorter side is under 600 px */
+function looksLikePhone() {
+  const touchOnly = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+  return touchOnly && Math.min(screen.width, screen.height) < 600;
+}
+if (looksLikePhone()) document.documentElement.classList.add('phone');
+</script>
 </head>
 <body>
 
+<div id="phoneNote" role="dialog" aria-labelledby="phoneTitle">
+  <div class="badge">
+    <!-- TENSOROSAURUS in DIN Condensed Bold 42, as outlines (no font needed), centred on a half circle of radius 110
+         round the logo's centre, 12 px out from it (viewBox 320, circle 196) -->
+    <svg class="arc" viewBox="0 0 320 320" aria-hidden="true">
+      <path d="M68.29 99.22 47.01 84.51 44.19 88.58 40.88 86.29 48.95 74.61 52.27 76.9 49.45 80.98 70.73 95.69ZM74.94 90.02 52.87 69.84 61.49 60.41 64.46 63.13 58.74 69.4 65.22 75.32 70.2 69.86 73.18 72.58 68.19 78.04 74.67 83.96 80.39 77.7 83.56 80.59ZM85.61 78.63 66.97 55.24 70.19 52.67 86.48 62.74 86.54 62.68 75.32 48.59 78.67 45.92 97.3 69.31 94.15 71.82 77.82 61.85 77.76 61.9 88.96 75.96ZM102.49 41.74 98.75 43.83 98.28 42.99Q97.56 41.7 96.43 41.1Q95.31 40.51 93.88 41.3Q93.1 41.73 92.79 42.29Q92.48 42.85 92.43 43.46Q92.4 44.1 92.63 44.76Q92.86 45.43 93.23 46.09Q93.66 46.86 94 47.34Q94.34 47.83 94.78 48.11Q95.23 48.39 95.81 48.45Q96.4 48.5 97.3 48.39L100.79 47.93Q102.3 47.71 103.43 47.93Q104.56 48.14 105.47 48.74Q106.37 49.39 107.14 50.43Q107.91 51.47 108.7 52.9Q109.63 54.55 110.08 56.14Q110.54 57.74 110.36 59.14Q110.16 60.6 109.24 61.88Q108.32 63.16 106.52 64.16Q105.17 64.92 103.73 65.1Q102.29 65.27 100.97 64.9Q99.66 64.53 98.54 63.68Q97.42 62.84 96.68 61.52L95.91 60.13L99.65 58.04L100.3 59.22Q100.88 60.24 101.94 60.73Q103.01 61.22 104.44 60.42Q105.39 59.89 105.77 59.32Q106.15 58.75 106.15 58.07Q106.16 57.39 105.82 56.65Q105.47 55.9 104.98 55.02Q104.41 53.99 103.97 53.37Q103.53 52.75 103.08 52.47Q102.6 52.21 102.04 52.19Q101.47 52.17 100.61 52.26L97.32 52.66Q94.35 53.02 92.61 51.84Q90.87 50.67 89.5 48.21Q88.69 46.75 88.35 45.2Q88.02 43.65 88.3 42.25Q88.53 40.87 89.41 39.63Q90.29 38.4 91.94 37.48Q93.33 36.7 94.77 36.57Q96.21 36.44 97.53 36.82Q100.2 37.64 101.47 39.91ZM107.96 37.56Q107.35 35.86 107.47 34.34Q107.59 32.82 108.26 31.6Q108.91 30.42 109.95 29.55Q111 28.68 112.23 28.24Q113.45 27.79 114.81 27.79Q116.17 27.79 117.46 28.26Q118.72 28.79 119.79 29.87Q120.85 30.96 121.47 32.66L126.85 47.51Q127.5 49.28 127.36 50.76Q127.23 52.24 126.58 53.41Q125.91 54.64 124.86 55.51Q123.81 56.38 122.59 56.82Q121.37 57.27 120.01 57.27Q118.64 57.27 117.38 56.75Q116.09 56.28 115.04 55.23Q113.99 54.18 113.35 52.4ZM117.38 50.94Q117.91 52.4 118.96 52.8Q120.02 53.2 121.13 52.8Q122.24 52.4 122.8 51.41Q123.35 50.43 122.82 48.97L117.44 34.12Q116.91 32.66 115.85 32.26Q114.79 31.86 113.69 32.27Q112.58 32.67 112.02 33.65Q111.46 34.63 111.99 36.1ZM132.64 26.89 134.34 36.05 136.73 35.61Q137.85 35.4 138.45 34.97Q139.05 34.54 139.32 33.89Q139.54 33.25 139.51 32.38Q139.47 31.51 139.27 30.4Q139.06 29.28 138.78 28.46Q138.5 27.64 138.01 27.09Q137.01 26.07 134.82 26.48ZM133.14 53.11 127.69 23.7 134.46 22.45Q141.89 21.07 143.49 29.7Q143.98 32.3 143.51 34.27Q143.04 36.23 141.22 37.72L148.25 50.3L143.79 51.13L137.54 39.3L135.02 39.77L137.35 52.32ZM150.33 27.31Q150.3 25.5 150.9 24.11Q151.51 22.71 152.54 21.77Q153.53 20.86 154.8 20.38Q156.08 19.89 157.38 19.87Q158.68 19.84 159.97 20.28Q161.26 20.72 162.32 21.58Q163.35 22.49 164.01 23.86Q164.66 25.24 164.7 27.04L164.99 42.83Q165.03 44.72 164.42 46.08Q163.82 47.43 162.83 48.33Q161.79 49.28 160.52 49.76Q159.25 50.25 157.95 50.27Q156.65 50.3 155.36 49.86Q154.07 49.42 153.04 48.51Q151.97 47.65 151.32 46.32Q150.66 44.99 150.63 43.1ZM154.91 43.02Q154.94 44.57 155.82 45.29Q156.69 46.01 157.87 45.99Q159.04 45.97 159.89 45.21Q160.74 44.46 160.71 42.91L160.41 27.12Q160.38 25.57 159.51 24.85Q158.63 24.13 157.46 24.15Q156.28 24.17 155.44 24.92Q154.59 25.68 154.62 27.23ZM185.86 31.07 181.62 30.46 181.76 29.51Q181.97 28.05 181.43 26.89Q180.9 25.73 179.28 25.5Q178.4 25.38 177.81 25.63Q177.23 25.89 176.82 26.34Q176.41 26.83 176.19 27.5Q175.97 28.17 175.86 28.92Q175.73 29.79 175.71 30.38Q175.69 30.97 175.88 31.47Q176.06 31.96 176.49 32.36Q176.92 32.76 177.71 33.21L180.77 34.96Q182.1 35.71 182.87 36.56Q183.64 37.41 184 38.44Q184.32 39.5 184.3 40.79Q184.29 42.09 184.05 43.71Q183.79 45.58 183.18 47.13Q182.58 48.67 181.59 49.68Q180.55 50.72 179.04 51.18Q177.53 51.64 175.49 51.35Q173.96 51.13 172.7 50.4Q171.45 49.67 170.63 48.58Q169.81 47.48 169.43 46.14Q169.05 44.79 169.26 43.29L169.49 41.71L173.73 42.32L173.54 43.65Q173.37 44.81 173.93 45.84Q174.48 46.88 176.1 47.11Q177.18 47.26 177.83 47.04Q178.48 46.81 178.89 46.28Q179.31 45.74 179.49 44.94Q179.66 44.14 179.81 43.14Q179.97 41.98 180 41.22Q180.02 40.46 179.84 39.97Q179.61 39.47 179.18 39.11Q178.74 38.75 178 38.3L175.14 36.62Q172.56 35.11 171.89 33.12Q171.21 31.14 171.61 28.35Q171.85 26.69 172.52 25.26Q173.19 23.83 174.26 22.88Q175.29 21.92 176.73 21.47Q178.18 21.02 180.05 21.29Q181.63 21.51 182.85 22.28Q184.08 23.05 184.9 24.14Q186.53 26.41 186.16 28.99ZM197.53 45.52 198.71 34.54 198.63 34.52 193.43 44.25ZM184.33 52.39 199.53 25.78 202.94 26.84 200.51 57.38 196.41 56.12 197.1 49.61 191.52 47.88 188.42 53.65ZM228.33 37.72 218.04 58.49Q217.38 59.81 216.36 60.69Q215.34 61.57 214.05 62Q212.75 62.44 211.38 62.37Q210.01 62.3 208.73 61.66Q207.45 61.03 206.58 59.99Q205.72 58.95 205.28 57.66Q204.84 56.36 204.9 55.01Q204.97 53.66 205.62 52.34L215.91 31.57L219.75 33.47L209.64 53.87Q208.93 55.3 209.28 56.31Q209.62 57.32 210.63 57.83Q211.65 58.33 212.66 57.99Q213.68 57.65 214.38 56.22L224.49 35.82ZM237.31 48.24 231.86 55.8 233.84 57.23Q234.76 57.89 235.49 58.03Q236.22 58.16 236.87 57.91Q237.48 57.63 238.09 57Q238.69 56.38 239.36 55.46Q240.02 54.54 240.42 53.77Q240.82 52.99 240.88 52.26Q240.93 50.84 239.12 49.54ZM218.71 66.72 236.2 42.46 241.78 46.49Q247.92 50.91 242.78 58.03Q241.24 60.18 239.49 61.2Q237.75 62.22 235.41 61.93L231.18 75.71L227.5 73.06L231.73 60.37L229.65 58.87L222.18 69.22ZM264.19 66.37 247.73 82.7Q246.69 83.74 245.44 84.24Q244.19 84.74 242.82 84.73Q241.46 84.73 240.18 84.22Q238.91 83.71 237.9 82.69Q236.89 81.68 236.41 80.42Q235.92 79.15 235.93 77.79Q235.93 76.42 236.43 75.16Q236.92 73.9 237.97 72.86L254.42 56.53L257.44 59.57L241.28 75.61Q240.15 76.73 240.15 77.8Q240.14 78.87 240.94 79.68Q241.74 80.48 242.81 80.48Q243.88 80.49 245.01 79.36L261.17 63.33ZM271.07 89.6 268.58 86.12 269.36 85.56Q270.56 84.7 271.03 83.51Q271.49 82.33 270.54 81Q270.03 80.28 269.44 80.03Q268.85 79.78 268.24 79.8Q267.6 79.85 266.97 80.15Q266.33 80.45 265.71 80.89Q265 81.4 264.55 81.79Q264.11 82.19 263.88 82.66Q263.65 83.13 263.66 83.72Q263.67 84.31 263.88 85.19L264.73 88.61Q265.12 90.09 265.03 91.23Q264.95 92.38 264.46 93.35Q263.9 94.31 262.96 95.2Q262.02 96.08 260.68 97.03Q259.15 98.13 257.61 98.76Q256.08 99.4 254.67 99.37Q253.2 99.34 251.82 98.57Q250.44 97.8 249.24 96.12Q248.34 94.86 248 93.45Q247.66 92.04 247.89 90.69Q248.11 89.34 248.82 88.14Q249.54 86.93 250.77 86.05L252.06 85.12L254.56 88.61L253.46 89.39Q252.51 90.07 252.14 91.19Q251.78 92.3 252.73 93.63Q253.36 94.52 253.97 94.83Q254.58 95.14 255.26 95.08Q255.93 95.01 256.64 94.58Q257.34 94.16 258.16 93.57Q259.11 92.89 259.68 92.38Q260.25 91.87 260.48 91.4Q260.68 90.89 260.64 90.32Q260.6 89.76 260.41 88.92L259.65 85.69Q258.96 82.77 259.93 80.92Q260.9 79.06 263.19 77.43Q264.55 76.45 266.05 75.95Q267.55 75.44 268.98 75.56Q270.38 75.64 271.7 76.37Q273.02 77.1 274.12 78.64Q275.05 79.94 275.34 81.36Q275.64 82.77 275.41 84.12Q274.9 86.87 272.78 88.38Z"/>
+    </svg>
+    <img src="logo/circle-tensorosaurus-logo.svg" alt="Tensorosaurus logo" width="196" height="196">
+  </div>
+  <p class="lead" id="phoneTitle">Desktop-friendly only</p>
+  <p>Open on your computer or laptop to start drawing</p>
+</div>
+
 <header id="banner">
-  <img class="logo" src="tensorosaurus-logo.png" alt="" width="68" height="68">
+  <img class="logo" src="logo/circle-tensorosaurus-logo.svg" alt="" width="68" height="68">
   <div class="brand">TENSOROSAURUS</div>
   <div class="hcol">
     <div class="hgroup">
@@ -77,12 +99,24 @@
       <h2>Misc</h2>
       <div class="misctiles">
         <div class="misctile">
-          <button id="btnText" class="miscbtn" aria-label="Text" title="Add a text in the middle of the view"><svg viewBox="0 0 36 26" width="30" height="22"><path d="M9 5.5h18M18 5.5v15M9 5.5v3M27 5.5v3M15 20.5h6" fill="none" stroke="#222" stroke-width="2.4" stroke-linecap="round"/></svg></button>
+          <button id="btnText" class="miscbtn" data-misc="text" aria-label="Text" title="Add a text: click for the middle of the view, or drag it onto the canvas"><svg viewBox="0 0 36 26" width="30" height="22"><path d="M9 5.5h18M18 5.5v15M9 5.5v3M27 5.5v3M15 20.5h6" fill="none" stroke="#222" stroke-width="2.4" stroke-linecap="round"/></svg></button>
           <span class="cap">Text</span>
         </div>
         <div class="misctile">
+          <button id="btnLine" class="miscbtn" data-misc="line" aria-label="Line" title="Add a line: click for the middle of the view, or drag it onto the canvas"></button>
+          <span class="cap">Line</span>
+        </div>
+        <div class="misctile">
+          <button id="btnArrow" class="miscbtn" data-misc="arrow" aria-label="Arrow" title="Add an arrow: click for the middle of the view, or drag it onto the canvas"></button>
+          <span class="cap">Arrow</span>
+        </div>
+        <div class="misctile">
+          <button id="btnCut" class="miscbtn" data-misc="cut" aria-label="QR / SVD" title="Add a QR / SVD cut, a line with scissors that marks where a tensor is split: click for the middle of the view, or drag it onto the canvas"></button>
+          <span class="cap">QR / SVD</span>
+        </div>
+        <div class="misctile">
           <div class="miscpair">
-          <button id="btnBoxRect" class="miscbtn" aria-label="Rounded rectangle contract box" title="Add a rounded rectangle contract box in the middle of the view"><svg viewBox="0 0 36 26" width="24" height="17"><rect x="3" y="4" width="30" height="18" rx="5" fill="#efedfd" stroke="#000" stroke-width="1.6" stroke-dasharray="3.4 2.4"/></svg></button>
+          <button id="btnBoxRect" class="miscbtn" data-misc="box" aria-label="Rounded rectangle contract box" title="Add a rounded rectangle contract box: click for the middle of the view, or drag it onto the canvas"><svg viewBox="0 0 36 26" width="24" height="17"><rect x="3" y="4" width="30" height="18" rx="5" fill="#efedfd" stroke="#000" stroke-width="1.6" stroke-dasharray="3.4 2.4"/></svg></button>
           <button id="btnBoxHand" class="miscbtn" aria-label="Hand-drawn contract box" title="Draw a contract box by hand: drag a loop around tensors on the canvas (Esc cancels)"><svg viewBox="0 0 36 26" width="24" height="17"><path d="M23 21.5C16 23.5 5.5 20.5 4.5 13.5S10 3.5 17 3.5s13 2.5 12.5 8.5-2.5 7-6.5 9.5Z" fill="#efedfd"/><path d="M13 22C7.5 20.5 4.8 17 4.5 13.5S10 3.5 17 3.5s13 2.5 12.5 8.5-2.5 7-6.5 9.5" fill="none" stroke="#000" stroke-width="1.6" stroke-dasharray="3.4 2.4"/><g transform="rotate(-50 23 21.5)"><path d="M23 21.5l3.4-1.7v3.4Z" fill="#222"/><rect x="26.4" y="19.8" width="9" height="3.4" rx="0.8" fill="tomato" stroke="#222" stroke-width="0.9"/></g></svg></button>
           </div>
           <span class="cap">Contract<br>box</span>
@@ -97,7 +131,8 @@
         <dt>⇧ Click</dt><dd>add to selection</dd>
         <dt>Drag empty</dt><dd>select area</dd>
         <dt>Right-click tensor</dt><dd>new leg; click to drop it</dd>
-        <dt>Double-click</dt><dd>edit text / add a circle</dd>
+        <dt>Right-click leg</dt><dd>end: pick it up; click to drop it · middle: cut the link</dd>
+        <dt>Double-click</dt><dd>tensor: select network · leg: add a circle there · text: edit · empty: add a circle</dd>
         <dt>Drag a leg</dt><dd>slide it, keeping its shape</dd>
         <dt>Drag leg end</dt><dd>move it; drop on a tensor to contract</dd>
         <dt>Hand-drawn box</dt><dd>drag a loop on the canvas (Esc cancels)</dd>
@@ -116,7 +151,8 @@
         <dt>W A S D</dt><dd>add a leg ↑ ← ↓ →</dd>
         <dt>R / ⇧R</dt><dd>rotate</dd>
         <dt>C / Space · M</dt><dd>connect · contract</dd>
-        <dt>T / Enter</dt><dd>edit text</dd>
+        <dt>T / ↵</dt><dd>edit text</dd>
+        <dt>↵ on legs</dt><dd>level</dd>
         <dt>Esc</dt><dd>cancel · deselect</dd>
         <dt>G</dt><dd>snap to grid</dd>
         <dt>F</dt><dd>fit to view</dd>
@@ -139,6 +175,8 @@
       </g>
       <rect id="marquee" style="display:none"/>
     </svg>
+    <div id="hscroll" class="scrollbar h" aria-hidden="true"><div class="thumb"></div></div>
+    <div id="vscroll" class="scrollbar v" aria-hidden="true"><div class="thumb"></div></div>
     <div id="zoomctl">
       <button id="zoomOut" title="Zoom out (−)">−</button>
       <button id="zoomPct" title="Back to the default zoom">100%</button>

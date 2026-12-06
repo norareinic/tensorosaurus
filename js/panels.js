@@ -37,6 +37,20 @@ const GROUP_ICONS = {
   leg: '<svg viewBox="0 0 20 20" width="20" height="20"><path d="M3 16C5 4 15 16 17 4" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round"/></svg>',
   box: '<svg viewBox="0 0 20 20" width="20" height="20"><rect x="2" y="4" width="16" height="12" rx="3.5" fill="#efedfd" stroke="#000" stroke-width="1.3" stroke-dasharray="2.6 2"/></svg>',
 };
+/* Misc pictures of the free lines (also used on the canvas tiles) */
+const LINE_ICONS = {
+  line: '<svg viewBox="0 0 36 26" width="30" height="22"><path d="M6 20 30 6" stroke="#000" stroke-width="2.6" stroke-linecap="round"/></svg>',
+  arrow: '<svg viewBox="0 0 36 26" width="30" height="22"><path d="M6 20 24 9.5" stroke="#000" stroke-width="2.6" stroke-linecap="round"/><path d="M31 5.5 20.2 6.6l5 7.6Z" fill="#000"/></svg>'
+};
+/* the QR / SVD tile shows a default cut, built off-screen and scaled down whole: at -45°, scissors top left, just long
+   enough for four white dashes (dash + gap = 1.7 × the width; the fourth starts at 5.1 widths) */
+function cutIconSVG(height = 32) {
+  const q = CUT_SW * 6.2 / 2 / Math.SQRT2;
+  const p = buildPreview(() => addLine({ kind: 'cut', p0: [-q, -q], p1: [q, q] })), pad = 1;
+  const box = { x0: p.x0 - pad, y0: p.y0 - pad, w: p.w + 2 * pad, h: p.h + 2 * pad, items: p.items };
+  return previewSVG(box, height * box.w / box.h, height);
+}
+const LINE_NAMES = { line: 'line', arrow: 'arrow', cut: 'QR / SVD cut' };
 /* Delete: a red cross */
 const DELETE_ICON = '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M3 3l10 10M13 3 3 13" stroke="tomato" stroke-width="2.6" stroke-linecap="round"/></svg>';
 /* keyboard shortcuts, shown as small key caps on their buttons (data-key) */
@@ -83,6 +97,8 @@ const row = (label, inner) => `<div class="row"><span class="lbl">${label}</span
 const section = (title, inner, cls = '') => `<div class="sec ${cls}"><h2>${title}</h2>${inner}</div>`;
 const btn = (action, label, extra = '') => `<button class="btn" data-action="${action}" ${extra}>${label}</button>`;
 const iconBtn = (action, icon, title) => `<button class="ibtn" data-action="${action}" title="${title}">${ICONS[icon]}</button>`;
+/* turning free lines about their middles: `kind` 'cut' for QR / SVD cuts, 'line' for lines and arrows */
+const turnBtns = kind => iconBtn(kind + 'RotL', 'rotL', 'Rotate left 90°') + iconBtn(kind + 'RotR', 'rotR', 'Rotate right 90°') + iconBtn(kind + 'FlipV', 'flipV', 'Reflect vertically') + iconBtn(kind + 'FlipH', 'flipH', 'Reflect horizontally');
 function shapeGrid(current, action) {
   let h = '<div class="shapegrid">';
   for (const k of LIB_SHAPES) h += `<button class="shapebtn${k === current ? ' on' : ''}" data-action="${action}" data-shape="${k}" title="${escXML(getShapeDef(k).name)}">${shapeIconSVG(k, 'mediumslateblue', 28)}</button>`;
@@ -93,6 +109,11 @@ function plural(n, w) { return `${n} ${w}${n === 1 ? '' : 's'}`; }
 /* ---------- right sidebar ---------- */
 /* the tensors whose network(s) "Select network" would select: the network of the selected tensors and of the
    selected legs' tensors, when it has 2+ tensors and is not all selected yet (with its legs and contract boxes) */
+/* one open leg and one other tensor selected: Contract via this leg (button and Space) */
+function canContractVia() {
+  const ls = selLegs(), ts = selTensors();
+  return ls.length === 1 && !ls[0].b && ts.length === 1 && ts[0].id !== ls[0].a;
+}
 function networkToSelect() {
   const seeds = new Set(selTensors().map(t => t.id));
   selLegs().forEach(l => { seeds.add(l.a); if (l.b) seeds.add(l.b); });
@@ -106,16 +127,17 @@ function networkToSelect() {
 }
 function renderPanel() {
   const right = document.getElementById('right');
-  const ts = selTensors(), ls = selLegs(), xs = selTexts(), bs = selBoxes();
+  const ts = selTensors(), ls = selLegs(), xs = selTexts(), bs = selBoxes(), ws = selLines();
+  if (!ls.length) legHandleMode = false; // Handles mode ends with the leg selection
   const real = ts.filter(t => !isAnchor(t));
   let h = '';
 
   /* SELECTION */
   let s = '';
-  if (!ts.length && !ls.length && !xs.length && !bs.length) {
+  if (!ts.length && !ls.length && !xs.length && !bs.length && !ws.length) {
     s += `<p class="muted">Nothing selected.</p>
       <ul class="tips"><li>Click a tensor or a leg to select it; <b>Shift</b>-click to add more.</li>
-      <li>Drag on empty canvas to select an area.</li><li>Double-click a tensor or a leg to edit its text,
+      <li>Drag on empty canvas to select an area.</li><li>Double-click a tensor to select its network, a leg to put a circle on it,
       or empty canvas to add a circle.</li></ul>`;
   } else {
     const parts = [];
@@ -126,6 +148,7 @@ function renderPanel() {
     if (ls.length - open) parts.push(plural(ls.length - open, 'link'));
     if (xs.length) parts.push(plural(xs.length, 'text'));
     if (bs.length) parts.push(plural(bs.length, 'contract box').replace('boxs', 'boxes'));
+    for (const k of ['line', 'arrow', 'cut']) { const n = ws.filter(w => w.kind === k).length; if (n) parts.push(n === 1 ? `1 ${LINE_NAMES[k]}` : `${n} ${LINE_NAMES[k].replace(/(cut|line|arrow)$/, '$1s')}`); }
     s += `<div class="summary">${parts.join(' · ')}</div>`;
     // options in three groups, each led by a small picture: the selection, its tensors, its legs
     const group = (key, title, acts, cls = '') => acts.length
@@ -144,8 +167,8 @@ function renderPanel() {
     const lActs = [];
     if (ts.length >= 2) lActs.push(btn('connect', 'Connect', 'title="Connect the selected tensors with legs, from tensor to tensor in the order you selected them" data-key="Space"')); // anchors too
     const openLs = ls.filter(l => !l.b);
-    if (ls.length === 2 && openLs.length === 2 && openLs[0].a !== openLs[1].a) lActs.push(btn('contractTogether', ts.length >= 2 ? 'Connect legs' : 'Connect', `title="Join the two open legs into one link, from where they leave their tensors"${ts.length ? '' : ' data-key="Space"'}`));
-    if (ls.length === 1 && openLs.length === 1 && ts.length === 1 && ts[0].id !== openLs[0].a) lActs.push(btn('contractVia', 'Contract via this leg'));
+    if (ls.length === 2 && openLs.length === 2) lActs.push(btn('contractTogether', ts.length >= 2 ? 'Connect legs' : 'Connect', `title="Join the two open legs into one link, from where they leave their tensors (a loop when they are on one tensor)"${ts.length ? '' : ' data-key="Space"'}`));
+    if (canContractVia()) lActs.push(btn('contractVia', 'Contract via this leg', 'title="Make the open leg a link to the selected tensor" data-key="Space"'));
     if (ls.length === 1 && ls[0].b && ts.length === 1 && ts[0].id !== ls[0].a && ts[0].id !== ls[0].b)
       lActs.push(btn('putOnLink', 'Put tensor on link', 'title="Move the selected tensor to the middle of the link and put it in between"'));
     if (ls.length === 1 && ls[0].b && !ts.length) {
@@ -154,14 +177,20 @@ function renderPanel() {
     }
     if (ls.length === 1 && !ls[0].b && !ts.length) lActs.push(btn('splitTensor', 'Add tensor on leg', 'title="Put a new tensor on this open leg, linked to its tensor, with the open leg carrying on from it"'));
     if (ls.length) {
-      lActs.push(btn('level', 'Level', 'title="Straighten the selected legs and line them up neatly, next to the legs that are not selected"'));
-      if (ls.some(l => l.bend || (l.b && l.tan))) lActs.push(btn('straighten', 'Straighten'));
+      lActs.push(btn('level', 'Level', 'title="Straighten the selected legs and line them up neatly, next to the legs that are not selected (Enter)" data-key="↵"'));
+      if (ls.some(l => !isLoop(l) && (l.bend || l.tan))) lActs.push(btn('straighten', 'Straighten'));
+      lActs.push(`<button class="btn toggle${legHandleMode ? ' on' : ''}" data-action="legHandles" title="${legHandleMode ? 'Done shaping: hide the handles (the shape stays)' : 'Shape the leg with a handle out of each end'}">Handles</button>`);
     }
     if (ls.some(l => l.b)) lActs.push(btn('cut', 'Cut', 'title="Cut each selected link into two open legs"'));
     s += group('leg', 'Leg', lActs);
     const bActs = [];
     if (real.length >= 2 && !bs.length) bActs.push(btn('boxFit', 'Contract box', 'title="Draw a contract box snugly around the selected tensors"'));
-    if (bs.length === 1 && ts.some(t => !pointInPoly([t.x, t.y], bs[0].pts))) bActs.push(btn('boxAdd', 'Add to box', 'title="Stretch the contract box to take in the selected tensors outside it"'));
+    const loopOut = l => isLoop(l) && !legPoly(l, 16).every(p => pointInPoly(p, bs[0].pts));
+    if (bs.length === 1 && (ts.some(t => !pointInPoly([t.x, t.y], bs[0].pts)) || ls.some(loopOut)))
+      bActs.push(btn('boxAdd', 'Add to box', 'title="Stretch the contract box to take in the selected tensors and loops outside it"'));
+    const boxLoops = bs.length === 1 ? loopsInBox(bs[0]) : new Set();
+    if (bs.length === 1 && (ts.some(t => pointInPoly([t.x, t.y], bs[0].pts)) || ls.some(l => boxLoops.has(l.id))) && tensorsInBox(bs[0]).some(t => !sel.has(t.id)))
+      bActs.push(btn('boxRemove', 'Remove from box', 'title="Shrink the contract box so the selected tensors and loops in it are left out"'));
     if (bs.length === 1 && !ts.length && !ls.length && !xs.length && tensorsInBox(bs[0]).length) bActs.push(btn('boxRefit', 'Refit box', 'title="Fit the box again around the tensors inside it"'));
     s += group('box', 'Contract box', bActs);
   }
@@ -222,10 +251,30 @@ function renderPanel() {
     h += section(bs.length > 1 ? `Contract box (${bs.length})` : 'Contract box', x);
   }
 
+  /* FREE LINE: lines and arrows */
+  const plain = ws.filter(w => w.kind !== 'cut'), cuts = ws.filter(w => w.kind === 'cut');
+  if (plain.length) {
+    const w = plain[0], kinds = new Set(plain.map(q => q.kind));
+    let x = `<div class="sub">Color</div>${colorRow('lineColor', w.color, { edge: true })}`;
+    x += row('Width', num('wsw', w.sw, 'min="0.5" step="0.5"') + `<label class="tick small"><input type="checkbox" data-prop="wdash"${w.dash ? ' checked' : ''}> dashed</label>`);
+    const bent = plain.some(q => Math.abs(q.bend) > 1e-9);
+    x += row('Turn', `<div class="iconrow">${turnBtns('line')}</div>`);
+    x += row('', `<button class="btn" data-action="lineStraight"${bent ? '' : ' disabled'} title="Take the bend out">Straighten</button>`);
+    const title = kinds.size > 1 ? 'Free lines' : { line: 'Line', arrow: 'Arrow' }[w.kind];
+    h += section(plain.length > 1 ? `${title} (${plain.length})` : title, x);
+  }
+  /* QR / SVD cuts: a label (pick one, pick it again for none) and turning */
+  if (cuts.length) {
+    const lab = cuts[0].label || '';
+    let x = row('Label', `<div class="cutlabels">${CUT_LABELS.map(L2 => `<button class="btn cutlabel${lab === L2 ? ' on' : ''}" data-action="cutLabel" data-label="${L2}" title="${lab === L2 ? 'Remove the label' : `Write ${L2} beside the line`}">${L2}</button>`).join('')}</div>`);
+    x += row('Turn', `<div class="iconrow">${turnBtns('cut')}</div>`);
+    h += section(cuts.length > 1 ? `QR / SVD (${cuts.length})` : 'QR / SVD', x);
+  }
+
   /* TEXT */
   if (xs.length) {
     const t = xs[0];
-    let x = textRows(textField('text', t.text, 'Text'), colorChip('textColor', t.color), num('xsize', t.size, 'min="4" step="1" title="Font size"'));
+    let x = textRows(textField('text', t.text, 'e.g. \\alpha'), colorChip('textColor', t.color), num('xsize', t.size, 'min="4" step="1" title="Font size"'));
     x += row('Angle', `${num('xrot', t.rot || 0, 'step="15" class="angle" title="Angle in degrees"')}<span class="unit">°</span>`);
     h += section('Text', x);
   }
@@ -243,6 +292,7 @@ const COLOR_FIELDS = {
   textColor: c => selTexts().forEach(x => (x.color = c)),
   boxColor: c => selBoxes().forEach(b => (b.color = c)),
   boxStroke: c => selBoxes().forEach(b => (b.stroke = c)),
+  lineColor: c => selLines().filter(w => w.kind !== 'cut').forEach(w => (w.color = c)),
   newFill: c => { settings.newFill = c; saveSettings(); renderLeft(); }
 };
 
@@ -262,12 +312,17 @@ const PROPS = {
   lsize: v => selLegs().forEach(l => (l.label.size = Math.max(4, +v || LEG_FONT_SIZE))),
   lw: v => selLegs().forEach(l => (l.sw = Math.max(0.2, +v))),
   dash: (v, el) => selLegs().forEach(l => (l.dash = el.checked)),
+  wsw: v => selLines().filter(w => w.kind !== 'cut').forEach(w => (w.sw = Math.max(0.5, +v || 1))),
+  wdash: (v, el) => selLines().filter(w => w.kind !== 'cut').forEach(w => (w.dash = el.checked)),
   boxsw: v => selBoxes().forEach(b => (b.sw = Math.max(0.5, +v || BOX_SW))),
   llen: v => selLegs().filter(l => !l.b).forEach(l => { const d = norm(l.end); l.end = [d[0] * Math.max(4, +v), d[1] * Math.max(4, +v)]; }),
   text: v => selTexts().forEach(x => (x.text = v)),
-  xsize: v => selTexts().forEach(x => (x.size = Math.max(4, +v || FONT_SIZE))),
+  xsize: v => selTexts().forEach(x => (x.size = Math.max(4, +v || TEXT_SIZE))),
   xrot: v => selTexts().forEach(x => (x.rot = ((((+v || 0) % 360) + 540) % 360) - 180))
 };
+
+/* ids of the selected QR / SVD cuts ('cut') or of the selected lines and arrows ('line') */
+const lineIds = kind => selLines().filter(w => (w.kind === 'cut') === (kind === 'cut')).map(w => w.id);
 
 const ACTIONS = {
   addLeg: el => { const made = addLegsDir(selTensors().map(t => t.id), el.dataset.dir); return made.length; },
@@ -275,8 +330,17 @@ const ACTIONS = {
     const made = connectChain(selOrder().map(t => t.id)); // in the order they were selected
     made.filter(Boolean).forEach(l => sel.add(l.id));
   },
-  boxFit: () => { const b = fitBox(selOrder().map(t => t.id)); if (b) { sel.clear(); sel.add(b.id); } },
-  boxAdd: () => { const b = selBoxes()[0]; addToBox(b.id, selTensors().filter(t => !pointInPoly([t.x, t.y], b.pts)).map(t => t.id)); sel.clear(); sel.add(b.id); },
+  boxFit: () => { const b = fitBox(selOrder().map(t => t.id), selLegs().filter(isLoop).map(l => l.id)); if (b) { sel.clear(); sel.add(b.id); } },
+  boxAdd: () => {
+    const b = selBoxes()[0];
+    addToBox(b.id, selTensors().filter(t => !pointInPoly([t.x, t.y], b.pts)).map(t => t.id), selLegs().filter(isLoop).map(l => l.id));
+    sel.clear(); sel.add(b.id);
+  },
+  boxRemove: () => {
+    const b = selBoxes()[0];
+    removeFromBox(b.id, selTensors().filter(t => pointInPoly([t.x, t.y], b.pts)).map(t => t.id), selLegs().filter(isLoop).map(l => l.id));
+    sel.clear(); sel.add(b.id);
+  },
   boxRefit: () => refitBox(selBoxes()[0].id),
   cut: () => {
     const ids = selLegs().filter(l => l.b).map(l => l.id);
@@ -299,8 +363,25 @@ const ACTIONS = {
   splitTensor: () => { const l = selLegs()[0], t = l.b ? splitLink(l.id, 'circle') : splitOpenLeg(l.id, 'circle'); sel.clear(); if (t) sel.add(t.id); },
   putOnLink: () => { const t = putOnLink(selTensors()[0].id, selLegs()[0].id); sel.clear(); if (t) sel.add(t.id); },
   splitAnchor: () => { const t = splitLink(selLegs()[0].id, 'point'); sel.clear(); if (t) sel.add(t.id); },
+  // QR / SVD: the label picked (picked again: none), turning about each cut's middle
+  cutLabel: el => {
+    const cuts = selLines().filter(w => w.kind === 'cut'), L2 = el.dataset.label;
+    const off = cuts.every(w => w.label === L2);
+    cuts.forEach(w => (w.label = off ? '' : L2));
+  },
+  cutRotL: () => turnLines(lineIds('cut'), -90),
+  cutRotR: () => turnLines(lineIds('cut'), 90),
+  cutFlipV: () => flipLines(lineIds('cut'), 'v'),
+  cutFlipH: () => flipLines(lineIds('cut'), 'h'),
+  // lines and arrows: the same turning, and straightening
+  lineRotL: () => turnLines(lineIds('line'), -90),
+  lineRotR: () => turnLines(lineIds('line'), 90),
+  lineFlipV: () => flipLines(lineIds('line'), 'v'),
+  lineFlipH: () => flipLines(lineIds('line'), 'h'),
+  lineStraight: () => lineIds('line').forEach(id => (W(id).bend = 0)),
   straighten: () => straightenLegs(selLegs().map(l => l.id)),
   level: () => levelLegs(selLegs().map(l => l.id)),
+  legHandles: () => { legHandleMode = !legHandleMode; },
   align: el => alignTensors(selTensors().map(t => t.id), el.dataset.how),
   duplicate: () => duplicateSelection(),
   delete: () => { deleteIds([...sel]); sel.clear(); },
@@ -323,7 +404,7 @@ const ACTIONS = {
 
 function duplicateSelection() {
   const frag = fragmentOf([...sel]);
-  if (!frag.tensors.length && !frag.texts.length && !frag.boxes.length) return;
+  if (!frag.tensors.length && !frag.texts.length && !frag.boxes.length && !frag.lines.length) return;
   const ids = pasteFragment(frag, GRID * 2, GRID * 2);
   sel.clear();
   ids.forEach(id => sel.add(id));
@@ -512,6 +593,11 @@ function buildPreview(build) {
   try { state = newState(); build(); items = buildScene(null, true); } finally { state = saved; }
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const it of items) {
+    if (it.kind === 'text') { // about the size of the text
+      const hw = Math.max(1, it.runs.reduce((n, r) => n + r.text.length, 0)) * it.size * 0.3, hh = it.size * 0.6;
+      x0 = Math.min(x0, it.x - hw); x1 = Math.max(x1, it.x + hw); y0 = Math.min(y0, it.y - hh); y1 = Math.max(y1, it.y + hh);
+      continue;
+    }
     if (it.kind !== 'path') continue;
     const h = (it.sw || 0) / 2;
     for (const c of it.cmds) for (let i = 1; i < c.length; i += 2) {
@@ -547,11 +633,21 @@ function addNetworkAt(type, at) {
   commit(); refreshAll();
 }
 
+/* Misc: text, line, arrow, QR / SVD cut, rounded contract box, centred on `at` (the hand-drawn box is drawn instead) */
+function addMiscAt(kind, at, build = false) {
+  setDrawMode(false);
+  const o = kind === 'text' ? addText({ x: at[0], y: at[1] }) : kind === 'box' ? addRectBox(at) : addLineAt(kind, at);
+  if (build) return o; // just building a preview
+  sel.clear(); sel.add(o.id); commit(); refreshAll();
+  if (kind === 'text') focusTextField();
+  return o;
+}
+
 const addDrag = { pending: null, ghost: null, off: null, justDropped: false };
 function addDragPreview(spec) {
-  return spec.shape
-    ? buildPreview(() => addTensor({ shape: spec.shape, x: 0, y: 0 }))
-    : buildPreview(() => addPreset(Object.assign(netOptions(spec.net), { at: [0, 0] })));
+  return spec.shape ? buildPreview(() => addTensor({ shape: spec.shape, x: 0, y: 0 }))
+    : spec.misc ? buildPreview(() => addMiscAt(spec.misc, [0, 0], true))
+      : buildPreview(() => addPreset(Object.assign(netOptions(spec.net), { at: [0, 0] })));
 }
 function overCanvas(e) {
   const r = svgEl.getBoundingClientRect();
@@ -561,10 +657,11 @@ function initAddDrag() {
   const left = document.getElementById('left');
   left.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
-    const b = e.target.closest('#shapeLib [data-shape], .neticon');
+    const b = e.target.closest('#shapeLib [data-shape], .neticon, .miscbtn[data-misc]');
     if (!b) return;
     e.preventDefault(); // no text selection while dragging
-    addDrag.pending = { spec: b.dataset.shape ? { shape: b.dataset.shape } : { net: b.dataset.net }, x: e.clientX, y: e.clientY };
+    const spec = b.dataset.shape ? { shape: b.dataset.shape } : b.dataset.misc ? { misc: b.dataset.misc } : { net: b.dataset.net };
+    addDrag.pending = { spec, x: e.clientX, y: e.clientY };
   });
   window.addEventListener('pointermove', e => {
     const d = addDrag;
@@ -595,7 +692,9 @@ function initAddDrag() {
     setTimeout(() => { d.justDropped = false; }, 0);
     if (e.type !== 'pointerup' || !overCanvas(e)) return;
     const w = toWorld(e);
-    if (spec.shape) addShapeAt(spec.shape, w[0], w[1]); else addNetworkAt(spec.net, w);
+    if (spec.shape) addShapeAt(spec.shape, w[0], w[1]);
+    else if (spec.misc) addMiscAt(spec.misc, settings.snap ? [snapV(w[0]), snapV(w[1])] : w);
+    else addNetworkAt(spec.net, w);
   };
   window.addEventListener('pointerup', end);
   window.addEventListener('pointercancel', end);
@@ -655,19 +754,20 @@ function initLeftPanel() {
     b.onclick = () => { if (!addDrag.justDropped) addNetworkAt(type); };
   });
 
-  document.getElementById('btnBoxRect').onclick = () => {
-    setDrawMode(false);
-    const c = viewCenterWorld(), at = settings.snap ? [snapV(c[0]), snapV(c[1])] : c;
-    const b = addRectBox(at);
-    sel.clear(); sel.add(b.id); commit(); refreshAll();
-  };
+  const centre = () => { const c = viewCenterWorld(); return settings.snap ? [snapV(c[0]), snapV(c[1])] : c; };
+  document.getElementById('btnBoxRect').onclick = () => { if (!addDrag.justDropped) addMiscAt('box', centre()); };
   document.getElementById('btnBoxHand').onclick = () => {
     setDrawMode(!drawMode);
     if (drawMode) toast('Drag a loop around the tensors (Esc cancels)');
   };
+  for (const kind of ['line', 'arrow', 'cut']) {
+    const b = document.getElementById({ line: 'btnLine', arrow: 'btnArrow', cut: 'btnCut' }[kind]);
+    b.innerHTML = kind === 'cut' ? cutIconSVG() : LINE_ICONS[kind];
+    b.onclick = () => { if (!addDrag.justDropped) addMiscAt(kind, centre()); };
+  }
   document.getElementById('btnText').onclick = () => {
+    if (addDrag.justDropped) return;
     const c = viewCenterWorld();
-    const x = addText({ x: settings.snap ? snapV(c[0]) : c[0], y: settings.snap ? snapV(c[1]) : c[1] - 60 });
-    sel.clear(); sel.add(x.id); commit(); refreshAll(); focusTextField();
+    addMiscAt('text', settings.snap ? [snapV(c[0]), snapV(c[1])] : [c[0], c[1] - 60]);
   };
 }

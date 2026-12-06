@@ -11,7 +11,7 @@ fi
 PROFILE="$(mktemp -d)"
 trap 'rm -rf "$PROFILE"' EXIT
 OUT="$("$CHROME" --headless=new --disable-gpu --window-size=1280,800 --no-first-run --no-default-browser-check \
-  --user-data-dir="$PROFILE" --allow-file-access-from-files --virtual-time-budget=20000 \
+  --user-data-dir="$PROFILE" --allow-file-access-from-files --virtual-time-budget=60000 \
   --dump-dom "file://$ROOT/index.html?test" 2>/dev/null)"
 REPORT="$(printf '%s' "$OUT" | python3 -c '
 import sys, re, html
