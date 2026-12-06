@@ -717,8 +717,7 @@ function tensorAt(m, exclude) {
   for (let i = state.tensors.length - 1; i >= 0; i--) {
     const t = state.tensors[i];
     if (t.id === exclude) continue;
-    const r = Math.max(t.w, t.h) / 2 + (isAnchor(t) ? 8 : 4);
-    if (Math.hypot(m[0] - t.x, m[1] - t.y) <= r) return t;
+    if (isAnchor(t) ? Math.hypot(m[0] - t.x, m[1] - t.y) <= Math.max(t.w, t.h) / 2 + 8 : flattenCmds(tensorCmds(t)).some(p => pointInPoly(m, p) || p.some((q, j) => segDist(m, q, p[(j + 1) % p.length]) <= t.sw / 2 + 4))) return t; // the real outline + 4 pt
   }
   return null;
 }

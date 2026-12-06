@@ -2193,7 +2193,7 @@
 
   test('right-dragging from a tensor draws a new leg: open where it is dropped, a link when dropped on a tensor', () => {
     settings.snap = true;
-    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 240, y: 0 }); commit(); refreshAll();
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ shape: 'rect', x: 240, y: 0 }); b.h = 336; commit(); refreshAll(); // tall
     const el = id => $(`#scene [data-id="${id}"][data-role="tensor"]`);
     const rdrag = (from, to) => {
       ptr('pointerdown', el(a.id), toClient(from), { button: 2, buttons: 2 });
@@ -2210,6 +2210,8 @@
     eq([a.x + o.aoA[0] + o.end[0], a.y + o.aoA[1] + o.end[1]], [72, -96], 'its free end where it was dropped (snapped)');
     ok(sel.has(o.id) && sel.size === 1, 'and selected');
     undo(); eq(state.legs.length, 0, 'one undo step'); refreshAll();
+    rdrag([0, 0], [168, 72]); // 48 pt left of the tall tensor: its outline counts, not a circle round it
+    ok(state.legs.length === 1 && !state.legs[0].b, 'dropped beside a tensor: open'); undo(); refreshAll();
     rdrag([0, 0], [240, 6]);
     eq(state.legs.length, 1);
     eq([state.legs[0].a, state.legs[0].b], [a.id, b.id], 'dropped on another tensor: a link');
