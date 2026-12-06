@@ -1949,14 +1949,52 @@
     near(view.k, 1.6, 1e-9, 'same zoom');
     const c = viewCenterWorld();
     near(c[0], 300, 1e-6); near(c[1], 200, 1e-6, 'same place in the middle');
-    localStorage.setItem('tensorosaurus.view', 'nonsense');
-    ok(!restoreView(), 'nothing usable saved: the drawing is fitted instead');
+    localStorage.setItem(VIEW_KEY, 'nonsense');
+    ok(!restoreView(), 'nothing usable saved');
     Object.assign(view, v0); applyView(); saveView();
+  });
+
+  test('without a saved view the app starts at the default zoom on the middle of the drawing, even a big one', () => {
+    const v0 = { ...view }, snap = JSON.stringify(state), r = svgEl.getBoundingClientRect();
+    try {
+      ok(VIEW_KEY !== 'tensorosaurus.view', 'views saved by the old key (often an automatic fit far out) are not used');
+      addTensor({ x: -2000, y: -1000 }); addTensor({ x: 2000, y: 1000 });
+      commit(); refreshAll();
+      startView();
+      eq(view.k, DEFAULT_ZOOM, 'default zoom, not shrunk to fit');
+      const bb = sceneEl.getBBox(), c = viewCenterWorld();
+      near(c[0], bb.x + bb.width / 2, 1e-6); near(c[1], bb.y + bb.height / 2, 1e-6, 'the drawing\'s middle in the middle');
+      ok($('#hscroll').classList.contains('on'), 'the scrollbars reach the rest');
+      fitView();
+      ok(view.k < DEFAULT_ZOOM, 'Fit still shows it all');
+      state = newState(); refreshAll(); startView();
+      eq([view.k, view.x, view.y], [DEFAULT_ZOOM, r.width / 2, r.height / 2], 'empty: the origin in the middle');
+    } finally { loadDoc(snap); refreshAll(); Object.assign(view, v0); applyView(); }
   });
 
   test('phones get a notice instead of the app: the title curved over the circle logo on beige, and the message', () => {
     const html = document.documentElement, note = $('#phoneNote');
     ok(!looksLikePhone() && !html.classList.contains('phone'), 'a computer: no notice');
+    const is = (coarse, ua, touchPoints = coarse ? 5 : 0) => looksLikePhone(q => q === '(pointer: coarse)' && coarse, ua, touchPoints);
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1';
+    const ANDROID = 'Mozilla/5.0 (Linux; Android 15; SM-S928B) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36';
+    const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0 Safari/537.36';
+    const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36';
+    const IPAD = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15';
+    const IPAD_CHROME = 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 CriOS/131.0 Mobile/15E148 Safari/604.1';
+    const ANDROID_TAB = 'Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 Chrome/131.0 Safari/537.36';
+    ok(is(true, IPHONE), 'iPhone');
+    ok(is(true, ANDROID), 'Android phone (a stylus reporting a fine pointer does not matter)');
+    ok(is(false, ANDROID), 'Android phone whose main pointer is reported fine: its browser says Mobile');
+    ok(is(true, MAC), 'a phone asking for the desktop site: touch is its main input');
+    ok(is(true, IPAD), 'iPad (Safari calls itself a Mac)');
+    ok(is(false, IPAD, 5), 'iPad with a trackpad: still touch points on a "Mac"');
+    ok(is(true, IPAD_CHROME), 'iPad, Chrome');
+    ok(is(true, ANDROID_TAB), 'Android tablet');
+    ok(is(true, WIN), 'Windows tablet used by touch');
+    ok(!is(false, MAC), 'Mac: the app');
+    ok(!is(false, WIN), 'Windows computer: the app');
+    ok(!is(false, WIN, 10), 'laptop with a touch screen (main pointer the trackpad): the app');
     eq(getComputedStyle(note).display, 'none', 'hidden');
     html.classList.add('phone');
     try {

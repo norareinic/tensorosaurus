@@ -196,8 +196,8 @@ window.addEventListener('DOMContentLoaded', () => {
   initProjectBar();
   initKeys();
   refreshAll();
-  // a reload comes back to where the view was; without a saved view, the drawing is fitted in
-  if (!restoreView() && state.tensors.length) fitView();
+  // a reload comes back to where the view was; without a saved view, the default zoom on the drawing's middle
+  if (!restoreView()) startView();
   window.addEventListener('resize', () => { renderOverlay(); updateScrollbars(); });
   // index.html?test runs the test suite on top of the real page
   if (/[?&]test\b/.test(location.search)) {

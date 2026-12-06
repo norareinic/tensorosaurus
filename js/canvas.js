@@ -74,7 +74,7 @@ function applyView() {
 }
 
 /* ---------- the view survives a reload: the world point in the middle of the board and the zoom ---------- */
-const VIEW_KEY = 'tensorosaurus.view';
+const VIEW_KEY = 'tensorosaurus.view2'; // 2: views saved under 'tensorosaurus.view' were often an automatic fit, far out
 let viewSaveTimer = null;
 function saveViewSoon() {
   clearTimeout(viewSaveTimer);
@@ -185,6 +185,16 @@ function fitView() {
   view.k = k;
   view.x = r.width / 2 - (bb.x + bb.width / 2) * k;
   view.y = r.height / 2 - (bb.y + bb.height / 2) * k;
+  applyView();
+}
+/* the first view without a saved one: the default zoom, the drawing's middle in the middle (a big drawing is not
+   shrunk to fit; the scrollbars reach the rest, Fit shows it all) */
+function startView() {
+  const r = svgEl.getBoundingClientRect();
+  view.k = DEFAULT_ZOOM;
+  const bb = sceneEl.querySelector('[data-id]') ? sceneEl.getBBox() : { x: 0, y: 0, width: 0, height: 0 };
+  view.x = r.width / 2 - (bb.x + bb.width / 2) * view.k;
+  view.y = r.height / 2 - (bb.y + bb.height / 2) * view.k;
   applyView();
 }
 

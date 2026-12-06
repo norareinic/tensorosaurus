@@ -7,11 +7,11 @@
 <link rel="icon" type="image/svg+xml" href="logo/circle-tensorosaurus-logo.svg">
 <link rel="stylesheet" href="css/style.css">
 <script>
-/* phones get a notice instead of the app (it needs a mouse or trackpad, and room): a touch screen with no fine
-   pointer, whose shorter side is under 600 px */
-function looksLikePhone() {
-  const touchOnly = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
-  return touchOnly && Math.min(screen.width, screen.height) < 600;
+/* phones and tablets get a notice instead of the app (it needs a mouse or trackpad; touch is not handled yet):
+   touch as the main input, or a phone or tablet browser (iPad Safari calls itself a Mac, but has touch points).
+   A laptop with a touch screen has its trackpad or mouse as the main input and gets the app. */
+function looksLikePhone(mq = q => matchMedia(q).matches, ua = navigator.userAgent, touchPoints = navigator.maxTouchPoints || 0) {
+  return mq('(pointer: coarse)') || /Mobi|iPhone|iPad|iPod|Android/i.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1);
 }
 if (looksLikePhone()) document.documentElement.classList.add('phone');
 </script>
