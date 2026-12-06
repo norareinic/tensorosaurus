@@ -1424,6 +1424,17 @@ function mergeTensors(tids, keepId) {
   cleanSel();
   return K;
 }
+/* open legs (id -> visible length): the free end along the leg's own direction so it is that long again, from
+   wherever its tensor's edge is now (a resized tensor does not swallow its legs) */
+function keepOpenLegLengths(lens) {
+  for (const [id, len] of lens || []) {
+    const l = L(id), g = l && legGeom(l);
+    if (!g) continue;
+    // how far the end is past the edge along the leg (negative once the tensor has grown over it)
+    const d = norm(l.end), now = (g.p1[0] - g.p0[0]) * d[0] + (g.p1[1] - g.p0[1]) * d[1];
+    l.end = [l.end[0] + d[0] * (len - now), l.end[1] + d[1] * (len - now)];
+  }
+}
 /* give tensor t a new size; legs pinned on its edge stay on the edge, open legs keep their visible length */
 function resizeTensor(t, w, h) {
   if (!t || isAnchor(t) || !(w > 0) || !(h > 0)) return;
@@ -1438,7 +1449,7 @@ function resizeTensor(t, w, h) {
     if (pins[i][0]) l.aoA = stretch(l.aoA);
     if (pins[i][1]) l.aoB = stretch(l.aoB);
     if (!l.b) {
-      const g = legGeom(l), now = Math.hypot(g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]), d = norm(l.end);
+      const g = legGeom(l), d = norm(l.end), now = (g.p1[0] - g.p0[0]) * d[0] + (g.p1[1] - g.p0[1]) * d[1]; // signed: see keepOpenLegLengths
       l.end = [l.end[0] + d[0] * (lens[i] - now), l.end[1] + d[1] * (lens[i] - now)];
     }
   });

@@ -377,7 +377,7 @@ body.adding, body.adding * { cursor: grabbing !important; }
 #canvas.drawmode, #canvas.drawmode * { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Cg transform='rotate(-50 3 23)'%3E%3Cpath d='M3 23l5-2.6v5.2Z' fill='%23222'/%3E%3Crect x='8' y='20.4' width='16' height='5.2' rx='1.2' fill='tomato' stroke='%23222' stroke-width='1.3'/%3E%3C/g%3E%3C/svg%3E") 3 23, crosshair !important; }
 #overlay .drawpath { fill: none; stroke: var(--sel); stroke-width: 2; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
 /* everything that can be dragged shows a hand, a closed one while dragging */
-#scene path[data-role], #scene .label, #scene .anchor, #scene .hit, #scene .endhit { cursor: grab; }
+#scene path[data-role], #scene .label, #scene .anchor, #scene .hit, #scene .endhit, #boxes path[data-role] { cursor: grab; }
 #canvas.grabbing, #canvas.grabbing * { cursor: grabbing !important; }
 #canvas.dropok, #canvas.dropok * { cursor: copy !important; }
 #canvas.xform, #canvas.xform * { cursor: var(--xcur) !important; }
@@ -386,10 +386,11 @@ body.adding, body.adding * { cursor: grabbing !important; }
 #overlay .selbox { fill: none; stroke: var(--sel); stroke-width: 1; vector-effect: non-scaling-stroke; }
 #overlay .handle { fill: #fff; stroke: var(--sel); stroke-width: 1.2; vector-effect: non-scaling-stroke; pointer-events: all; }
 #overlay .rotzone { fill: transparent; stroke: none; pointer-events: all; }
-/* selection: a pale mediumslateblue halo drawn behind the selected objects */
-#halo { pointer-events: none; opacity: 0.35; }
-#halo path, #halo circle, #halo rect { fill: var(--sel); stroke: var(--sel); stroke-linejoin: round; stroke-linecap: round; }
-#halo .leghalo { fill: none; }
+/* selection: a pale mediumslateblue halo drawn behind the selected objects (#halo: over contract box fills, so it
+   shows inside a box too; #boxHalo: a selected box's own, under the boxes) */
+#halo, #boxHalo { pointer-events: none; opacity: 0.35; }
+#halo path, #halo circle, #halo rect, #boxHalo path { fill: var(--sel); stroke: var(--sel); stroke-linejoin: round; stroke-linecap: round; }
+#halo .leghalo, #boxHalo .leghalo { fill: none; }
 #overlay .endhandle { fill: #fff; stroke: var(--sel); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 /* a selected leg's handles: its two ends (on the tensor edges) and its middle */
 #overlay .leghandle { fill: #fff; stroke: var(--sel); stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: all; cursor: grab; }

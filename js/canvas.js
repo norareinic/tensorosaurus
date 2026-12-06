@@ -4,7 +4,7 @@
 /* the default zoom (shown as 100%): one grid step of 24 pt is about 19 px on screen */
 const DEFAULT_ZOOM = 0.8;
 const view = { x: 0, y: 0, k: DEFAULT_ZOOM };
-let svgEl, worldEl, sceneEl, overlayEl, haloEl, marqueeEl, gridRect;
+let svgEl, worldEl, sceneEl, overlayEl, haloEl, marqueeEl, gridRect, boxesEl, boxHaloEl;
 let drag = null;
 let spaceDown = false;
 let lastPointer = null; // [clientX, clientY]
@@ -23,6 +23,7 @@ function initCanvas() {
   sceneEl = document.getElementById('scene');
   overlayEl = document.getElementById('overlay');
   haloEl = document.getElementById('halo');
+  boxesEl = document.getElementById('boxes'); boxHaloEl = document.getElementById('boxHalo');
   marqueeEl = document.getElementById('marquee');
   gridRect = document.getElementById('gridRect');
   const r = svgEl.getBoundingClientRect();
@@ -38,7 +39,8 @@ function initCanvas() {
   svgEl.addEventListener('pointercancel', onUp);
   // a click outside the canvas while a right-clicked leg hangs on the pointer: the leg stays where it is
   window.addEventListener('pointerdown', e => { if (drag && drag.mode === 'placeleg' && !svgEl.contains(e.target)) finishPlaceLeg(null); }, true);
-  svgEl.addEventListener('wheel', onWheel, { passive: false });
+  // on the whole stage: a pinch over the zoom buttons or a scrollbar zooms the board too, not the page
+  document.getElementById('stage').addEventListener('wheel', onWheel, { passive: false });
   svgEl.addEventListener('contextmenu', e => e.preventDefault());
 
   // remember where the pointer is (paste goes there)
@@ -175,10 +177,19 @@ function zoomCenter(factor) {
   const r = svgEl.getBoundingClientRect();
   zoomAt(factor, r.width / 2, r.height / 2);
 }
+/* the box round everything drawn: contract boxes (#boxes) and the rest (#scene); null when nothing is */
+function drawingBBox() {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const el of [boxesEl, sceneEl]) {
+    if (!el || !el.querySelector('[data-id]')) continue;
+    const b = el.getBBox();
+    x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.width); y1 = Math.max(y1, b.y + b.height);
+  }
+  return x0 === Infinity ? null : { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+}
 function fitView() {
-  const items = sceneEl.querySelectorAll('[data-id]');
-  if (!items.length) { const r = svgEl.getBoundingClientRect(); view.x = r.width / 2; view.y = r.height / 2; view.k = DEFAULT_ZOOM; applyView(); return; }
-  const bb = sceneEl.getBBox();
+  const bb = drawingBBox();
+  if (!bb) { const r = svgEl.getBoundingClientRect(); view.x = r.width / 2; view.y = r.height / 2; view.k = DEFAULT_ZOOM; applyView(); return; }
   const r = svgEl.getBoundingClientRect();
   const pad = 60;
   const k = clamp(Math.min((r.width - 2 * pad) / Math.max(bb.width, 1), (r.height - 2 * pad) / Math.max(bb.height, 1)), 0.15, DEFAULT_ZOOM); // fitting never zooms in past the default
@@ -192,7 +203,7 @@ function fitView() {
 function startView() {
   const r = svgEl.getBoundingClientRect();
   view.k = DEFAULT_ZOOM;
-  const bb = sceneEl.querySelector('[data-id]') ? sceneEl.getBBox() : { x: 0, y: 0, width: 0, height: 0 };
+  const bb = drawingBBox() || { x: 0, y: 0, width: 0, height: 0 };
   view.x = r.width / 2 - (bb.x + bb.width / 2) * view.k;
   view.y = r.height / 2 - (bb.y + bb.height / 2) * view.k;
   applyView();
@@ -200,10 +211,12 @@ function startView() {
 
 /* ---------- rendering ---------- */
 function renderCanvas() {
-  const items = buildScene(null, false);
-  sceneEl.innerHTML = items.map(it => itemSVG(it, true)).join('');
+  // contract boxes on a layer of their own under the selection halo (#halo), so halos show inside boxes too
+  const items = buildScene(null, false), isBox = it => it.role === 'box';
+  boxesEl.innerHTML = items.filter(isBox).map(it => itemSVG(it, true)).join('');
+  sceneEl.innerHTML = items.filter(it => !isBox(it)).map(it => itemSVG(it, true)).join('');
   const prevBB = JSON.stringify(contentBB && [contentBB.x, contentBB.y, contentBB.width, contentBB.height]);
-  try { contentBB = items.length ? sceneEl.getBBox() : null; } catch (e) { contentBB = null; }
+  try { contentBB = items.length ? drawingBBox() : null; } catch (e) { contentBB = null; }
   if (contentBB && !contentBB.width && !contentBB.height) contentBB = null;
   if (JSON.stringify(contentBB && [contentBB.x, contentBB.y, contentBB.width, contentBB.height]) !== prevBB) scrollHold.x = scrollHold.y = null;
   updateScrollbars();
@@ -218,7 +231,8 @@ function renderOverlay() {
     if (isAnchor(t)) { h += `<circle cx="${r2(t.x)}" cy="${r2(t.y)}" r="${r2(4.5 + HALO)}"/>`; continue; }
     h += `<path d="${cmdsToD(tensorCmds(t))}" stroke-width="${r2(t.sw + 2 * HALO)}"/>`;
   }
-  for (const b of selBoxes()) h += `<path d="${cmdsToD(boxCmds(b))}" class="leghalo" stroke-width="${r2(b.sw + 2 * HALO)}"/>`;
+  let bh = ''; // a selected box's halo goes under the boxes (#boxHalo), behind its dashed edge
+  for (const b of selBoxes()) bh += `<path d="${cmdsToD(boxCmds(b))}" class="leghalo" stroke-width="${r2(b.sw + 2 * HALO)}"/>`;
   for (const w of selLines()) {
     for (const it of lineItems(w).filter(q => q.kind === 'text')) h += `<circle cx="${r2(it.x)}" cy="${r2(it.y)}" r="${r2(it.size * 0.9)}"/>`;
     for (const it of lineItems(w).filter(q => q.kind === 'path')) h += `<path d="${cmdsToD(it.cmds)}" class="leghalo" stroke-width="${r2(Math.max(it.sw, it.fill !== 'none' ? 1 : 0) + 2 * HALO)}"/>`;
@@ -241,8 +255,27 @@ function renderOverlay() {
   const F = drag && drag.mode === 'rotate' ? turnFrame(drag.frame, drag.delta) : selectionFrame();
   if (F && Math.max(F.w, F.h) >= 1) o = boxSVG(F) + o;
   haloEl.innerHTML = h;
-  overlayEl.innerHTML = o;
+  boxHaloEl.innerHTML = bh;
+  patchInner(overlayEl, o);
   overlayK = view.k;
+}
+/* put markup into an element, keeping the elements already there when only their attributes or text change. A pinch
+   or scroll gesture sends all its wheel events to the element it started over; zooming redraws the handles, and a
+   handle taken out of the page would get the rest of the gesture, so the zoom would stop (in Chrome and Firefox). */
+const patchScratch = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+function patchInner(el, html) {
+  patchScratch.innerHTML = html;
+  const same = (a, b) => a.children.length === b.children.length &&
+    [...a.children].every((c, i) => c.tagName === b.children[i].tagName && same(c, b.children[i]));
+  if (!same(el, patchScratch)) { el.innerHTML = html; return; }
+  const sync = (a, b) => {
+    for (const at of [...a.attributes]) if (!b.hasAttribute(at.name)) a.removeAttribute(at.name);
+    for (const at of b.attributes) if (a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value);
+    if (!a.children.length) { if (a.textContent !== b.textContent) a.textContent = b.textContent; }
+    else [...a.children].forEach((c, i) => sync(c, b.children[i]));
+  };
+  [...el.children].forEach((c, i) => sync(c, patchScratch.children[i]));
+  patchScratch.innerHTML = '';
 }
 
 /* sliding a leg: the whole leg moves with the pointer, in any direction; its ends slide along the
@@ -498,7 +531,10 @@ function transformStart(frame) {
   const touched = state.legs.filter(l => tset.has(l.a) || (l.b && tset.has(l.b)) || sel.has(l.id));
   const free = new Map(); // open leg id -> free end at the start
   for (const l of legs) { const A = T(l.a); free.set(l.id, [A.x + l.aoA[0] + l.end[0], A.y + l.aoA[1] + l.end[1]]); }
-  return { frame, tset, orig: { tensors: ts.map(deepClone), texts: xs.map(deepClone), legs: touched.map(deepClone), boxes: bs.map(deepClone), lines: ws.map(deepClone) }, free };
+  // open legs going with a resized tensor (not selected themselves) keep their visible length, outside its edge
+  const lens = new Map();
+  for (const l of touched) if (!l.b && !free.has(l.id)) { const g = legGeom(l); if (g) lens.set(l.id, Math.hypot(g.p1[0] - g.p0[0], g.p1[1] - g.p0[1])); }
+  return { frame, tset, orig: { tensors: ts.map(deepClone), texts: xs.map(deepClone), legs: touched.map(deepClone), boxes: bs.map(deepClone), lines: ws.map(deepClone) }, free, lens };
 }
 function startTransform(el, m, screen) {
   const frame = selectionFrame();
@@ -570,6 +606,7 @@ function applyScale(d, k) {
       l.end = [p[0] - A2.x - l.aoA[0], p[1] - A2.y - l.aoA[1]];
     }
   }
+  keepOpenLegLengths(d.lens);
   const ts = k.corner ? g : k.axis === 'x' ? sx : sy;
   for (const o of d.orig.texts) {
     const x = X(o.id);
@@ -1076,7 +1113,7 @@ function hitAt(e) {
   const direct = targetOf(e);
   if (direct) return direct;
   for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
-    if (!sceneEl.contains(el)) continue;
+    if (!sceneEl.contains(el) && !boxesEl.contains(el)) continue;
     const h = targetOf({ target: el });
     if (h) return h;
   }

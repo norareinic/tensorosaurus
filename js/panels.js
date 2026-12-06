@@ -311,8 +311,9 @@ const COLOR_FIELDS = {
 };
 
 const PROPS = {
-  w: v => selTensors().filter(t => !isAnchor(t)).forEach(t => (t.w = Math.max(0, +v))),
-  h: v => selTensors().filter(t => !isAnchor(t)).forEach(t => (t.h = Math.max(0, +v))),
+  // as resizeTensor: legs pinned on the edge stay on it, open legs keep their length outside it
+  w: v => selTensors().filter(t => !isAnchor(t)).forEach(t => resizeTensor(t, Math.max(MIN_SIDE, +v || 0), t.h)),
+  h: v => selTensors().filter(t => !isAnchor(t)).forEach(t => resizeTensor(t, t.w, Math.max(MIN_SIDE, +v || 0))),
   sw: v => selTensors().forEach(t => (t.sw = Math.max(0, +v))),
   rot: v => {
     if (!selIsGroup()) return setRotation(selTensors().map(t => t.id), +v || 0);

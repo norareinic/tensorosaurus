@@ -23,7 +23,7 @@ function addPreset(opt) {
   const before = new Set(state.tensors.map(t => t.id));
   const S = 96; // a multiple of the 24 pt grid
   switch (opt.type) {
-    case 'mps': buildChain(o, opt.n, S, 'circle', opt.fill, 'n'); break;
+    case 'mps': buildChain(o, opt.n, S, 'circle', opt.fill, 's'); break; // physical legs down
     case 'mpo': buildChain(o, opt.n, S, 'square', opt.fill, null).forEach(id => { addOpenLeg(id, 'n'); addOpenLeg(id, 's'); }); break;
     case 'peps': buildPEPS(o, opt); break;
     case 'ttn': buildTTN(o, opt); break;

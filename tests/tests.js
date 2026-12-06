@@ -366,10 +366,10 @@
 
   const addNet = type => { $(`.neticon[data-net="${type}"]`).click(); };
 
-  test('MPS: n sites, n−1 links, n physical legs up, mediumslateblue', () => {
+  test('MPS: n sites, n−1 links, n physical legs down, mediumslateblue', () => {
     $('#netMpsN').value = 5; addNet('mps');
     eq(state.tensors.length, 5); eq(links().length, 4); eq(openLegs().length, 5);
-    ok(openLegs().every(l => l.end[1] < 0), 'legs point up');
+    ok(openLegs().every(l => l.end[1] > 0 && Math.abs(l.end[0]) < 1e-9), 'legs point straight down');
     ok(state.tensors.every(t => t.fill === 'mediumslateblue'), 'colour');
     ok(state.tensors.every(t => t.w === 48 && t.sw === 4), 'default size');
   });
@@ -2706,6 +2706,74 @@
     }
   });
 
+  test('enlarging a tensor keeps its open legs their length, outside its edge (handles and Size)', () => {
+    settings.snap = false;
+    const t = addTensor({ x: 0, y: 0 }), legs = ['n', 'e', 'se'].map(d => addOpenLeg(t.id, d));
+    const r = addTensor({ x: 300, y: 0, shape: 'rect', w: 48, h: 96 }), rl = addOpenLeg(r.id, 's');
+    commit(); refreshAll();
+    const len = l => { const g = legGeom(L(l.id)); return Math.hypot(g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]); };
+    const dir = l => norm(L(l.id).end);
+    const before = legs.map(len), dirs = legs.map(dir);
+    select(t.id); dragHandle('se', [48, 48]);
+    ok(T(t.id).w > 90, 'the tensor got bigger');
+    legs.forEach((l, i) => {
+      near(len(l), before[i], 0.5, 'the leg as long as before');
+      near(dir(l)[0], dirs[i][0], 1e-6); near(dir(l)[1], dirs[i][1], 1e-6, 'pointing the same way');
+      ok(outlineDepth(T(t.id), legGeom(L(l.id)).p1) < -before[i] + 1, 'its end outside the tensor');
+    });
+    undo(); near(T(t.id).w, 48, 1e-9, 'one undo step');
+    // a selected open leg still stretches with the selection
+    select(t.id, legs[1].id); const end0 = legGeom(L(legs[1].id)).p1; dragHandle('e', [60, 0]);
+    ok(legGeom(L(legs[1].id)).p1[0] > end0[0] + 40, 'a selected leg stretches with the selection');
+    undo();
+    // the Size fields too
+    select(r.id); const r0 = len(rl);
+    const f = $('#right input[data-prop="h"]'); f.value = 200; f.dispatchEvent(new Event('input', { bubbles: true }));
+    eq(T(r.id).h, 200);
+    near(len(rl), r0, 0.5, 'Size: the leg keeps its length');
+    ok(legGeom(L(rl.id)).p1[1] > 100, 'below the taller rectangle');
+  });
+
+  test('touchpad pinch (a wheel event with Ctrl) zooms about the pointer; nothing covers the board', () => {
+    addTensor({ x: 0, y: 0 }); refreshAll();
+    const r = svgEl.getBoundingClientRect(), c = [r.left + r.width / 2, r.top + r.height / 2];
+    const top = document.elementFromPoint(...c);
+    ok(top && svgEl.contains(top), 'the board is what is under the pointer (' + (top && (top.id || top.tagName)) + ')');
+    const v0 = { ...view }, under = toWorld({ clientX: c[0] + 40, clientY: c[1] - 30 });
+    const pinch = dy => top.dispatchEvent(new WheelEvent('wheel', { deltaY: dy, ctrlKey: true, clientX: c[0] + 40, clientY: c[1] - 30, bubbles: true, cancelable: true }));
+    try {
+      pinch(-20);
+      ok(view.k > v0.k * 1.1, 'pinching out zooms in');
+      const now = toWorld({ clientX: c[0] + 40, clientY: c[1] - 30 });
+      near(now[0], under[0], 0.5); near(now[1], under[1], 0.5, 'about the pointer');
+      pinch(40);
+      ok(view.k < v0.k, 'pinching in zooms out');
+    } finally { Object.assign(view, v0); applyView(); } // the next tests expect the usual view
+  });
+
+  test('a pinch that starts over a selection handle keeps zooming (the handle stays in the page); over the zoom buttons too', () => {
+    const t1 = addTensor({ x: 0, y: 0 }), t2 = addTensor({ x: 120, y: 0 });
+    sel.clear(); sel.add(t1.id); sel.add(t2.id); refreshAll();
+    const v0 = { ...view };
+    try {
+      for (const cls of ['rotzone', 'handle']) {
+        const z = overlayEl.querySelector('.' + cls); ok(z, 'the selection has a ' + cls);
+        const b = z.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+        const el = document.elementFromPoint(x, y);
+        // a gesture keeps its first target: every event goes to the same element, as Chrome and Firefox do
+        const ks = [];
+        for (let i = 0; i < 3; i++) { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -8, ctrlKey: true, clientX: x, clientY: y, bubbles: true, cancelable: true })); ks.push(view.k); }
+        ok(el.isConnected, 'the element under the pointer (' + el.getAttribute('class') + ') is still in the page');
+        ok(ks[1] > ks[0] && ks[2] > ks[1], cls + ': every step of the pinch zooms ' + JSON.stringify(ks));
+        Object.assign(view, v0); applyView();
+      }
+      const zb = document.getElementById('zoomPct').getBoundingClientRect(), zx = zb.left + zb.width / 2, zy = zb.top + zb.height / 2;
+      const ev = new WheelEvent('wheel', { deltaY: -8, ctrlKey: true, clientX: zx, clientY: zy, bubbles: true, cancelable: true });
+      document.elementFromPoint(zx, zy).dispatchEvent(ev);
+      ok(view.k > v0.k && ev.defaultPrevented, 'a pinch over the zoom buttons zooms the board, not the page');
+    } finally { Object.assign(view, v0); applyView(); }
+  });
+
   test('Level makes legs straight and puts them side by side', () => {
     const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 144, y: 0 });
     const ls = [addLink(a.id, b.id), addLink(a.id, b.id), addLink(a.id, b.id)];
@@ -3586,8 +3654,8 @@
     eq(state.boxes.length, 1);
     const b = state.boxes[0];
     eq([...sel], [b.id], 'selected');
-    const el = $(`#scene path[data-id="${b.id}"]`);
-    eq($('#scene').firstElementChild, el, 'drawn first, below the tensors and legs');
+    const el = $(`#boxes path[data-id="${b.id}"]`);
+    ok(el && $('#boxes').compareDocumentPosition($('#scene')) & Node.DOCUMENT_POSITION_FOLLOWING, 'on the box layer, below the tensors and legs');
     eq(el.getAttribute('fill'), '#efedfd', 'very pale mediumslateblue');
     eq(el.getAttribute('stroke'), '#000000', 'black edge');
     eq(+el.getAttribute('stroke-width'), 3, '3 pt');
@@ -3786,6 +3854,27 @@
     }
   });
 
+  test('selecting things inside a contract box: their halo shows over the box\'s fill, behind the things', () => {
+    const [a, b] = row3();
+    const l = addLink(a.id, b.id);
+    select(a.id, b.id); clickRight('boxFit');
+    const box = state.boxes[0];
+    select(a.id, l.id);
+    const after = (x, y) => !!(x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING);
+    ok(after($('#boxes'), $('#halo')) && after($('#halo'), $('#scene')), 'boxes, then halos, then everything else');
+    ok($('#halo').children.length >= 2, 'the tensor and the link have halos');
+    // a selected box's own halo stays under the boxes, behind its dashed edge
+    select(box.id);
+    ok($('#boxHalo').children.length === 1 && !$('#halo').children.length, 'its halo on the layer under the boxes');
+    ok(after($('#boxHalo'), $('#boxes')), 'under them');
+    // Fit still sees the whole drawing, boxes included
+    const v0 = { ...view };
+    view.k = 3; applyView(); fitView();
+    const bb = boxBBox(box), r = svgEl.getBoundingClientRect(), c0 = toClient([bb.x0, bb.y0]), c1 = toClient([bb.x1, bb.y1]);
+    ok(c0[0] >= r.left && c0[1] >= r.top && c1[0] <= r.right && c1[1] <= r.bottom, 'Fit shows the whole box');
+    Object.assign(view, v0); applyView(); // the next tests expect the usual view
+  });
+
   test('contract box: no colour, like no edge on a tensor; still picked by a click inside', () => {
     const [a, b] = row3();
     select(a.id, b.id); clickRight('boxFit');
@@ -3820,16 +3909,16 @@
     eq(paleOf('tomato'), '#ffece9', 'very pale');
     $('#right .sw.pale[data-color="tomato"]').click();
     eq(box.color, 'tomato');
-    eq($(`#scene path[data-id="${box.id}"]`).getAttribute('fill'), paleOf('tomato'));
+    eq($(`#boxes path[data-id="${box.id}"]`).getAttribute('fill'), paleOf('tomato'));
     ok(!$('#right [data-prop="boxDash"]') && !/dashed/.test($('#right').textContent.split('Contract box').pop()), 'no switch for the dashes');
     $('#right .sw[data-field="boxStroke"][data-color="olive"]').click();
     eq(box.stroke, 'olive', 'edge colour can change');
-    const el = $(`#scene path[data-id="${box.id}"]`);
+    const el = $(`#boxes path[data-id="${box.id}"]`);
     eq(el.getAttribute('stroke'), 'olive'); eq(el.getAttribute('stroke-dasharray'), '9 6', 'always dashed');
     // move by dragging its inside
     select();
     const pts0 = deepClone(box.pts), inside = toClient([0, 30]);
-    canvasDrag($(`#scene path[data-id="${box.id}"]`), inside, [inside[0] + 24 * view.k, inside[1]]);
+    canvasDrag($(`#boxes path[data-id="${box.id}"]`), inside, [inside[0] + 24 * view.k, inside[1]]);
     near(box.pts[0][0], pts0[0][0] + 24, 1e-6, 'moved');
     eq(a.x, -96, 'tensors stay where they are');
     // resize with the selection box
