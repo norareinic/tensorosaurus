@@ -289,11 +289,19 @@ function dragSlide(d, m) {
 
 /* a leg label goes along its leg and away from it, up to LEG_LABEL_MAX_OFF either side */
 function dragLabel(d, m) {
-  const l = L(d.id), p = [m[0] + d.grab[0], m[1] + d.grab[1]];
-  const t = projectOnLeg(l, p), at = geomAt(legGeom(l), t), n = labelNormal(at.d);
-  const off = (p[0] - at.p[0]) * n[0] + (p[1] - at.p[1]) * n[1];
-  l.label.t = Math.round(t * 1000) / 1000;
-  l.label.off = Math.round(clamp(off, -LEG_LABEL_MAX_OFF, LEG_LABEL_MAX_OFF));
+  setLegLabelAt(L(d.id), [m[0] + d.grab[0], m[1] + d.grab[1]]);
+}
+/* the box of a leg label as drawn (an estimate before it is) */
+function legLabelBox(l) {
+  const el = sceneEl && sceneEl.querySelector(`text[data-role="llabel"][data-id="${l.id}"]`);
+  if (el) {
+    try {
+      const b = el.getBBox();
+      if (b.width > 0) return { x0: b.x, y0: b.y, x1: b.x + b.width, y1: b.y + b.height };
+    } catch (_) { /* not laid out */ }
+  }
+  const p = legLabelPos(l), hw = Math.max(10, l.label.text.length * l.label.size * 0.275), hh = l.label.size * 0.6;
+  return { x0: p[0] - hw, y0: p[1] - hh, x1: p[0] + hw, y1: p[1] + hh };
 }
 
 /* a QR / SVD label goes along its cut and away from it, like a leg label */
@@ -366,8 +374,21 @@ function startLegHandle(el, m, screen) {
 function dragAttach(d, m) {
   const l = L(d.id), t = T(d.side === 'a' ? l.a : l.b), key = d.side === 'a' ? 'aoA' : 'aoB';
   let a = angleOf([m[0] - t.x, m[1] - t.y]);
-  if (settings.snap) a = (t.rot || 0) + Math.round((a - (t.rot || 0)) / 15) * 15;
-  const e = edgePoint(t, [Math.cos(a * Math.PI / 180), Math.sin(a * Math.PI / 180)]);
+  // on a straight side the end goes where the pointer is along it (snapping: to the grid, in even steps all the way
+  // to its ends); on a round edge or a corner, towards the pointer from the centre (snapping: 15° steps)
+  const sd = sideAt(t, edgePoint(t, [Math.cos(a * Math.PI / 180), Math.sin(a * Math.PI / 180)]));
+  let e;
+  if (sd) {
+    const s = clamp((m[0] - sd.p[0]) * sd.u[0] + (m[1] - sd.p[1]) * sd.u[1], 0, sd.len);
+    e = settings.snap ? snapOnSide(t, sd, s) : [sd.p[0] + sd.u[0] * s, sd.p[1] + sd.u[1] * s];
+  } else {
+    if (settings.snap) a = (t.rot || 0) + Math.round((a - (t.rot || 0)) / 15) * 15;
+    e = edgePoint(t, [Math.cos(a * Math.PI / 180), Math.sin(a * Math.PI / 180)]);
+    if (settings.snap && sideAt(t, e)) { // the 15° step would jump off this corner: the side nearest the pointer
+      const q = nearestSide(t, m);
+      e = snapOnSide(t, q, q.s);
+    }
+  }
   const r = legAims(l);
   const toward = (r.c || r.tan) ? (d.side === 'a' ? r.ta : r.tb) : d.free || (d.side === 'a' ? r.q1 : r.q0);
   const auto = attachPoint(t, [0, 0], toward);
@@ -849,6 +870,8 @@ function onMove(e) {
       // the middle of a cubic moves ¾ as far as its handles do, and an end on a tensor may slide round the edge as its
       // direction changes, so correct a few times until the middle is where the pointer took it (snapped)
       const l = L(drag.id);
+      if (!drag.pinned) pinLegEnds(l); // the ends stay where they are on their tensors' edges
+      drag.pinned = true;
       let want = [drag.mid0[0] + m[0] - drag.start[0], drag.mid0[1] + m[1] - drag.start[1]];
       if (settings.snap) want = [snapV(want[0]), snapV(want[1])];
       let dx = (want[0] - drag.mid0[0]) * 4 / 3, dy = (want[1] - drag.mid0[1]) * 4 / 3;
@@ -890,7 +913,7 @@ function onMove(e) {
       const t = T(drag.tid), l = L(drag.legId);
       if (!t || !l) { drag = null; svgEl.classList.remove('grabbing', 'dropok'); return; }
       const p = settings.snap ? [snapV(m[0]), snapV(m[1])] : m, v = [p[0] - t.x - l.aoA[0], p[1] - t.y - l.aoA[1]];
-      if (Math.hypot(m[0] - t.x, m[1] - t.y) > Math.max(t.w, t.h) / 2 + 4) l.end = v; // not back into its tensor
+      if (outlineDepth(t, m) < -4) l.end = v; // not back into its tensor
       svgEl.classList.toggle('dropok', !!tensorAt(m, t.id));
       renderCanvas();
       return;
@@ -899,10 +922,16 @@ function onMove(e) {
       // the leg appears once the pointer leaves its tensor; its free end then follows the pointer (snapped)
       const t = T(drag.tid);
       if (!t) return;
-      const p = settings.snap ? [snapV(m[0]), snapV(m[1])] : m, v = [p[0] - t.x, p[1] - t.y];
+      // it runs from where the tensor was pressed (a straight-sided one; a round one from its centre) to the pointer
+      if (!drag.ao) {
+        const s = settings.snap ? [snapV(drag.start[0]), snapV(drag.start[1])] : drag.start;
+        const at = !tensorSides(t).length ? null : [s, drag.start].find(q => outlineDepth(t, q) >= 1);
+        drag.ao = at ? [at[0] - t.x, at[1] - t.y] : [0, 0];
+      }
+      const p = settings.snap ? [snapV(m[0]), snapV(m[1])] : m, v = [p[0] - t.x - drag.ao[0], p[1] - t.y - drag.ao[1]];
       if (!drag.legId) {
-        if (Math.hypot(m[0] - t.x, m[1] - t.y) <= Math.max(t.w, t.h) / 2 + 4) return;
-        const l = addOpenLeg(t.id, norm(v), { len: Math.max(4, Math.hypot(v[0], v[1])) });
+        if (outlineDepth(t, m) > -4) return; // still on (or just outside) its tensor
+        const l = addOpenLeg(t.id, norm(v), { len: Math.max(4, Math.hypot(v[0], v[1])), aoA: drag.ao.slice() });
         drag.legId = l.id;
         sel.clear(); sel.add(l.id);
         svgEl.classList.add('grabbing');

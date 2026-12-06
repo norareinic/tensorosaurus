@@ -171,6 +171,91 @@ function edgePoint(t, d) {
   return [t.x + d[0] * (s || 0), t.y + d[1] * (s || 0)];
 }
 
+/* the point of t's outline nearest to world point p (an anchor: its own point) */
+function nearestOutlinePoint(t, p) {
+  if (isAnchor(t)) return [t.x, t.y];
+  const poly = localOutline(t), P = toLocalVec(t, [p[0] - t.x, p[1] - t.y]);
+  let best = null, bd = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[j], b = poly[i], e = [b[0] - a[0], b[1] - a[1]], L2 = e[0] * e[0] + e[1] * e[1] || 1;
+    const u = clamp(((P[0] - a[0]) * e[0] + (P[1] - a[1]) * e[1]) / L2, 0, 1), q = [a[0] + u * e[0], a[1] + u * e[1]];
+    const d = Math.hypot(P[0] - q[0], P[1] - q[1]);
+    if (d < bd) { bd = d; best = q; }
+  }
+  return best ? tensorXf(t)(best[0], best[1]) : [t.x, t.y];
+}
+/* the straight sides of a tensor's outline in world coordinates (without the rounded corners): {p, q, u, n} with u the
+   unit direction p -> q and n the outward normal. Round shapes (circle, dot) and anchors have none */
+function tensorSides(t) {
+  const def = getShapeDef(t.shape);
+  if (def.anchor || def.ellipse) return [];
+  const xf = tensorXf(t), segs = [];
+  let start = null, prev = null;
+  for (const c of def.cmds(t.w, t.h)) {
+    if (c[0] === 'M') { start = prev = [c[1], c[2]]; }
+    else if (c[0] === 'L') { segs.push([prev, [c[1], c[2]]]); prev = [c[1], c[2]]; }
+    else if (c[0] === 'C') prev = [c[5], c[6]];
+    else if (c[0] === 'Z' && prev && start) segs.push([prev, start]);
+  }
+  const out = [];
+  for (const [a, b] of segs) {
+    const p = xf(a[0], a[1]), q = xf(b[0], b[1]), len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (len < 1e-6) continue;
+    const u = [(q[0] - p[0]) / len, (q[1] - p[1]) / len];
+    let n = [-u[1], u[0]];
+    if ((p[0] + q[0]) / 2 * n[0] - t.x * n[0] + (p[1] + q[1]) / 2 * n[1] - t.y * n[1] < 0) n = [-n[0], -n[1]];
+    out.push({ p, q, u, n, len });
+  }
+  return out;
+}
+/* the straight side point p lies on (within tol pt), with s = how far along it p is; null on a corner or round edge */
+function sideAt(t, p, tol = 0.75) {
+  let best = null;
+  for (const sd of tensorSides(t)) {
+    const s = (p[0] - sd.p[0]) * sd.u[0] + (p[1] - sd.p[1]) * sd.u[1];
+    if (s < -tol || s > sd.len + tol) continue;
+    const off = Math.abs((p[0] - sd.p[0]) * sd.n[0] + (p[1] - sd.p[1]) * sd.n[1]);
+    if (off <= tol && (!best || off < best.off)) best = { ...sd, s: clamp(s, 0, sd.len), off };
+  }
+  return best;
+}
+/* a point on a straight side snapped to the grid along it: a side along x or y takes the grid's own lines (so legs
+   on different tensors line up), a slanted one steps of SNAP from where the centre faces it; within the side */
+function snapSideS(t, sd, s) {
+  const axis = Math.abs(sd.u[0]) > 1 - 1e-6 ? 0 : Math.abs(sd.u[1]) > 1 - 1e-6 ? 1 : -1;
+  if (axis >= 0) {
+    const v = sd.p[axis] + sd.u[axis] * s, w = snapV(v);
+    s += (w - v) * sd.u[axis];
+  } else {
+    const c = (t.x - sd.p[0]) * sd.u[0] + (t.y - sd.p[1]) * sd.u[1];
+    s = c + Math.round((s - c) / SNAP) * SNAP;
+  }
+  return clamp(s, 0, sd.len);
+}
+function snapOnSide(t, sd, s) {
+  s = snapSideS(t, sd, s);
+  return [sd.p[0] + sd.u[0] * s, sd.p[1] + sd.u[1] * s];
+}
+/* the straight side of t nearest to point p, with s = where p projects onto it (null for round shapes) */
+function nearestSide(t, p) {
+  let best = null;
+  for (const sd of tensorSides(t)) {
+    const s = clamp((p[0] - sd.p[0]) * sd.u[0] + (p[1] - sd.p[1]) * sd.u[1], 0, sd.len);
+    const dist = Math.hypot(p[0] - sd.p[0] - sd.u[0] * s, p[1] - sd.p[1] - sd.u[1] * s);
+    if (!best || dist < best.dist) best = { ...sd, s, dist };
+  }
+  return best;
+}
+/* the aim offset (from t's centre) of a leg that leaves side sd at s straight out (along sd.n): a point inside on
+   the normal there, on the line through the centre parallel to the side when that is inside, else just inside */
+function sideAim(t, sd, s) {
+  const P = [sd.p[0] + sd.u[0] * s, sd.p[1] + sd.u[1] * s];
+  const k = (P[0] - t.x) * sd.n[0] + (P[1] - t.y) * sd.n[1];
+  let q = [P[0] - sd.n[0] * k, P[1] - sd.n[1] * k];
+  if (k < 3 || outlineDepth(t, q) < 1) q = [P[0] - sd.n[0] * 3, P[1] - sd.n[1] * 3];
+  return [q[0] - t.x, q[1] - t.y];
+}
+
 /* sidebar picture of a shape. All icons share one edge width, as thick as the circle icon's
    (a 4 pt edge on a 48 pt circle drawn 24 px wide) so they look alike. */
 const ICON_EDGE = 2;

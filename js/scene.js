@@ -99,7 +99,7 @@ function buildScene(filter, forExport) {
   // contract boxes go below everything else
   for (const b of state.boxes) {
     if (!inc('boxes', b.id) || b.pts.length < 3) continue;
-    items.push({ kind: 'path', id: b.id, role: 'box', cmds: boxCmds(b), fill: paleOf(b.color), stroke: b.stroke || BOX_EDGE, sw: b.sw, dash: BOX_DASH.map(v => v * b.sw / BOX_SW) });
+    items.push({ kind: 'path', id: b.id, role: 'box', cmds: boxCmds(b), fill: b.color === 'none' ? 'none' : paleOf(b.color), stroke: b.stroke || BOX_EDGE, sw: b.sw, dash: BOX_DASH.map(v => v * b.sw / BOX_SW) });
   }
 
   for (const l of state.legs) {
@@ -117,7 +117,7 @@ function buildScene(filter, forExport) {
   for (const w of state.lines) if (inc('lines', w.id)) items.push(...lineItems(w));
   for (const t of state.tensors) {
     if (!inc('tensors', t.id) || !t.label || !t.label.text) continue;
-    items.push({ kind: 'text', id: t.id, role: 'tlabel', x: t.x, y: t.y, size: t.label.size, color: t.label.color || autoTextColor(t.fill), runs: parseRich(t.label.text) });
+    items.push({ kind: 'text', id: t.id, role: 'tlabel', x: t.x, y: t.y, size: t.label.size, color: t.label.color || 'black', runs: parseRich(t.label.text) });
   }
   for (const l of state.legs) {
     if (!inc('legs', l.id) || !l.label || !l.label.text) continue;
@@ -152,7 +152,9 @@ function itemSVG(it, editor) {
     const da = it.dash ? ` stroke-dasharray="${it.dash.map(r2).join(' ')}"` : '';
     const stroke = it.stroke && it.stroke !== 'none' && it.sw > 0 ? ` stroke="${it.stroke}" stroke-width="${r2(it.sw)}" stroke-linecap="round" stroke-linejoin="round"${da}` : '';
     const data = editor ? ` data-id="${it.id}" data-role="${it.role}"` : '';
-    let s = `<path d="${d}" fill="${it.fill || 'none'}"${stroke}${data}/>`;
+    // a contract box without a fill still takes clicks all over, like a filled one (in the editor only)
+    const all = editor && it.role === 'box' && (!it.fill || it.fill === 'none') ? ' pointer-events="all"' : '';
+    let s = `<path d="${d}" fill="${it.fill || 'none'}"${stroke}${data}${all}/>`;
     if (editor && it.role === 'line') s += `<path d="${d}" class="hit" data-id="${it.id}" data-role="line"/>`;
     if (editor && it.role === 'leg') {
       s += `<path d="${d}" class="hit" data-id="${it.id}" data-role="leg"/>`;

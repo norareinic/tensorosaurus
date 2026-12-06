@@ -47,14 +47,6 @@ function colorToRGB(c) {
   const h = colorToHex(c);
   return [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
 }
-function luminance(c) {
-  const [r, g, b] = colorToRGB(c).map(v => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-function autoTextColor(fill) {
-  if (!fill || fill === 'none') return '#000000';
-  return luminance(fill) < 0.36 ? '#ffffff' : '#000000';
-}
 function sameColor(a, b) {
   if (a === b) return true;
   if (!a || !b || a === 'none' || b === 'none') return false;

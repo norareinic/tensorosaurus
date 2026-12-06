@@ -165,9 +165,9 @@ function initKeys() {
     if (k === '0' || k === 'f') { fitView(); return; }
     if (k === '=' || k === '+') { zoomCenter(1.25); return; }
     if (k === '-') { zoomCenter(0.8); return; }
-    // Enter with legs in the selection (when Level is offered): level them; otherwise, like T, type the text
+    // Enter with legs in the selection (when Level is offered): level them; T types the text (Enter does not)
     if (e.key === 'Enter' && selLegs().length) { e.preventDefault(); ACTIONS.level(); commit(); refreshAll(); return; }
-    if (k === 't' || e.key === 'Enter') { if (sel.size) { e.preventDefault(); focusTextField(); } return; }
+    if (k === 't') { if (sel.size) { e.preventDefault(); focusTextField(); } return; }
     // W A S D: a leg up / left / down / right on each selected tensor
     const wasd = { w: 'n', a: 'w', s: 's', d: 'e' };
     if (wasd[k] && selTensors().some(t => !isAnchor(t))) { e.preventDefault(); ACTIONS.addLeg({ dataset: { dir: wasd[k] } }); commit(); refreshAll(); return; }

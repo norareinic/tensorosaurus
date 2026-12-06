@@ -157,11 +157,11 @@ function addTensor(props = {}) {
   const t = {
     id: uid('t'), x: 0, y: 0, shape, w: def.w, h: def.h, rot: 0, fh: false, fv: false,
     fill: settings.newFill, stroke: settings.edge, sw: settings.edgeW,
-    label: { text: '', size: FONT_SIZE, color: null }
+    label: { text: '', size: FONT_SIZE, color: 'black' } // text is black unless given a colour (never automatic)
   };
   if (shape === 'dot') { t.fill = 'black'; t.stroke = 'none'; }
   Object.assign(t, props);
-  if (props.label) t.label = Object.assign({ text: '', size: FONT_SIZE, color: null }, props.label);
+  if (props.label) t.label = Object.assign({ text: '', size: FONT_SIZE, color: 'black' }, props.label);
   state.tensors.push(t);
   return t;
 }
@@ -675,6 +675,22 @@ function toHandles(l) {
   l.tan = [n0 > 1e-9 ? [d0[0] / n0, d0[1] / n0] : along, n1 > 1e-9 ? [d1[0] / n1, d1[1] / n1] : [-along[0], -along[1]]];
   l.hk = [n0, n1]; l.bend = 0;
 }
+/* pin a leg's ends on its tensors' edges where they are now (hand-set handles first, so its shape stays): then
+   reshaping it (the middle handle) no longer slides them round the edge. Anchor points are fixed already */
+function pinLegEnds(l) {
+  toHandles(l);
+  const g = legGeom(l);
+  if (!g) return;
+  for (const [id, key, p] of [[l.a, 'aoA', g.p0], [l.b, 'aoB', g.p1]]) {
+    const t = id && T(id);
+    if (!t || isAnchor(t)) continue;
+    const v = [p[0] - t.x, p[1] - t.y];
+    if (Math.hypot(v[0], v[1]) < 1e-6) continue;
+    // an open leg's free end is kept relative to its aim point: it stays where it is
+    if (key === 'aoA' && !l.b) l.end = [l.end[0] - (v[0] - l.aoA[0]), l.end[1] - (v[1] - l.aoA[1])];
+    l[key] = v;
+  }
+}
 /* drag a handle ('a': at the tensor end, 'b': at the other end) to point m: the leg leaves that end towards m, and
    the handle ends at m. An end that is not pinned leaves its tensor on the line from its aim point (the centre, or
    its lane) towards m, so aim at m from there first; then the end sits on that line and the handle reaches m */
@@ -699,13 +715,6 @@ function loopReach(A, p0, p1, u, v) {
   const mid = ((p0[0] + p1[0]) / 2 - A.x) * o.m[0] + ((p0[1] + p1[1]) / 2 - A.y) * o.m[1];
   return Math.max(LANE_GAP, (e + LEG_OUT - mid) / (0.75 * o.n / 2)); // the tip is mid + ¾ k (u + v) / 2
 }
-/* handle length that puts a loop's tip at point m (dragging its middle handle) */
-function loopReachTo(l, m) {
-  const g = legGeom(l), o = loopDir(l.tan[0], l.tan[1]);
-  if (!o) return l.bend;
-  const along = (m[0] - (g.p0[0] + g.p1[0]) / 2) * o.m[0] + (m[1] - (g.p0[1] + g.p1[1]) / 2) * o.m[1];
-  return Math.max(LANE_GAP, Math.round(along / (0.75 * o.n / 2)));
-}
 function geomAt(g, t) {
   if (g.k) return { p: cubicAt(g.p0, g.k[0], g.k[1], g.p1, t), d: norm(cubicTan(g.p0, g.k[0], g.k[1], g.p1, t)) };
   if (g.c) return { p: quadAt(g.p0, g.c, g.p1, t), d: norm(quadTan(g.p0, g.c, g.p1, t)) };
@@ -724,12 +733,25 @@ function lineLabelPos(w, g = lineGeom(w)) {
   const { p, d } = geomAt(g, w.lt == null ? 0.5 : w.lt), n = labelNormal(d), off = cutLabelOff(w);
   return [p[0] + n[0] * off, p[1] + n[1] * off];
 }
+/* put leg l's label as near point p as it may go: along the leg (projectOnLeg's range), at most
+   LEG_LABEL_MAX_OFF off it */
+function setLegLabelAt(l, p) {
+  const t = projectOnLeg(l, p), at = geomAt(legGeom(l), t), n = labelNormal(at.d);
+  const off = (p[0] - at.p[0]) * n[0] + (p[1] - at.p[1]) * n[1];
+  l.label.t = Math.round(t * 1000) / 1000;
+  l.label.off = Math.round(clamp(off, -LEG_LABEL_MAX_OFF, LEG_LABEL_MAX_OFF));
+}
 function legLabelPos(l, g = legGeom(l)) {
   const { p, d } = geomAt(g, l.label.t);
   const n = labelNormal(d);
   return [p[0] + n[0] * l.label.off, p[1] + n[1] * l.label.off];
 }
-function projectOnLeg(l, m) { return projectOnGeom(legGeom(l), m, l.b ? 1 : 1.4); }
+/* where along leg l point m is (its label's t): a link from end to end; a straight open leg also up to
+   LEG_LABEL_MAX_OFF past its free end, as far as a label may go to the side */
+function projectOnLeg(l, m) {
+  const g = legGeom(l);
+  return projectOnGeom(g, m, l.b ? 1 : 1 + LEG_LABEL_MAX_OFF / Math.max(1, Math.hypot(g.p1[0] - g.p0[0], g.p1[1] - g.p0[1])));
+}
 /* the nearest point to m on a leg's or free line's geometry, as its parameter t (straight: up to tmax) */
 function projectOnGeom(g, m, tmax = 1) {
   if (!g.c && !g.k) {
@@ -864,8 +886,101 @@ function pickLanes(want, occupied) {
   return out;
 }
 const angleOf = v => Math.atan2(v[1], v[0]) * 180 / Math.PI;
-/* links: straight, side by side between the same two tensors, around the links that are not being moved */
-function levelLinks(ids) {
+/* where a link can leave tensor t at a right angle to its edge: a round tensor anywhere from its centre ('round');
+   a straight side straight out of it ('side'); a corner (the rounded meeting of two sides, a triangle's tip) in any
+   direction between its two sides' outward normals ('corner', from a point just inside it) */
+function emitters(t) {
+  if (isAnchor(t)) return [];
+  const sides = tensorSides(t);
+  if (!sides.length) return [{ kind: 'round', c: [t.x, t.y] }];
+  const out = sides.map(sd => ({ kind: 'side', sd }));
+  sides.forEach((s1, i) => {
+    const s2 = sides[(i + 1) % sides.length], den = s1.u[0] * s2.u[1] - s1.u[1] * s2.u[0];
+    if (Math.abs(den) < 1e-9) return;
+    const w = [s2.p[0] - s1.q[0], s2.p[1] - s1.q[1]], k = (w[0] * s2.u[1] - w[1] * s2.u[0]) / den;
+    const V = [s1.q[0] + s1.u[0] * k, s1.q[1] + s1.u[1] * k]; // where the two sides' lines meet
+    const bis = norm([-(s1.n[0] + s2.n[0]), -(s1.n[1] + s2.n[1])]), r = Math.hypot(w[0], w[1]) + 3;
+    const c = [V[0] + bis[0] * r, V[1] + bis[1] * r];
+    if (outlineDepth(t, c) >= 1) out.push({ kind: 'corner', c, n1: s1.n, n2: s2.n });
+  });
+  return out;
+}
+/* is direction d strictly inside a corner's range (between its two normals, not along either: that is a side's) */
+function inCorner(e, d) {
+  const ang = (v, w) => Math.acos(clamp(v[0] * w[0] + v[1] * w[1], -1, 1));
+  const a1 = ang(d, e.n1), a2 = ang(d, e.n2), span = ang(e.n1, e.n2), tol = Math.PI / 180;
+  return a1 > tol && a2 > tol && a1 + a2 <= span + 1e-6;
+}
+/* the line a link takes leaving emitter ea of tensor ta and eb of tb at a right angle to both, or null:
+   { qa, qb, u } with qa / qb the aim points (inside the tensors) and u the sideways direction for lanes;
+   place(off) gives the aim points of a lane off to the side */
+function emitterLine(ta, ea, tb, eb, mid) {
+  const dot = (v, w) => v[0] * w[0] + v[1] * w[1], sub = (v, w) => [v[0] - w[0], v[1] - w[1]];
+  const flip = r => r && { u: r.u, place: off => { const [x, y] = r.place(off); return [y, x]; } };
+  const pointOf = e => e.kind === 'round' || e.kind === 'corner' ? e.c : null;
+  if (ea.kind === 'side' && eb.kind !== 'side') return flip(emitterLine(tb, eb, ta, ea, mid));
+  if (ea.kind === 'side' && eb.kind === 'side') {
+    const sa = ea.sd, sb = eb.sd;
+    if (Math.abs(dot(sa.n, sb.n) + 1) > 1e-3 || dot(sub(sb.p, sa.p), sa.n) < 1) return null; // not facing
+    const u = sa.u, b0 = dot(sub(sb.p, sa.p), u), b1 = dot(sub(sb.q, sa.p), u);
+    const lo = Math.max(0, Math.min(b0, b1)), hi = Math.min(sa.len, Math.max(b0, b1));
+    if (lo > hi) return null; // they do not overlap
+    let s = clamp(dot(sub(mid, sa.p), u), lo, hi);
+    if (settings.snap) { const t = snapSideS(ta, sa, s); if (t >= lo - 1e-6 && t <= hi + 1e-6) s = t; }
+    return { u, place: off => {
+      const sA = clamp(s + off, 0, sa.len), P = [sa.p[0] + u[0] * sA, sa.p[1] + u[1] * sA];
+      return [sideAim(ta, sa, sA), sideAim(tb, sb, clamp(dot(sub(P, sb.p), sb.u), 0, sb.len))];
+    } };
+  }
+  const c = pointOf(ea);
+  if (eb.kind === 'side') { // a point (round centre or corner) straight in front of a side
+    const sd = eb.sd;
+    if (ea.kind === 'corner' && !inCorner(ea, [-sd.n[0], -sd.n[1]])) return null;
+    if (dot(sub(c, sd.p), sd.n) < 1) return null; // not in front of it
+    const s0 = dot(sub(c, sd.p), sd.u);
+    if (s0 < 0 || s0 > sd.len) return null; // beyond its ends
+    const u = sd.u;
+    return { u, place: off => [[c[0] + u[0] * off - ta.x, c[1] + u[1] * off - ta.y], sideAim(tb, sd, clamp(s0 + off, 0, sd.len))] };
+  }
+  const c2 = pointOf(eb), d = norm(sub(c2, c)); // two points: the line between them
+  if (ea.kind === 'round' && eb.kind === 'round') return null; // two round tensors: the centre line, as always
+  if (ea.kind === 'corner' && !inCorner(ea, d)) return null;
+  if (eb.kind === 'corner' && !inCorner(eb, [-d[0], -d[1]])) return null;
+  const u = [-d[1], d[0]];
+  return { u, place: off => [[c[0] + u[0] * off - ta.x, c[1] + u[1] * off - ta.y], [c2[0] + u[0] * off - tb.x, c2[1] + u[1] * off - tb.y]] };
+}
+/* links between a and b leaving both at a right angle to their edge, where a straight side or a corner is
+   involved (emitters): of the lines that do, the one nearest the link now (sides before corners when equal).
+   Side by side LANE_GAP apart, around the links not being moved. false: no such line (two round tensors, nothing
+   facing), so the centres are used as before */
+function levelLinksSquare(a, b, ls, moving, from) {
+  const ref = ls[0], g0 = legGeom(ref);
+  if (!g0) return false;
+  const mid = geomAt(g0, 0.5).p, dot = (v, w) => v[0] * w[0] + v[1] * w[1];
+  let best = null;
+  for (const ea of emitters(a)) for (const eb of emitters(b)) {
+    const r = emitterLine(a, ea, b, eb, mid);
+    if (!r) continue;
+    const [ao, bo] = r.place(0), qa = [a.x + ao[0], a.y + ao[1]], qb = [b.x + bo[0], b.y + bo[1]];
+    const dl = norm([qb[0] - qa[0], qb[1] - qa[1]]);
+    const score = Math.abs((mid[0] - qa[0]) * -dl[1] + (mid[1] - qa[1]) * dl[0]) + (ea.kind === 'corner') + (eb.kind === 'corner');
+    if (!best || score < best.score - 1e-9) best = { ...r, score, base: qa };
+  }
+  if (!best) return false;
+  const off = l => { const g = legGeom(l), p = (from && from.get(l.id)) || (g && geomAt(g, 0.5).p); return p ? dot([p[0] - best.base[0], p[1] - best.base[1]], best.u) : 0; };
+  const fixed = linksBetween(a.id, b.id).filter(l => !moving.has(l.id) && !isLoop(l)).map(off);
+  const lanes = pickLanes(ls.map(off), fixed);
+  ls.forEach((l, i) => {
+    const [ao, bo] = best.place(lanes[i]);
+    l.aoA = (l.a === a.id ? ao : bo).slice(); l.aoB = (l.a === a.id ? bo : ao).slice();
+    l.bend = 0; l.tan = null; l.hk = null;
+  });
+  return true;
+}
+/* links: straight, side by side between the same two tensors, around the links that are not being moved.
+   from (optional): id → a point the link should lean towards (Contract: where it left the tensor it came from);
+   otherwise its middle */
+function levelLinks(ids, from) {
   const set = new Set(ids), groups = new Map();
   for (const l of state.legs) {
     if (!l.b || !set.has(l.id) || isLoop(l)) continue; // a loop keeps its shape
@@ -875,10 +990,11 @@ function levelLinks(ids) {
   }
   for (const [k, ls] of groups) {
     const [a, b] = k.split(' ').map(T);
+    if (levelLinksSquare(a, b, ls, set, from)) continue;
     const len = Math.hypot(b.x - a.x, b.y - a.y);
     if (len < 1e-6) { ls.forEach(l => { l.bend = 0; l.tan = null; l.hk = null; }); continue; }
     const u = [(b.x - a.x) / len, (b.y - a.y) / len], n = [-u[1], u[0]], mid = [(a.x + b.x) / 2, (a.y + b.y) / 2];
-    const off = l => { const p = geomAt(legGeom(l), 0.5).p; return (p[0] - mid[0]) * n[0] + (p[1] - mid[1]) * n[1]; };
+    const off = l => { const p = (from && from.get(l.id)) || geomAt(legGeom(l), 0.5).p; return (p[0] - mid[0]) * n[0] + (p[1] - mid[1]) * n[1]; };
     const fixed = linksBetween(a.id, b.id).filter(l => !set.has(l.id)).map(off);
     const lanes = pickLanes(ls.map(off), fixed);
     ls.forEach((l, i) => {
@@ -937,7 +1053,20 @@ function levelOpenLegs(ids, sideOf = null) {
       const a = angleOf(l.end);
       return dirs.every(o => o.id === l.id || Math.abs((((o.a - a) % 360) + 540) % 360 - 180) >= 22.5);
     };
+    const onSides = new Map(); // straight sides: side index -> legs leaving it about straight out
+    const sides = tensorSides(t), COS_SIDE = Math.cos(22.5 * Math.PI / 180);
     for (const l of ls) {
+      // on a straight side and within 22.5° of straight out of it: straight out, where it leaves now (Contract's
+      // legs are placed by where they came from, below)
+      if (sides.length && !(sideOf && sideOf.has(l.id))) {
+        const g = legGeom(l), sd = g && nearestSide(t, g.p0), d = g && norm([g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]]);
+        if (sd && sd.dist < 1 && d[0] * sd.n[0] + d[1] * sd.n[1] >= COS_SIDE) {
+          const i = sides.findIndex(q => Math.hypot(q.p[0] - sd.p[0], q.p[1] - sd.p[1]) < 1e-6);
+          if (!onSides.has(i)) onSides.set(i, []);
+          onSides.get(i).push({ l, s: sd.s });
+          continue;
+        }
+      }
       // one already pointing out from the centre, with no other leg close to its direction, keeps its angle: just
       // straight, standard length (not when Contract places it by where it came from)
       if (Math.hypot(l.aoA[0], l.aoA[1]) < 1e-6 && Math.hypot(l.end[0], l.end[1]) > 1e-6 && !(sideOf && sideOf.has(l.id)) && alone(l)) {
@@ -978,7 +1107,37 @@ function levelOpenLegs(ids, sideOf = null) {
         l.end = [d[0] * len, d[1] * len];
       });
     }
+    for (const [i, group] of onSides) placeOnSide(t, sides[i], group, new Set(ls.map(l => l.id)));
   }
+}
+/* open legs straight out of one straight side of t, each near where it leaves now (on the grid when snapping),
+   LANE_GAP from each other and from the legs not being moved that leave the same side */
+function placeOnSide(t, sd, group, moving) {
+  const taken = [];
+  for (const q of state.legs) {
+    if (moving.has(q.id) || (q.a !== t.id && q.b !== t.id)) continue;
+    const g = legGeom(q); if (!g) continue;
+    for (const p of q.a === t.id && q.b === t.id ? [g.p0, g.p1] : [q.a === t.id ? g.p0 : g.p1]) {
+      const hit = sideAt(t, p, 1);
+      if (hit && Math.hypot(hit.p[0] - sd.p[0], hit.p[1] - sd.p[1]) < 1e-6) taken.push(hit.s);
+    }
+  }
+  const step = settings.snap ? SNAP : LANE_GAP / 2;
+  group.map(x => ({ ...x, want: settings.snap ? snapSideS(t, sd, x.s) : x.s }))
+    .sort((x, y) => x.want - y.want)
+    .forEach(({ l, want }) => {
+      let s = want;
+      for (let k = 0; k <= 2 * Math.ceil(sd.len / step) + 2; k++) {
+        const c = want + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * step; // want, +1, −1, +2, −2 … steps
+        if (c < -1e-6 || c > sd.len + 1e-6) continue;
+        if (taken.every(o => Math.abs(o - c) >= LANE_GAP - 1e-6)) { s = c; break; }
+      }
+      taken.push(s);
+      const ao = sideAim(t, sd, s), q0 = [t.x + ao[0], t.y + ao[1]];
+      const len = (outlineExit(t, q0, sd.n) || 0) + LEG_OUT;
+      l.aoA = ao; l.bend = 0; l.tan = null; l.hk = null;
+      l.end = [sd.n[0] * len, sd.n[1] * len];
+    });
 }
 function levelLegs(ids) { levelLinks(ids); levelOpenLegs(ids); }
 /* straighten bent legs; links move into a free lane next to the straight ones already there */
@@ -1087,7 +1246,7 @@ function contractViaLeg(lid, tid) {
 function connectChain(tids) {
   const ts = tids.map(T).filter(Boolean);
   const made = [];
-  for (let i = 0; i + 1 < ts.length; i++) made.push(straightLink(addLink(ts[i].id, ts[i + 1].id)));
+  for (let i = 0; i + 1 < ts.length; i++) made.push(straightLink(addLink(ts[i].id, ts[i + 1].id), true));
   return made;
 }
 /* directions for a loop joining open legs l1 and l2 (leaving along dA and dB) on one tensor: legs more than 90°
@@ -1119,11 +1278,12 @@ function loopTan(l1, l2, dA, dB) {
   }
   return [norm([dA[0] + m[0] * w, dA[1] + m[1] * w]), norm([dB[0] + m[0] * w, dB[1] + m[1] * w])];
 }
-/* a new contraction leg is straight; next to links already between the same tensors it takes a free lane */
-function straightLink(l) {
+/* a new contraction leg is straight; next to links already between the same tensors it takes a free lane.
+   square (Connect): placed as Level does, straight out of a side it meets where it can */
+function straightLink(l, square = false) {
   if (!l) return l;
   l.bend = 0; l.tan = null; l.hk = null;
-  if (linksBetween(l.a, l.b).length > 1) levelLinks([l.id]);
+  if (square || linksBetween(l.a, l.b).length > 1) levelLinks([l.id]);
   return avoidClash(l);
 }
 /* a straight link that would run through another tensor or along another link is bent round them:
@@ -1239,16 +1399,27 @@ function mergeTensors(tids, keepId) {
   for (const l of [...state.legs]) {
     if (all.has(l.a) && l.b && all.has(l.b) && l.a !== l.b) { state.legs = state.legs.filter(x => x !== l); continue; } // loops stay
     if (gone.has(l.a)) {
-      if (!l.b) { const G = T(l.a), d = norm(l.end); l.end = [d[0] * 48, d[1] * 48]; movedOpen.push(l.id); cameFrom.set(l.id, [G.x, G.y]); }
-      else movedLinks.push(l.id);
+      if (!l.b) {
+        // it leans towards where its tensor was: the nearest point of that tensor's outline, seen from K. It keeps its
+        // direction, unless that would take it out of K on the far side (e.g. it pointed towards K): then it is
+        // mirrored back to that side
+        const G = T(l.a), P = nearestOutlinePoint(G, [K.x, K.y]), f = [P[0] - K.x, P[1] - K.y], fl = Math.hypot(f[0], f[1]);
+        let d = norm(l.end);
+        if (fl > 1e-6) {
+          const fu = [f[0] / fl, f[1] / fl], k = d[0] * fu[0] + d[1] * fu[1];
+          if (k < -0.2) d = norm([d[0] - 2 * k * fu[0], d[1] - 2 * k * fu[1]]);
+        }
+        l.end = [d[0] * 48, d[1] * 48]; movedOpen.push(l.id); cameFrom.set(l.id, fl > 1e-6 ? P : [G.x, G.y]);
+      }
+      else { movedLinks.push(l.id); cameFrom.set(l.id, legGeom(l).p0); } // a link leans to where it left its tensor
       l.aoA = [0, 0]; l.a = K.id;
     }
-    if (l.b && gone.has(l.b)) { l.aoB = [0, 0]; l.b = K.id; movedLinks.push(l.id); }
+    if (l.b && gone.has(l.b)) { cameFrom.set(l.id, legGeom(l).p1); l.aoB = [0, 0]; l.b = K.id; movedLinks.push(l.id); }
   }
   state.tensors = state.tensors.filter(t => !gone.has(t.id));
   if (K.label) K.label.text = ''; // a new tensor: it starts without the old names
   levelOpenLegs(movedOpen, cameFrom); // on the side of the kept tensor where they came from
-  levelLinks(movedLinks.filter(id => { const l = L(id); return l && !l.bend && linksBetween(l.a, l.b).length > 1; }));
+  levelLinks(movedLinks.filter(id => { const l = L(id); return l && !l.bend && linksBetween(l.a, l.b).length > 1; }), cameFrom);
   [...new Set(movedLinks)].forEach(id => avoidClash(L(id))); // none runs through a tensor or along another link
   cleanSel();
   return K;
@@ -1312,31 +1483,88 @@ function tensorBox(t) {
   }
   return { x0, y0, x1, y1 };
 }
-/* how: left | hcenter | right | top | vcenter | bottom (to the selection's outline), dh | dv (even spacing) */
-function alignTensors(tids, how) {
-  const ts = tids.map(T).filter(Boolean);
-  if (ts.length < 2) return;
-  const bs = new Map(ts.map(t => [t, tensorBox(t)]));
-  const all = [...bs.values()];
+/* how: left | hcenter | right | top | vcenter | bottom (to the selection's outline), dh | dv (even spacing).
+   items: [{ box: {x0, y0, x1, y1}, move(dx, dy) }] */
+function alignBoxes(items, how) {
+  if (items.length < 2) return;
+  const all = items.map(it => it.box);
   const X0 = Math.min(...all.map(b => b.x0)), X1 = Math.max(...all.map(b => b.x1));
   const Y0 = Math.min(...all.map(b => b.y0)), Y1 = Math.max(...all.map(b => b.y1));
-  for (const [t, b] of bs) {
-    if (how === 'left') t.x += X0 - b.x0;
-    if (how === 'right') t.x += X1 - b.x1;
-    if (how === 'hcenter') t.x += (X0 + X1) / 2 - (b.x0 + b.x1) / 2;
-    if (how === 'top') t.y += Y0 - b.y0;
-    if (how === 'bottom') t.y += Y1 - b.y1;
-    if (how === 'vcenter') t.y += (Y0 + Y1) / 2 - (b.y0 + b.y1) / 2;
+  for (const { box: b, move } of items) {
+    if (how === 'left') move(X0 - b.x0, 0);
+    if (how === 'right') move(X1 - b.x1, 0);
+    if (how === 'hcenter') move((X0 + X1) / 2 - (b.x0 + b.x1) / 2, 0);
+    if (how === 'top') move(0, Y0 - b.y0);
+    if (how === 'bottom') move(0, Y1 - b.y1);
+    if (how === 'vcenter') move(0, (Y0 + Y1) / 2 - (b.y0 + b.y1) / 2);
   }
   if (how === 'dh' || how === 'dv') {
     // equal gaps between neighbours; the outermost two stay where they are
     const [lo, hi] = how === 'dh' ? ['x0', 'x1'] : ['y0', 'y1'];
-    const k = how === 'dh' ? 'x' : 'y';
-    const order = ts.slice().sort((a, b) => (bs.get(a)[lo] + bs.get(a)[hi]) - (bs.get(b)[lo] + bs.get(b)[hi]));
-    const first = bs.get(order[0]), last = bs.get(order[order.length - 1]);
-    const sizes = order.map(t => bs.get(t)[hi] - bs.get(t)[lo]);
+    const order = items.slice().sort((a, b) => (a.box[lo] + a.box[hi]) - (b.box[lo] + b.box[hi]));
+    const first = order[0].box, last = order[order.length - 1].box;
+    const sizes = order.map(it => it.box[hi] - it.box[lo]);
     const gap = (last[hi] - first[lo] - sizes.reduce((s, v) => s + v, 0)) / (order.length - 1);
     let pos = first[lo];
-    order.forEach((t, i) => { t[k] += pos - bs.get(t)[lo]; pos += sizes[i] + gap; });
+    order.forEach((it, i) => { const d = pos - it.box[lo]; it.move(how === 'dh' ? d : 0, how === 'dh' ? 0 : d); pos += sizes[i] + gap; });
   }
+}
+/* line up the selected tensors (their legs go with them), free texts, lines, arrows and QR / SVD cuts together,
+   each by its drawn box. Contract boxes are not lined up (for now) */
+function alignSelection(how) {
+  const shift = (p, dx, dy) => [p[0] + dx, p[1] + dy];
+  const ptsBox = ps => ({ x0: Math.min(...ps.map(p => p[0])), x1: Math.max(...ps.map(p => p[0])), y0: Math.min(...ps.map(p => p[1])), y1: Math.max(...ps.map(p => p[1])) });
+  const items = [
+    ...selTensors().map(t => ({ box: tensorBox(t), move: (dx, dy) => { t.x += dx; t.y += dy; } })),
+    ...selTexts().map(x => ({ box: textWorldBox(x), move: (dx, dy) => { x.x += dx; x.y += dy; } })),
+    ...selLines().map(w => {
+      const g = lineGeom(w), ps = [];
+      for (let i = 0; i <= 24; i++) ps.push(geomAt(g, i / 24).p);
+      return { box: ptsBox(ps), move: (dx, dy) => { w.p0 = shift(w.p0, dx, dy); w.p1 = shift(w.p1, dx, dy); } };
+    })
+  ];
+  alignBoxes(items, how);
+}
+/* the world box of a free text as drawn (its turn included) */
+function textWorldBox(x) {
+  const b = textBox(x), a = (x.rot || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  const pts = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => {
+    const u = b.cx + i * b.hw, v = b.cy + j * b.hh;
+    return [x.x + u * c - v * s, x.y + u * s + v * c];
+  });
+  return { x0: Math.min(...pts.map(p => p[0])), x1: Math.max(...pts.map(p => p[0])), y0: Math.min(...pts.map(p => p[1])), y1: Math.max(...pts.map(p => p[1])) };
+}
+/* line up the labels of legs ids by the box of what they show, like alignTexts; each label only goes where it may
+   (along its leg, near it), so this lines them up as far as their legs allow */
+function alignLegLabels(ids, how) {
+  alignBoxes(ids.map(L).filter(l => l && l.label.text).map(l => ({ box: legLabelBox(l), move: (dx, dy) => {
+    const p = legLabelPos(l); setLegLabelAt(l, [p[0] + dx, p[1] + dy]);
+  } })), how);
+}
+/* put leg l's label beside it on side dir ('left' | 'right' | 'top' | 'bottom'): centred across that way on the
+   leg's middle (left / right: at its height; top / bottom: below / above it), then pushed out that way until its box
+   is LABEL_GAP clear of the line along the whole box. So left of an upright or slanted leg is beside its middle,
+   below a leg hanging down is under its end, left of a level leg is past its left end. Only as far as the label may
+   go (setLegLabelAt) */
+const LABEL_GAP = 6;
+function placeLegLabel(l, dir) {
+  const g = legGeom(l);
+  if (!g || !l.label.text) return;
+  const D = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] }[dir], ax = D[0] ? 0 : 1, cx = 1 - ax;
+  const b = legLabelBox(l), p = legLabelPos(l), c = [(b.x0 + b.x1) / 2 - p[0], (b.y0 + b.y1) / 2 - p[1]];
+  const half = [(b.x1 - b.x0) / 2, (b.y1 - b.y0) / 2], M = geomAt(g, 0.5).p, w = l.sw / 2;
+  // the line's farthest reach that way within the box's band across (sampled; the middle is always in it)
+  let reach = -Infinity;
+  for (let i = 0; i <= 200; i++) {
+    const q = geomAt(g, i / 200).p;
+    if (Math.abs(q[cx] - M[cx]) <= half[cx] + w) reach = Math.max(reach, q[ax] * D[ax]);
+  }
+  const at = [0, 0];
+  at[cx] = M[cx];
+  at[ax] = (reach + w + LABEL_GAP + half[ax]) * D[ax];
+  setLegLabelAt(l, [at[0] - c[0], at[1] - c[1]]);
+}
+/* line up free texts by the box of what they show (texts alone: the Align row under Text) */
+function alignTexts(ids, how) {
+  alignBoxes(ids.map(X).filter(Boolean).map(x => ({ box: textWorldBox(x), move: (dx, dy) => { x.x += dx; x.y += dy; } })), how);
 }

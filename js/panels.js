@@ -23,6 +23,20 @@ const ALIGN_ICONS = (() => {
     dv: svg(L(3, 2.5, 17, 2.5) + L(3, 17.5, 17, 17.5) + R(5, 8, 10, 4))
   };
 })();
+/* placing a leg label: the leg in ink, the label in mediumslateblue */
+const PLACE_ICONS = (() => {
+  const L = (x1, y1, x2, y2) => `<path d="M${x1} ${y1}L${x2} ${y2}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>`;
+  const R = (x, y) => `<rect x="${x}" y="${y}" width="5.5" height="5.5" rx="1.2" fill="mediumslateblue"/>`;
+  const svg = s => `<svg viewBox="0 0 20 20">${s}</svg>`;
+  return {
+    left: svg(L(13, 3, 13, 17) + R(4, 7.25)), right: svg(L(7, 3, 7, 17) + R(10.5, 7.25)),
+    top: svg(L(10, 9, 10, 18) + R(7.25, 1.5)), bottom: svg(L(10, 2, 10, 11) + R(7.25, 13))
+  };
+})();
+const PLACE_BUTTONS = [
+  ['left', 'Label on the left, beside the leg\'s middle'], ['right', 'Label on the right, beside the leg\'s middle'],
+  ['top', 'Label above the leg\'s top end'], ['bottom', 'Label below the leg\'s bottom end']
+];
 const ALIGN_BUTTONS = [
   ['left', 'Align left edges'], ['hcenter', 'Align centres (vertical line)'], ['right', 'Align right edges'],
   ['top', 'Align top edges'], ['vcenter', 'Align centres (horizontal line)'], ['bottom', 'Align bottom edges'],
@@ -58,11 +72,10 @@ const MOD_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 const LEG_KEYS = { n: 'W', w: 'A', s: 'S', e: 'D' };
 
 /* ---------- small builders ---------- */
-/* opts: auto / none add those choices first; edge uses the edge and line colours (black, white, palette) */
+/* opts: none adds that choice first; edge uses the edge and line colours (black, white, palette) */
 function colorRow(field, current, opts = {}) {
   const list = opts.edge ? EDGE_SWATCHES : SWATCHES;
   let h = '<div class="swatches">';
-  if (opts.auto) h += `<button class="sw auto${current == null ? ' on' : ''}" data-field="${field}" data-color="auto" title="Automatic (black or white)">A</button>`;
   if (opts.none) h += `<button class="sw none${current === 'none' ? ' on' : ''}" data-field="${field}" data-color="none" title="None"></button>`;
   for (const c of list) {
     h += `<button class="sw${LIGHT_SWATCHES.includes(c) ? ' light' : ''}${current != null && sameColor(c, current) ? ' on' : ''}" style="background:${c}" data-field="${field}" data-color="${c}" title="${colorName(c)}"></button>`;
@@ -76,24 +89,20 @@ function pickSwatch(field, shown, value, bg = shown) {
   return `<button class="sw custom${shown ? ' on' : ''}" data-pick="${field}" data-value="${colorToHex(value)}" title="Pick any colour"${shown ? ` style="background:${bg}"` : ''}></button>`;
 }
 /* one rounded colour chip; clicking it opens the colour menu (#colorPop) */
-function colorChip(field, current, opts = {}) {
-  const auto = current == null && opts.auto;
-  const bg = auto ? 'linear-gradient(90deg, #000 50%, #fff 50%)' : current;
-  const title = auto ? 'Automatic (black or white)' : colorName(current);
-  return `<button class="chip${LIGHT_SWATCHES.some(c => sameColor(c, current)) ? ' light' : ''}" data-colorpop="${field}" data-current="${current == null ? '' : escXML(current)}" data-auto="${opts.auto ? 1 : ''}" title="${escXML(title)} — click to change" style="background:${bg}"></button>`;
+function colorChip(field, current) {
+  current = current || 'black'; // text is black unless given a colour
+  return `<button class="chip${LIGHT_SWATCHES.some(c => sameColor(c, current)) ? ' light' : ''}" data-colorpop="${field}" data-current="${escXML(current)}" title="${escXML(colorName(current))} — click to change" style="background:${current}"></button>`;
 }
-/* colour and edge side by side, each a small palette in two rows (cols = columns of each), the edge width under
-   the edge colours */
-const colorPair = (fill, fillCols, edge, edgeCols, width) =>
-  `<div class="colorpair"><div style="--cols:${fillCols}"><div class="sub">Color</div>${fill}</div>`
-  + `<div style="--cols:${edgeCols}"><div class="sub">Edge</div>${edge}<div class="row edgew"><span class="lbl">Width</span>${width}</div></div></div>`;
 function textField(prop, value, placeholder) {
   return `<div class="textfield"><input type="text" data-prop="${prop}" value="${escXML(value || '')}" placeholder="${placeholder || ''}" spellcheck="false" class="maintext" title="Supports LaTeX: \\alpha, A_i, B^{\\dagger}"></div>`;
 }
 /* text box on one row ("Text"), its font size and colour on the next, lined up under the box */
-const textRows = (field, chip, size) => `<div class="row textrow"><span class="lbl">Text</span>${field}</div><div class="row textrow fontrow"><span class="lbl"></span>${size}${chip}</div>`;
+const textRows = (field, chip, size) => row('Text', field, ' textrow') + row('', size + chip, ' textrow fontrow');
 const num = (prop, value, attrs = '') => `<input type="number" data-prop="${prop}" value="${r2(value)}" ${attrs}>`;
-const row = (label, inner) => `<div class="row"><span class="lbl">${label}</span>${inner}</div>`;
+/* the align options (6 + 2 in a named row), for `action`; spread: with the two spreads */
+const alignGrid = (action, what, spread = true) => `<div class="aligngrid">${ALIGN_BUTTONS.filter(([how]) => spread || !how.startsWith('d')).map(([how, title]) => `<button class="ibtn" data-action="${action}" data-how="${how}" title="${title}${what}">${ALIGN_ICONS[how]}</button>`).join('')}</div>`;
+/* every option on the right of its name; the names in one column, so all options start at one left edge */
+const row = (label, inner, cls = '') => `<div class="row${cls}"><span class="lbl">${label}</span>${inner}</div>`;
 const section = (title, inner, cls = '') => `<div class="sec ${cls}"><h2>${title}</h2>${inner}</div>`;
 const btn = (action, label, extra = '') => `<button class="btn" data-action="${action}" ${extra}>${label}</button>`;
 const iconBtn = (action, icon, title) => `<button class="ibtn" data-action="${action}" title="${title}">${ICONS[icon]}</button>`;
@@ -207,7 +216,9 @@ function renderPanel() {
     }
     pad += `</div>`;
   }
-  if (ts.length >= 2) {
+  // Align: 2+ tensors, texts, lines and cuts together (not contract boxes); texts on their own have it in Text
+  const objects = ts.length + xs.length + ws.length, onlyTexts = xs.length === objects;
+  if (objects >= 2 && !onlyTexts) {
     align = `<div class="aligngrid">${ALIGN_BUTTONS.map(([how, title]) => `<button class="ibtn" data-action="align" data-how="${how}" title="${title}">${ALIGN_ICONS[how]}</button>`).join('')}</div>`;
   }
   if (pad && align) h += `<div class="sec duo"><div class="duohead"><h2>Add a leg</h2><h2>Align</h2></div><div class="duobody"><div>${pad}</div><div>${align}</div></div></div>`;
@@ -217,12 +228,12 @@ function renderPanel() {
   /* TENSOR */
   if (real.length) {
     const t = real[0];
-    let x = shapeGrid(t.shape, 'setShape');
+    let x = row('Shape', shapeGrid(t.shape, 'setShape'));
     if (real.length === 1) x += row('Size', `${num('w', t.w, 'min="0" step="2" title="Width"')}<span class="x">×</span>${num('h', t.h, 'min="0" step="2" title="Height"')}`);
-    // 7 colours + any → 4 + 4, edge: none + 6 + any → 4 + 4
-    x += colorPair(colorRow('fill', t.fill), 4, colorRow('stroke', t.stroke, { none: true, edge: true }), 4, num('sw', t.sw, 'min="0" step="0.2"'));
-    x += `<div class="sub">Turn</div><div class="iconrow">${iconBtn('rotL', 'rotL', 'Rotate left 90° (⇧R)')}${iconBtn('rotR', 'rotR', 'Rotate right 90° (R)')}${iconBtn('flipV', 'flipV', 'Reflect vertically')}${iconBtn('flipH', 'flipH', 'Reflect horizontally')}${num('rot', t.rot || 0, 'step="15" class="angle" title="Angle in degrees"')}<span class="unit">°</span></div>`;
-    x += textRows(textField('tlabel', t.label.text, 'e.g. U^\\dagger'), colorChip('tlabel', t.label.color, { auto: true }), num('tsize', t.label.size, 'min="4" step="1" title="Font size"'));
+    x += row('Color', colorRow('fill', t.fill)) + row('Edge', colorRow('stroke', t.stroke, { none: true, edge: true }));
+    x += row('Width', num('sw', t.sw, 'min="0" step="0.2"'));
+    x += row('Turn', `<div class="iconrow">${iconBtn('rotL', 'rotL', 'Rotate left 90° (⇧R)')}${iconBtn('rotR', 'rotR', 'Rotate right 90° (R)')}${iconBtn('flipV', 'flipV', 'Reflect vertically')}${iconBtn('flipH', 'flipH', 'Reflect horizontally')}${num('rot', t.rot || 0, 'step="15" class="angle" title="Angle in degrees"')}<span class="unit">°</span></div>`);
+    x += textRows(textField('tlabel', t.label.text, 'e.g. U^\\dagger'), colorChip('tlabel', t.label.color), num('tsize', t.label.size, 'min="4" step="1" title="Font size"'));
     h += section(real.length > 1 ? `Tensors (${real.length})` : 'Tensor', x);
   }
 
@@ -231,23 +242,25 @@ function renderPanel() {
     const l = ls[0];
     const allOpen = ls.every(q => !q.b);
     // the line first (colour, width, length), its text last
-    let x = `<div class="sub">Color</div>${colorRow('legColor', l.color, { edge: true })}`;
+    let x = row('Color', colorRow('legColor', l.color, { edge: true }));
     x += row('Width', num('lw', l.sw, 'min="0.2" step="0.2"') + `<label class="tick small"><input type="checkbox" data-prop="dash"${l.dash ? ' checked' : ''}> dashed</label>`);
     if (allOpen) x += row('Length', num('llen', Math.hypot(l.end[0], l.end[1]), 'min="4" step="2"'));
     x += textRows(textField('llabel', l.label.text, 'e.g. \\chi'), colorChip('llabel', l.label.color), num('lsize', l.label.size, 'min="4" step="1" title="Font size"'));
+    const labelled = ls.filter(q => q.label.text).length;
+    if (labelled) x += row('<span class="two">Place label</span>', `<div class="aligngrid">${PLACE_BUTTONS.map(([dir, title]) => `<button class="ibtn" data-action="placeLabel" data-dir="${dir}" title="${title}">${PLACE_ICONS[dir]}</button>`).join('')}</div>`);
+    if (labelled >= 2) x += row('<span class="two">Align labels</span>', alignGrid('alignLabels', ' (the labels, as far as their legs allow)', false));
     h += section(ls.length > 1 ? `Lines (${ls.length})` : 'Lines', x);
   }
 
   /* CONTRACT BOX */
   if (bs.length) {
     const b = bs[0];
-    // pale fills, each with a dashed edge like a little contract box
-    let pale = `<div class="swatches">`;
+    // no fill, then pale fills, each with a dashed edge like a little contract box
+    let pale = `<div class="swatches"><button class="sw none${b.color === 'none' ? ' on' : ''}" data-field="boxColor" data-color="none" title="None"></button>`;
     for (const c of PALETTE) pale += `<button class="sw pale${sameColor(c, b.color) ? ' on' : ''}" style="background:${paleOf(c)};--c:${c}" data-field="boxColor" data-color="${c}" title="pale ${colorName(c)}"></button>`;
-    const custom = !PALETTE.some(c => sameColor(c, b.color));
-    pale += pickSwatch('boxColor', custom ? b.color : null, b.color, custom ? paleOf(b.color) : null) + '</div>';
-    // 4 pale colours + any → 3 + 2, edge: 6 + any → 4 + 3
-    const x = colorPair(pale, 3, colorRow('boxStroke', b.stroke || BOX_EDGE, { edge: true }), 4, num('boxsw', b.sw, 'min="0.5" step="0.5"'));
+    const custom = b.color !== 'none' && !PALETTE.some(c => sameColor(c, b.color));
+    pale += pickSwatch('boxColor', custom ? b.color : null, b.color === 'none' ? '#888888' : b.color, custom ? paleOf(b.color) : null) + '</div>';
+    const x = row('Color', pale) + row('Edge', colorRow('boxStroke', b.stroke || BOX_EDGE, { edge: true })) + row('Width', num('boxsw', b.sw, 'min="0.5" step="0.5"'));
     h += section(bs.length > 1 ? `Contract box (${bs.length})` : 'Contract box', x);
   }
 
@@ -255,7 +268,7 @@ function renderPanel() {
   const plain = ws.filter(w => w.kind !== 'cut'), cuts = ws.filter(w => w.kind === 'cut');
   if (plain.length) {
     const w = plain[0], kinds = new Set(plain.map(q => q.kind));
-    let x = `<div class="sub">Color</div>${colorRow('lineColor', w.color, { edge: true })}`;
+    let x = row('Color', colorRow('lineColor', w.color, { edge: true }));
     x += row('Width', num('wsw', w.sw, 'min="0.5" step="0.5"') + `<label class="tick small"><input type="checkbox" data-prop="wdash"${w.dash ? ' checked' : ''}> dashed</label>`);
     const bent = plain.some(q => Math.abs(q.bend) > 1e-9);
     x += row('Turn', `<div class="iconrow">${turnBtns('line')}</div>`);
@@ -275,8 +288,9 @@ function renderPanel() {
   if (xs.length) {
     const t = xs[0];
     let x = textRows(textField('text', t.text, 'e.g. \\alpha'), colorChip('textColor', t.color), num('xsize', t.size, 'min="4" step="1" title="Font size"'));
-    x += row('Angle', `${num('xrot', t.rot || 0, 'step="15" class="angle" title="Angle in degrees"')}<span class="unit">°</span>`);
-    h += section('Text', x);
+    x += row('Turn', `<div class="iconrow">${iconBtn('textRotL', 'rotL', 'Rotate left 90°')}${iconBtn('textRotR', 'rotR', 'Rotate right 90°')}${num('xrot', t.rot || 0, 'step="15" class="angle" title="Angle in degrees"')}<span class="unit">°</span></div>`);
+    if (xs.length >= 2 && !ts.length && !ws.length) x += row('Align', alignGrid('alignText', ''));
+    h += section(xs.length > 1 ? `Texts (${xs.length})` : 'Text', x);
   }
 
   right.innerHTML = h;
@@ -286,7 +300,7 @@ function renderPanel() {
 const COLOR_FIELDS = {
   fill: c => selTensors().filter(t => !isAnchor(t)).forEach(t => (t.fill = c)),
   stroke: c => selTensors().forEach(t => (t.stroke = c)),
-  tlabel: c => selTensors().forEach(t => (t.label.color = c === 'auto' ? null : c)),
+  tlabel: c => selTensors().forEach(t => (t.label.color = c)),
   legColor: c => selLegs().forEach(l => (l.color = c)),
   llabel: c => selLegs().forEach(l => (l.label.color = c)),
   textColor: c => selTexts().forEach(x => (x.color = c)),
@@ -382,7 +396,13 @@ const ACTIONS = {
   straighten: () => straightenLegs(selLegs().map(l => l.id)),
   level: () => levelLegs(selLegs().map(l => l.id)),
   legHandles: () => { legHandleMode = !legHandleMode; },
-  align: el => alignTensors(selTensors().map(t => t.id), el.dataset.how),
+  align: el => alignSelection(el.dataset.how),
+  alignText: el => alignTexts(selTexts().map(x => x.id), el.dataset.how),
+  alignLabels: el => alignLegLabels(selLegs().map(l => l.id), el.dataset.how),
+  placeLabel: el => selLegs().forEach(l => placeLegLabel(l, el.dataset.dir)),
+  // each selected text turns about its own point, like lines about their middles
+  textRotL: () => selTexts().forEach(x => (x.rot = ((((x.rot || 0) - 90) % 360) + 540) % 360 - 180)),
+  textRotR: () => selTexts().forEach(x => (x.rot = ((((x.rot || 0) + 90) % 360) + 540) % 360 - 180)),
   duplicate: () => duplicateSelection(),
   delete: () => { deleteIds([...sel]); sel.clear(); },
   setShape: el => {
@@ -427,11 +447,23 @@ function initRightPanel() {
 }
 
 function bindInputs(root) {
+  // labelled legs selected: Place label / Align labels depend on how many there are
+  const labelled = () => selLegs().filter(l => l.label.text).length;
   root.addEventListener('input', e => {
     const el = e.target;
     if (el.dataset.prop && PROPS[el.dataset.prop] && el.type !== 'checkbox') {
+      const before = el.dataset.prop === 'llabel' ? labelled() : 0;
+      if (before && el.dataset.prop === 'llabel' && !el.value) commit(); // clearing a label: what was typed is a step first
       PROPS[el.dataset.prop](el.value, el);
       renderCanvas();
+      if (el.dataset.prop === 'llabel' && labelled() !== before) {
+        // a label written or cleared: show or hide its options now, keeping the typing where it was
+        const at = [el.selectionStart, el.selectionEnd];
+        commit(); // the box is made anew, so its own change (commit on leaving it) would not come for this part
+        renderPanel();
+        const f = document.querySelector('#right input[data-prop="llabel"]');
+        if (f) { f.focus(); f.setSelectionRange(at[0], at[1]); }
+      }
     }
   });
   root.addEventListener('change', e => {
@@ -468,8 +500,7 @@ function openColorPop(chip) {
   const pop = document.getElementById('colorPop');
   if (!pop.classList.contains('hidden') && colorPopField === chip.dataset.colorpop) { closeColorPop(); return; }
   colorPopField = chip.dataset.colorpop;
-  const cur = chip.dataset.current === '' ? null : chip.dataset.current;
-  pop.innerHTML = colorRow(colorPopField, cur, { auto: !!chip.dataset.auto });
+  pop.innerHTML = colorRow(colorPopField, chip.dataset.current);
   pop.classList.remove('hidden');
   placePop(pop, chip);
 }

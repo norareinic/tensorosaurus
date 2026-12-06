@@ -29,10 +29,12 @@
   --muted: #7a7262;
   --sel: mediumslateblue;
   --panel-w: 276px;
+  --lbl: 40px;     /* the name column of the right sidebar's options */
   --fs: 12px;    /* text in buttons and fields (13px in the sidebars) */
   --keycap: #efecfd; /* pale mediumslateblue behind shortcut keys */
   --dir: 36px;   /* leg pad button */
   --abtn: 30px;  /* align button */
+  --rabtn: 28px; /* align button in a named row: six fit beside the name */
   --pad-w: calc(3 * var(--dir) + 8px);
   --head-ls: 0.005em; /* letter-spacing for DIN Condensed: keep it tight */
 }
@@ -143,7 +145,10 @@ main { flex: 1; display: flex; min-height: 0; }
 .tips b { color: var(--ink); }
 
 .row { display: flex; align-items: center; gap: 6px; margin: 7px 0; }
-.row .lbl { width: 64px; flex: none; color: var(--muted); font-size: 12px; }
+/* the names of a section's options in one column (--lbl wide), the options on their right */
+.row .lbl { width: var(--lbl); flex: none; color: var(--muted); font-size: 12px; }
+.row .shapegrid { flex: 1; min-width: 0; }
+.row .swatches { flex: 1; min-width: 0; }
 .row input[type=number] { width: 62px; }
 .row input[type=text] { flex: 1; min-width: 0; }
 .row .x, .unit { color: var(--muted); }
@@ -211,10 +216,6 @@ input:focus { outline: 2px solid rgba(123, 104, 238, 0.35); border-color: var(--
 
 /* ---------- swatches ---------- */
 .swatches { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-/* Tensor and contract box: Color and Edge side by side, each a palette of two rows */
-.colorpair { display: grid; grid-template-columns: auto auto; justify-content: start; column-gap: 20px; }
-.colorpair .swatches { display: grid; grid-template-columns: repeat(var(--cols, 4), 21px); gap: 4px; }
-.colorpair .edgew .lbl { width: auto; }
 .sw {
   width: 21px; height: 21px;
   border-radius: 50%;
@@ -226,10 +227,9 @@ input:focus { outline: 2px solid rgba(123, 104, 238, 0.35); border-color: var(--
 }
 /* contract box colours: pale fill with a dashed edge, like a little contract box */
 .sw.pale { border: 2px dashed var(--c); }
-.sw.light, .sw.none, .sw.auto { border: 1px solid rgba(0, 0, 0, 0.25); }
+.sw.light, .sw.none { border: 1px solid rgba(0, 0, 0, 0.25); }
 .sw.on { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--ink); }
 .sw.none { background: linear-gradient(135deg, #fff 45%, tomato 45%, tomato 55%, #fff 55%); }
-.sw.auto { background: linear-gradient(90deg, #000 50%, #fff 50%); color: transparent; font-size: 0; }
 .sw.custom { background: conic-gradient(tomato, #ffc400, olive, #3cb371, mediumslateblue, orchid, tomato); overflow: hidden; display: inline-block; }
 /* colour chips (text colours): open the colour menu */
 .chip {
@@ -340,12 +340,27 @@ body.adding, body.adding * { cursor: grabbing !important; }
 .ibtn svg { width: 18px; height: 18px; }
 .ibtn:hover { box-shadow: inset 0 0 0 1.5px var(--msb); color: var(--msb); }
 .iconrow input.angle { width: 54px; margin-left: 6px; }
+/* in a named row: a little narrower, so four buttons and the angle fit beside the name (wrapping when narrower) */
+.row .iconrow { flex-wrap: wrap; row-gap: 5px; min-width: 0; }
+.row .iconrow .ibtn { width: 28px; }
+.row .iconrow input.angle { width: 50px; margin-left: 4px; }
 
 /* ---------- text field ---------- */
 .textfield { position: relative; display: flex; }
 .row .textfield { flex: 1; min-width: 0; }
 /* "Text" sits close to its box; the font size row below starts under the box */
-.row.textrow .lbl { width: 30px; }
+/* options that can take several lines (palettes, button rows, the align grid): the name level with the first */
+.row:has(> .swatches), .row:has(> .iconrow), .row:has(> .aligngrid) { align-items: flex-start; }
+.row:has(> .swatches) > .lbl { line-height: 21px; }
+.row:has(> .iconrow) > .lbl { line-height: 30px; }
+.row .aligngrid { margin-top: 0; }
+/* a two-word name on two lines (Place label, Align labels), level with the buttons beside it */
+.row .lbl .two { display: block; line-height: 1.15; padding-top: 0.5px; }
+/* in a named row (Texts): the six edge / centre options on one line, the two spreads below */
+.row .aligngrid { grid-template-columns: repeat(6, var(--rabtn)); }
+.row .aligngrid .ibtn { width: var(--rabtn); height: var(--rabtn); }
+.row .aligngrid .ibtn svg { width: 18px; height: 18px; }
+.row:has(> .aligngrid) > .lbl { line-height: var(--rabtn); }
 .fontrow .chip { flex: none; }
 .textfield input { flex: 1; height: 30px; font-size: 14px; }
 
@@ -434,7 +449,7 @@ html.phone #phoneNote {
 }
 @media (max-width: 980px) {
   :root { --panel-w: 228px; --dir: 32px; --abtn: 28px; }
+  .row .aligngrid { grid-template-columns: repeat(3, var(--rabtn)); } /* no room for six */
   .htick { font-size: 11px; }
   .sec { padding: 10px 12px 6px; }
-  .row .lbl { width: 54px; }
 }
