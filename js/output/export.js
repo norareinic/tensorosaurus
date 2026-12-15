@@ -17,30 +17,68 @@ async function getFontBytes() {
   throw new Error('DejaVu Sans font could not be loaded');
 }
 
+let _font = null; // _fontBytes, parsed
+const loadedFont = () => (!_fontBytes ? null : _font && _font.bytes === _fontBytes ? _font : (_font = parseTTF(_fontBytes)));
+
 /* ---------- common preparation ---------- */
-let _measureSvg = null;
-function measureBBox(markup) {
-  if (!_measureSvg) {
-    _measureSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    _measureSvg.setAttribute('style', 'position:absolute;left:-10000px;top:-10000px;width:10px;height:10px;visibility:hidden');
-    document.body.appendChild(_measureSvg);
+/* a text item laid out as Export draws it: runs side by side, centred on it.x, each {size, cps, gids, width, x, y}
+   (y = its baseline); widths from DejaVu Sans when it is loaded, else about 0.6 em a letter */
+function textRuns(it, font) {
+  const runs = it.runs.map(r => {
+    const size = it.size * RUN_SCALE[r.mode], cps = [...r.text].map(ch => ch.codePointAt(0)), gids = font ? cps.map(font.gid) : null;
+    const width = font ? gids.reduce((s, g) => s + font.adv(g), 0) * size / font.upem : cps.length * size * 0.6;
+    return { size, cps, gids, width, y: it.y + it.size * 0.36 + RUN_SHIFT[r.mode] * it.size };
+  });
+  let x = it.x - runs.reduce((s, r) => s + r.width, 0) / 2;
+  for (const r of runs) { r.x = x; x += r.width; }
+  return runs;
+}
+/* the box round a scene's items, as getBBox gives it (without the stroke widths): paths by the extremes of their
+   curves, texts by their runs from the font's ascent to its descent (turned with the text) */
+function sceneBBox(items) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const add = p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); };
+  const font = loadedFont(), asc = font ? font.ascent / font.upem : 0.93, desc = font ? -font.descent / font.upem : 0.24;
+  for (const it of items) {
+    if (it.kind === 'path') {
+      let p = null;
+      for (const c of it.cmds) {
+        if (c[0] === 'C') {
+          const B = [p, [c[1], c[2]], [c[3], c[4]], [c[5], c[6]]];
+          for (const k of [0, 1]) for (const t of cubicExtremes(...B.map(q => q[k]))) add(cubicAt(...B, t));
+        }
+        if (c[0] !== 'Z') { p = c.slice(-2); add(p); }
+      }
+    } else if (it.kind === 'text') {
+      const turn = p => rotVec([p[0] - it.x, p[1] - it.y], it.rot || 0);
+      for (const r of textRuns(it, font)) {
+        for (const p of [[r.x, r.y - asc * r.size], [r.x + r.width, r.y - asc * r.size], [r.x, r.y + desc * r.size], [r.x + r.width, r.y + desc * r.size]]) {
+          const q = turn(p); add([it.x + q[0], it.y + q[1]]);
+        }
+      }
+    }
   }
-  _measureSvg.innerHTML = `<g>${markup}</g>`;
-  const bb = _measureSvg.firstChild.getBBox();
-  return { x: bb.x, y: bb.y, w: bb.width, h: bb.height };
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 function prepareExport() {
   const filter = exportFilter();
   const items = buildScene(filter, true);
   if (!items.length) return null;
   const body = items.map(it => itemSVG(it, false)).join('\n');
-  const bb = measureBBox(body);
+  const bb = sceneBBox(items);
   const maxSw = Math.max(0, ...items.filter(i => i.kind === 'path').map(i => i.sw || 0));
   const pad = 6 + maxSw;
   const box = { x: Math.floor(bb.x - pad), y: Math.floor(bb.y - pad) };
   box.w = Math.ceil(bb.x + bb.w + pad) - box.x;
   box.h = Math.ceil(bb.y + bb.h + pad) - box.y;
   return { items, body, box };
+}
+/* prepareExport, with the font loaded first when there is text (so the text is measured with it) */
+async function exportPrep() {
+  const prep = prepareExport();
+  if (!prep || loadedFont() || !prep.items.some(i => i.kind === 'text')) return prep;
+  try { await getFontBytes(); } catch (e) { return prep; }
+  return prepareExport();
 }
 function svgDocument(prep, fontCSS = '') {
   const { box, body } = prep;
@@ -76,7 +114,7 @@ async function fontFaceCSS(prep) {
   } catch (e) { return ''; }
 }
 async function renderPNG(scale) {
-  const prep = prepareExport();
+  const prep = await exportPrep();
   if (!prep) return null;
   const svg = svgDocument(prep, await fontFaceCSS(prep));
   const img = new Image();
@@ -186,7 +224,68 @@ function parseTTF(bytes) {
     return g;
   }
   const adv = g => dv.getUint16(hmtx + 4 * Math.min(g, nH - 1));
-  return { bytes, upem, bbox, ascent, descent, gid, adv };
+  // glyph outlines (for raster.js): path commands in font units, y up; quadratic pieces as cubics
+  const glyf = tables.glyf.off, loca = tables.loca.off, longLoca = dv.getInt16(head + 50) === 1;
+  const gOff = g => (longLoca ? dv.getUint32(loca + 4 * g) : dv.getUint16(loca + 2 * g) * 2);
+  const outlines = new Map();
+  function glyph(g) {
+    if (outlines.has(g)) return outlines.get(g);
+    const o = glyf + gOff(g), out = [];
+    outlines.set(g, out);
+    if (gOff(g + 1) <= gOff(g)) return out; // no outline (a space)
+    const nc = dv.getInt16(o);
+    if (nc < 0) { // made of other glyphs, each moved (and maybe scaled)
+      let p = o + 10, f;
+      do {
+        f = dv.getUint16(p); const part = dv.getUint16(p + 2); p += 4;
+        let dx, dy, a = 1, b = 0, c = 0, d = 1;
+        if (f & 1) { dx = dv.getInt16(p); dy = dv.getInt16(p + 2); p += 4; } else { dx = dv.getInt8(p); dy = dv.getInt8(p + 1); p += 2; }
+        const f2 = q => dv.getInt16(q) / 16384;
+        if (f & 8) { a = d = f2(p); p += 2; } else if (f & 0x40) { a = f2(p); d = f2(p + 2); p += 4; } else if (f & 0x80) { a = f2(p); b = f2(p + 2); c = f2(p + 4); d = f2(p + 6); p += 8; }
+        if (!(f & 2)) dx = dy = 0; // placed by matching points: not used by DejaVu Sans
+        for (const cmd of glyph(part)) out.push(cmd.length < 2 ? cmd : [cmd[0], ...cmd.slice(1).map((v, i, q) => (i % 2 ? b * q[i - 1] + d * v + dy : a * v + c * q[i + 1] + dx))]);
+      } while (f & 0x20);
+      return out;
+    }
+    const ends = [];
+    for (let i = 0; i < nc; i++) ends.push(dv.getUint16(o + 10 + 2 * i));
+    const np = nc ? ends[nc - 1] + 1 : 0; // points
+    let p = o + 10 + 2 * nc;
+    p += 2 + dv.getUint16(p); // skip the hinting instructions
+    const flags = [];
+    while (flags.length < np) { const f = bytes[p++]; flags.push(f); if (f & 8) for (let r = bytes[p++]; r > 0; r--) flags.push(f); }
+    const coords = (short, same) => {
+      let v = 0;
+      return flags.map(f => {
+        if (f & short) { const d = bytes[p++]; v += f & same ? d : -d; } else if (!(f & same)) { v += dv.getInt16(p); p += 2; }
+        return v;
+      });
+    };
+    const xs = coords(2, 16), ys = coords(4, 32);
+    let s = 0;
+    for (const e of ends) {
+      const pts = [];
+      for (let i = s; i <= e; i++) pts.push([xs[i], ys[i], flags[i] & 1]);
+      s = e + 1;
+      if (pts.length < 2) continue;
+      // start on a point on the curve (or between the first two, when none is); two off-curve points in a row have
+      // one on the curve between them
+      const mid = (u, v) => [(u[0] + v[0]) / 2, (u[1] + v[1]) / 2, 1];
+      let k = pts.findIndex(q => q[2]);
+      const start = k >= 0 ? pts[k] : mid(pts[0], pts[1]);
+      const seq = k >= 0 ? [...pts.slice(k + 1), ...pts.slice(0, k)] : [...pts.slice(1), pts[0]];
+      let cur = start, ctrl = null;
+      const quad = (q, e2) => { out.push(['C', cur[0] + 2 / 3 * (q[0] - cur[0]), cur[1] + 2 / 3 * (q[1] - cur[1]), e2[0] + 2 / 3 * (q[0] - e2[0]), e2[1] + 2 / 3 * (q[1] - e2[1]), e2[0], e2[1]]); cur = e2; };
+      out.push(['M', start[0], start[1]]);
+      for (const q of [...seq, start]) {
+        if (q[2]) { if (ctrl) quad(ctrl, q); else { out.push(['L', q[0], q[1]]); cur = q; } ctrl = null; }
+        else { if (ctrl) quad(ctrl, mid(ctrl, q)); ctrl = q; }
+      }
+      out.push(['Z']);
+    }
+    return out;
+  }
+  return { bytes, upem, bbox, ascent, descent, gid, adv, glyph };
 }
 
 async function deflate(u8) {
@@ -207,16 +306,18 @@ function pathOps(cmds) {
 }
 
 async function exportPDF() {
-  const prep = prepareExport();
+  const prep = await exportPrep();
   if (!prep) return nothingToExport();
-  const { items, box } = prep;
-  const hasText = items.some(i => i.kind === 'text');
-  let font = null;
-  if (hasText) {
-    try { font = parseTTF(await getFontBytes()); }
-    catch (e) { toast('Font unavailable offline — using the print dialog instead (choose “Save as PDF”)', 4500); return printFallback(prep); }
-  }
   if (!window.CompressionStream) { toast('This browser cannot write PDFs — using the print dialog instead', 4000); return printFallback(prep); }
+  let blob;
+  try { blob = await pdfBlob(prep); }
+  catch (e) { toast('Font unavailable offline — using the print dialog instead (choose “Save as PDF”)', 4500); return printFallback(prep); }
+  downloadBlob(blob, fileBase() + '.pdf');
+}
+/* the PDF file of an export (throws when it has text and the font cannot be loaded) */
+async function pdfBlob(prep) {
+  const { items, box } = prep;
+  const font = items.some(i => i.kind === 'text') ? (await getFontBytes(), loadedFont()) : null;
 
   const used = new Map(); // gid -> codepoint
   const ops = [];
@@ -235,25 +336,16 @@ async function exportPDF() {
       ops.push(hasFill && hasStroke ? 'B' : hasFill ? 'f' : 'S');
       ops.push('Q');
     } else if (it.kind === 'text') {
-      const runs = it.runs.map(r => {
-        const size = it.size * RUN_SCALE[r.mode];
-        const cps = [...r.text].map(ch => ch.codePointAt(0));
-        const gids = cps.map(cp => { const g = font.gid(cp); if (!used.has(g)) used.set(g, cp); return g; });
-        const width = gids.reduce((s, g) => s + font.adv(g), 0) * size / font.upem;
-        return { size, gids, width, shift: RUN_SHIFT[r.mode] * it.size };
-      });
-      const total = runs.reduce((s, r) => s + r.width, 0);
-      let x = it.x - total / 2;
-      const base = it.y + it.size * 0.36;
+      const runs = textRuns(it, font);
+      runs.forEach(r => r.gids.forEach((g, i) => { if (!used.has(g)) used.set(g, r.cps[i]); }));
       ops.push(`${pdfColor(it.color)} rg`);
       // text space has y up; the page is flipped to y down, and turned by it.rot about (it.x, it.y)
       const a = (it.rot || 0) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
       const at = (px, py) => [it.x + (px - it.x) * ca - (py - it.y) * sa, it.y + (px - it.x) * sa + (py - it.y) * ca];
       for (const r of runs) {
         const hex = r.gids.map(g => g.toString(16).padStart(4, '0')).join('');
-        const o = at(x, base + r.shift);
+        const o = at(r.x, r.y);
         ops.push('BT', `/F1 ${pn(r.size)} Tf`, `${pn(ca)} ${pn(sa)} ${pn(sa)} ${pn(-ca)} ${pn(o[0])} ${pn(o[1])} Tm`, `<${hex}> Tj`, 'ET');
-        x += r.width;
       }
     }
   }
@@ -305,7 +397,7 @@ async function exportPDF() {
   const xref = offset;
   push(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offsets.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join(''));
   push(`trailer\n<< /Size ${objs.length + 1} /Root ${catalog} 0 R /Info << /Producer (Tensorosaurus) >> >>\nstartxref\n${xref}\n%%EOF\n`);
-  downloadBlob(new Blob(chunks, { type: 'application/pdf' }), fileBase() + '.pdf');
+  return new Blob(chunks, { type: 'application/pdf' });
 }
 
 function printFallback(prep) {

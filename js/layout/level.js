@@ -1,0 +1,370 @@
+'use strict';
+/* ---------- Levelling: straight legs in tidy, non-overlapping lanes; new links clear of tensors and other links ---------- */
+const LANE_GAP = 12; // distance between side-by-side legs, pt
+/* new offsets for lines now at `want`, at least LANE_GAP from the `occupied` ones and each other:
+   evenly around the middle when nothing else is there, else snug against what is there */
+function pickLanes(want, occupied) {
+  const idx = want.map((_, i) => i);
+  const out = [];
+  if (!occupied.length) {
+    idx.sort((i, j) => want[i] - want[j]).forEach((i, r) => { out[i] = (r - (want.length - 1) / 2) * LANE_GAP; });
+    return out;
+  }
+  const taken = occupied.slice();
+  idx.sort((i, j) => Math.abs(want[i]) - Math.abs(want[j]));
+  for (const i of idx) {
+    // the free lane closest to the legs already there, on the side this leg is on now
+    const side = want[i] < -1e-6 ? -1 : 1;
+    let k = 0;
+    while (taken.some(o => Math.abs(o - side * k * LANE_GAP / 2) < LANE_GAP - 1e-6)) k++;
+    out[i] = side * k * LANE_GAP / 2; taken.push(out[i]);
+  }
+  return out;
+}
+const angleOf = v => Math.atan2(v[1], v[0]) * 180 / Math.PI;
+/* where a link can leave tensor t at a right angle to its edge: a round tensor anywhere from its centre ('round');
+   a straight side straight out of it ('side'); a corner (the rounded meeting of two sides, a triangle's tip) in any
+   direction between its two sides' outward normals ('corner', from a point just inside it) */
+function emitters(t) {
+  if (isAnchor(t)) return [];
+  const sides = tensorSides(t);
+  if (!sides.length) return [{ kind: 'round', c: [t.x, t.y] }];
+  const out = sides.map(sd => ({ kind: 'side', sd }));
+  sides.forEach((s1, i) => {
+    const s2 = sides[(i + 1) % sides.length], den = s1.u[0] * s2.u[1] - s1.u[1] * s2.u[0];
+    if (Math.abs(den) < 1e-9) return;
+    const w = [s2.p[0] - s1.q[0], s2.p[1] - s1.q[1]], k = (w[0] * s2.u[1] - w[1] * s2.u[0]) / den;
+    const V = [s1.q[0] + s1.u[0] * k, s1.q[1] + s1.u[1] * k]; // where the two sides' lines meet
+    const bis = norm([-(s1.n[0] + s2.n[0]), -(s1.n[1] + s2.n[1])]), r = Math.hypot(w[0], w[1]) + 3;
+    const c = [V[0] + bis[0] * r, V[1] + bis[1] * r];
+    if (outlineDepth(t, c) >= 1) out.push({ kind: 'corner', c, n1: s1.n, n2: s2.n });
+  });
+  return out;
+}
+/* is direction d strictly inside a corner's range (between its two normals, not along either: that is a side's) */
+function inCorner(e, d) {
+  const ang = (v, w) => Math.acos(clamp(v[0] * w[0] + v[1] * w[1], -1, 1));
+  const a1 = ang(d, e.n1), a2 = ang(d, e.n2), span = ang(e.n1, e.n2), tol = Math.PI / 180;
+  return a1 > tol && a2 > tol && a1 + a2 <= span + 1e-6;
+}
+/* the line a link takes leaving emitter ea of tensor ta and eb of tb at a right angle to both, or null:
+   { qa, qb, u } with qa / qb the aim points (inside the tensors) and u the sideways direction for lanes;
+   place(off) gives the aim points of a lane off to the side */
+function emitterLine(ta, ea, tb, eb, mid) {
+  const dot = (v, w) => v[0] * w[0] + v[1] * w[1], sub = (v, w) => [v[0] - w[0], v[1] - w[1]];
+  const flip = r => r && { u: r.u, place: off => { const [x, y] = r.place(off); return [y, x]; } };
+  const pointOf = e => e.kind === 'round' || e.kind === 'corner' ? e.c : null;
+  if (ea.kind === 'side' && eb.kind !== 'side') return flip(emitterLine(tb, eb, ta, ea, mid));
+  if (ea.kind === 'side' && eb.kind === 'side') {
+    const sa = ea.sd, sb = eb.sd;
+    if (Math.abs(dot(sa.n, sb.n) + 1) > 1e-3 || dot(sub(sb.p, sa.p), sa.n) < 1) return null; // not facing
+    const u = sa.u, b0 = dot(sub(sb.p, sa.p), u), b1 = dot(sub(sb.q, sa.p), u);
+    const lo = Math.max(0, Math.min(b0, b1)), hi = Math.min(sa.len, Math.max(b0, b1));
+    if (lo > hi) return null; // they do not overlap
+    let s = clamp(dot(sub(mid, sa.p), u), lo, hi);
+    if (settings.snap) { const t = snapSideS(ta, sa, s); if (t >= lo - 1e-6 && t <= hi + 1e-6) s = t; }
+    return { u, place: off => {
+      const sA = clamp(s + off, 0, sa.len), P = [sa.p[0] + u[0] * sA, sa.p[1] + u[1] * sA];
+      return [sideAim(ta, sa, sA), sideAim(tb, sb, clamp(dot(sub(P, sb.p), sb.u), 0, sb.len))];
+    } };
+  }
+  const c = pointOf(ea);
+  if (eb.kind === 'side') { // a point (round centre or corner) straight in front of a side
+    const sd = eb.sd;
+    if (ea.kind === 'corner' && !inCorner(ea, [-sd.n[0], -sd.n[1]])) return null;
+    if (dot(sub(c, sd.p), sd.n) < 1) return null; // not in front of it
+    const s0 = dot(sub(c, sd.p), sd.u);
+    if (s0 < 0 || s0 > sd.len) return null; // beyond its ends
+    const u = sd.u;
+    return { u, place: off => [[c[0] + u[0] * off - ta.x, c[1] + u[1] * off - ta.y], sideAim(tb, sd, clamp(s0 + off, 0, sd.len))] };
+  }
+  const c2 = pointOf(eb), d = norm(sub(c2, c)); // two points: the line between them
+  if (ea.kind === 'round' && eb.kind === 'round') return null; // two round tensors: the centre line, as always
+  if (ea.kind === 'corner' && !inCorner(ea, d)) return null;
+  if (eb.kind === 'corner' && !inCorner(eb, [-d[0], -d[1]])) return null;
+  const u = [-d[1], d[0]];
+  return { u, place: off => [[c[0] + u[0] * off - ta.x, c[1] + u[1] * off - ta.y], [c2[0] + u[0] * off - tb.x, c2[1] + u[1] * off - tb.y]] };
+}
+/* links between a and b leaving both at a right angle to their edge, where a straight side or a corner is
+   involved (emitters): of the lines that do, the one nearest the link now (sides before corners when equal).
+   Side by side LANE_GAP apart, around the links not being moved. false: no such line (two round tensors, nothing
+   facing), so the centres are used as before */
+function levelLinksSquare(a, b, ls, moving, from) {
+  const ref = ls[0], g0 = legGeom(ref);
+  if (!g0) return false;
+  const mid = geomAt(g0, 0.5).p, dot = (v, w) => v[0] * w[0] + v[1] * w[1];
+  let best = null;
+  for (const ea of emitters(a)) for (const eb of emitters(b)) {
+    const r = emitterLine(a, ea, b, eb, mid);
+    if (!r) continue;
+    const [ao, bo] = r.place(0), qa = [a.x + ao[0], a.y + ao[1]], qb = [b.x + bo[0], b.y + bo[1]];
+    const dl = norm([qb[0] - qa[0], qb[1] - qa[1]]);
+    const score = Math.abs((mid[0] - qa[0]) * -dl[1] + (mid[1] - qa[1]) * dl[0]) + (ea.kind === 'corner') + (eb.kind === 'corner');
+    if (!best || score < best.score - 1e-9) best = { ...r, score, base: qa };
+  }
+  if (!best) return false;
+  const off = l => { const g = legGeom(l), p = (from && from.get(l.id)) || (g && geomAt(g, 0.5).p); return p ? dot([p[0] - best.base[0], p[1] - best.base[1]], best.u) : 0; };
+  const fixed = linksBetween(a.id, b.id).filter(l => !moving.has(l.id) && !isLoop(l)).map(off);
+  const lanes = pickLanes(ls.map(off), fixed);
+  ls.forEach((l, i) => {
+    const [ao, bo] = best.place(lanes[i]);
+    l.aoA = (l.a === a.id ? ao : bo).slice(); l.aoB = (l.a === a.id ? bo : ao).slice();
+    l.bend = 0; l.tan = null; l.hk = null;
+  });
+  return true;
+}
+/* links: straight, side by side between the same two tensors, around the links that are not being moved.
+   from (optional): id → a point the link should lean towards (Contract: where it left the tensor it came from);
+   otherwise its middle */
+function levelLinks(ids, from) {
+  const set = new Set(ids), groups = new Map();
+  for (const l of state.legs) {
+    if (!l.b || !set.has(l.id) || isLoop(l)) continue; // a loop keeps its shape
+    const k = [l.a, l.b].sort().join(' ');
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(l);
+  }
+  for (const [k, ls] of groups) {
+    const [a, b] = k.split(' ').map(tensorById);
+    if (levelLinksSquare(a, b, ls, set, from)) continue;
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len < 1e-6) { ls.forEach(l => { l.bend = 0; l.tan = null; l.hk = null; }); continue; }
+    const u = [(b.x - a.x) / len, (b.y - a.y) / len], n = [-u[1], u[0]], mid = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+    const off = l => { const p = (from && from.get(l.id)) || geomAt(legGeom(l), 0.5).p; return (p[0] - mid[0]) * n[0] + (p[1] - mid[1]) * n[1]; };
+    const fixed = linksBetween(a.id, b.id).filter(l => !set.has(l.id)).map(off);
+    const lanes = pickLanes(ls.map(off), fixed);
+    ls.forEach((l, i) => {
+      const o = lanes[i], v = Math.abs(o) < 1e-9 ? [0, 0] : [n[0] * o, n[1] * o];
+      l.aoA = v.slice(); l.aoB = v.slice(); l.bend = 0; l.tan = null; l.hk = null;
+    });
+  }
+}
+/* open legs: straight, standard length, pointing in one of 8 directions (turned with the tensor)
+   that no link uses; legs that share a direction sit side by side */
+/* lanes as close as possible to the wanted offsets, within ±lim, LANE_GAP from the occupied ones and each other */
+function nearLanes(want, occupied, lim) {
+  const taken = occupied.slice(), out = [];
+  const idx = want.map((_, i) => i).sort((i, j) => Math.abs(want[i]) - Math.abs(want[j]));
+  for (const i of idx) {
+    let best = null;
+    const kMax = Math.floor(lim / (LANE_GAP / 2) + 1e-9);
+    for (let k = -kMax; k <= kMax; k++) {
+      const c = k * LANE_GAP / 2;
+      if (taken.some(o => Math.abs(o - c) < LANE_GAP - 1e-6)) continue;
+      if (best === null || Math.abs(c - want[i]) < Math.abs(best - want[i]) - 1e-9) best = c;
+    }
+    if (best === null) best = pickLanes([want[i]], taken)[0]; // no room on the face: snug against the others
+    out[i] = best; taken.push(best);
+  }
+  return out;
+}
+/* sideOf (optional): leg id -> point the leg should lean towards (where it came from) */
+function levelOpenLegs(ids, sideOf = null) {
+  const set = new Set(ids), byT = new Map();
+  for (const l of state.legs) {
+    if (l.b || !set.has(l.id)) continue;
+    if (!byT.has(l.a)) byT.set(l.a, []);
+    byT.get(l.a).push(l);
+  }
+  for (const [tid, ls] of byT) {
+    const t = tensorById(tid), rot = t.rot || 0;
+    const slot = a => ((Math.round((a - rot) / 45) % 8) + 8) % 8;
+    const linkSlots = new Set();
+    for (const l of state.legs) {
+      if (!l.b || (l.a !== tid && l.b !== tid)) continue;
+      const r = legAims(l); if (!r) continue;
+      for (const other of isLoop(l) ? [r.ta, r.tb] : [l.a === tid ? r.ta : r.tb]) linkSlots.add(slot(angleOf([other[0] - t.x, other[1] - t.y])));
+    }
+    const fixedOpen = state.legs.filter(l => !l.b && l.a === tid && !set.has(l.id));
+    const groups = new Map();
+    // every other leg's direction out of this tensor: a leg from the centre with none of them near keeps its angle
+    const dirs = [];
+    for (const q of state.legs) {
+      if (q.a !== tid && q.b !== tid) continue;
+      if (!q.b) { dirs.push({ id: q.id, a: angleOf(q.end) }); continue; }
+      const r = legAims(q); if (!r) continue;
+      for (const other of isLoop(q) ? [r.ta, r.tb] : [q.a === tid ? r.ta : r.tb]) dirs.push({ id: q.id, a: angleOf([other[0] - t.x, other[1] - t.y]) });
+    }
+    const alone = l => {
+      const a = angleOf(l.end);
+      return dirs.every(o => o.id === l.id || Math.abs((((o.a - a) % 360) + 540) % 360 - 180) >= 22.5);
+    };
+    const onSides = new Map(); // straight sides: side index -> legs leaving it about straight out
+    const sides = tensorSides(t), COS_SIDE = Math.cos(22.5 * Math.PI / 180);
+    for (const l of ls) {
+      // on a straight side and within 22.5° of straight out of it: straight out, where it leaves now (Contract's
+      // legs are placed by where they came from, below)
+      if (sides.length && !(sideOf && sideOf.has(l.id))) {
+        const g = legGeom(l), sd = g && nearestSide(t, g.p0), d = g && norm([g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]]);
+        if (sd && sd.dist < 1 && d[0] * sd.n[0] + d[1] * sd.n[1] >= COS_SIDE) {
+          const i = sides.findIndex(q => Math.hypot(q.p[0] - sd.p[0], q.p[1] - sd.p[1]) < 1e-6);
+          if (!onSides.has(i)) onSides.set(i, []);
+          onSides.get(i).push({ l, s: sd.s });
+          continue;
+        }
+      }
+      // one already pointing out from the centre, with no other leg close to its direction, keeps its angle: just
+      // straight, standard length (not when Contract places it by where it came from)
+      if (Math.hypot(l.aoA[0], l.aoA[1]) < 1e-6 && Math.hypot(l.end[0], l.end[1]) > 1e-6 && !(sideOf && sideOf.has(l.id)) && alone(l)) {
+        const d = norm(l.end), s = isAnchor(t) ? 0 : (outlineExit(t, [t.x, t.y], d) || 0);
+        l.bend = 0; l.tan = null; l.hk = null;
+        l.end = [d[0] * (s + LEG_OUT), d[1] * (s + LEG_OUT)];
+        continue;
+      }
+      const a = angleOf(l.end);
+      let best = 0, bd = Infinity;
+      for (let k = 0; k < 8; k++) {
+        if (linkSlots.has(k) && linkSlots.size < 8) continue;
+        const dd = Math.abs((((a - rot - 45 * k) % 360) + 540) % 360 - 180);
+        if (dd < bd - 1e-9) { bd = dd; best = k; }
+      }
+      if (!groups.has(best)) groups.set(best, []);
+      groups.get(best).push(l);
+    }
+    for (const [k, group] of groups) {
+      const ang = (rot + 45 * k) * Math.PI / 180, d = [Math.cos(ang), Math.sin(ang)], n = [-d[1], d[0]];
+      const off = l => { const p = legGeom(l).p1; return (p[0] - t.x) * n[0] + (p[1] - t.y) * n[1]; };
+      const fixed = fixedOpen.filter(l => slot(angleOf(l.end)) === k).map(off);
+      let lanes;
+      if (sideOf && group.some(l => sideOf.has(l.id))) {
+        // lean towards where each leg came from: up to half-way to the side of the face
+        const e = isAnchor(t) ? 0 : Math.min(outlineExit(t, [t.x, t.y], n) || 0, outlineExit(t, [t.x, t.y], [-n[0], -n[1]]) || 0);
+        const want = group.map(l => {
+          const P = sideOf.get(l.id);
+          return P ? clamp((P[0] - t.x) * n[0] + (P[1] - t.y) * n[1], -e / 2, e / 2) : 0;
+        });
+        lanes = nearLanes(want, fixed, Math.max(0, e - 6));
+      } else lanes = pickLanes(group.map(off), fixed);
+      group.forEach((l, i) => {
+        const o = lanes[i], aim = Math.abs(o) < 1e-9 ? [0, 0] : [n[0] * o, n[1] * o];
+        const s = isAnchor(t) ? 0 : (outlineExit(t, [t.x + aim[0], t.y + aim[1]], d) || 0);
+        const len = s + LEG_OUT;
+        l.aoA = aim; l.bend = 0; l.tan = null; l.hk = null;
+        l.end = [d[0] * len, d[1] * len];
+      });
+    }
+    for (const [i, group] of onSides) placeOnSide(t, sides[i], group, new Set(ls.map(l => l.id)));
+  }
+}
+/* open legs straight out of one straight side of t, each near where it leaves now (on the grid when snapping),
+   LANE_GAP from each other and from the legs not being moved that leave the same side */
+function placeOnSide(t, sd, group, moving) {
+  const taken = [];
+  for (const q of state.legs) {
+    if (moving.has(q.id) || (q.a !== t.id && q.b !== t.id)) continue;
+    const g = legGeom(q); if (!g) continue;
+    for (const p of q.a === t.id && q.b === t.id ? [g.p0, g.p1] : [q.a === t.id ? g.p0 : g.p1]) {
+      const hit = sideAt(t, p, 1);
+      if (hit && Math.hypot(hit.p[0] - sd.p[0], hit.p[1] - sd.p[1]) < 1e-6) taken.push(hit.s);
+    }
+  }
+  const step = settings.snap ? SNAP : LANE_GAP / 2;
+  group.map(x => ({ ...x, want: settings.snap ? snapSideS(t, sd, x.s) : x.s }))
+    .sort((x, y) => x.want - y.want)
+    .forEach(({ l, want }) => {
+      let s = want;
+      for (let k = 0; k <= 2 * Math.ceil(sd.len / step) + 2; k++) {
+        const c = want + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * step; // want, +1, −1, +2, −2 … steps
+        if (c < -1e-6 || c > sd.len + 1e-6) continue;
+        if (taken.every(o => Math.abs(o - c) >= LANE_GAP - 1e-6)) { s = c; break; }
+      }
+      taken.push(s);
+      const ao = sideAim(t, sd, s), q0 = [t.x + ao[0], t.y + ao[1]];
+      const len = (outlineExit(t, q0, sd.n) || 0) + LEG_OUT;
+      l.aoA = ao; l.bend = 0; l.tan = null; l.hk = null;
+      l.end = [sd.n[0] * len, sd.n[1] * len];
+    });
+}
+function levelLegs(ids) { levelLinks(ids); levelOpenLegs(ids); }
+/* straighten bent legs; links move into a free lane next to the straight ones already there */
+function straightenLegs(ids) {
+  const bent = ids.map(legById).filter(l => l && !isLoop(l) && (l.bend || l.tan));
+  levelLinks(bent.filter(l => l.b).map(l => l.id));
+  bent.filter(l => !l.b).forEach(l => { l.bend = 0; l.tan = null; l.hk = null; });
+}
+/* directions for a loop joining open legs l1 and l2 (leaving along dA and dB) on one tensor: legs more than 90°
+   apart lean towards the side the loop goes round, so it clears the tensor; legs pointing apart (no side between
+   them) go round the side with fewer other legs on it; legs less than 90° apart lean away from each other, so the
+   loop is a round ear and not a thin hairpin */
+function loopTan(l1, l2, dA, dB) {
+  const dot = dA[0] * dB[0] + dA[1] * dB[1], w = Math.max(0, -dot);
+  if (dot > 0) {
+    const p0 = legGeom(l1).p0, p1 = legGeom(l2).p0, s = [p1[0] - p0[0], p1[1] - p0[1]];
+    const e = Math.hypot(s[0], s[1]) < 1e-6 ? [-dA[1], dA[0]] : norm(s); // legs on top of each other: either way
+    return [norm([dA[0] - e[0] * dot, dA[1] - e[1] * dot]), norm([dB[0] + e[0] * dot, dB[1] + e[1] * dot])];
+  }
+  if (!w) return [dA.slice(), dB.slice()];
+  let m = loopDir(dA, dB);
+  m = m && m.n > 0.5 ? m.m : null;
+  if (!m) {
+    const tid = l1.a, side = norm([-(dA[1] - dB[1]), dA[0] - dB[0]]);
+    let score = 0; // legs on the side + minus legs on the side −
+    for (const o of state.legs) {
+      if (o === l1 || o === l2 || (o.a !== tid && o.b !== tid)) continue;
+      const g = legGeom(o); if (!g) continue;
+      const ds = [];
+      if (o.a === tid) ds.push(geomAt(g, 0).d);
+      if (o.b === tid) { const d = geomAt(g, 1).d; ds.push([-d[0], -d[1]]); }
+      for (const d of ds) { const x = d[0] * side[0] + d[1] * side[1]; score += x > 0.3 ? 1 : x < -0.3 ? -1 : 0; }
+    }
+    m = score > 0 ? [-side[0], -side[1]] : side;
+  }
+  return [norm([dA[0] + m[0] * w, dA[1] + m[1] * w]), norm([dB[0] + m[0] * w, dB[1] + m[1] * w])];
+}
+/* a new contraction leg is straight; next to links already between the same tensors it takes a free lane.
+   square (Connect): placed as Level does, straight out of a side it meets where it can */
+function straightLink(l, square = false) {
+  if (!l) return l;
+  l.bend = 0; l.tan = null; l.hk = null;
+  if (square || linksBetween(l.a, l.b).length > 1) levelLinks([l.id]);
+  return avoidClash(l);
+}
+/* a straight link that would run through another tensor or along another link is bent round them:
+   the smallest bend, either side, that is clear, preferring fewer crossings with other legs.
+   Open legs are only crossed, never avoided (a link may lie on one, as drawn by hand) */
+const CLASH_GAP = LANE_GAP / 2; // a link closer than this to another tensor's outline or another leg touches it
+/* is point p of a line heading from p0 to p1 within CLASH_GAP of polyline o, going the same way (within ~20°)? */
+function runsAlong(p, p1, p0, o) {
+  const d = norm([p1[0] - p0[0], p1[1] - p0[1]]);
+  for (let j = 1; j < o.length; j++) {
+    if (segDist(p, o[j - 1], o[j]) >= CLASH_GAP) continue;
+    const e = norm([o[j][0] - o[j - 1][0], o[j][1] - o[j - 1][1]]);
+    if (Math.abs(d[0] * e[1] - d[1] * e[0]) < 0.35) return true;
+  }
+  return false;
+}
+function linkClash(l, others) {
+  const pts = legPoly(l), A = tensorById(l.a), B = tensorById(l.b);
+  let hits = 0, along = 0, cross = 0;
+  for (const t of state.tensors) {
+    if (t === A || t === B) continue;
+    if (pts.some(p => outlineDepth(t, p) > -CLASH_GAP)) hits++;
+  }
+  // points near its own tensors are shared with the other legs there: only the stretch in between counts
+  const mid = pts.filter(p => outlineDepth(A, p) < -LANE_GAP && outlineDepth(B, p) < -LANE_GAP);
+  for (const { o, link } of others) {
+    if (link && mid.filter((p, i) => runsAlong(p, mid[Math.min(i + 1, mid.length - 1)], mid[Math.max(i - 1, 0)], o)).length >= 3) along++;
+    for (let i = 1; i < mid.length; i++) {
+      if (o.some((q, j) => j && segsCross(mid[i - 1], mid[i], o[j - 1], q))) { cross++; break; }
+    }
+  }
+  return { bad: hits + along, cross };
+}
+function avoidClash(l) {
+  if (!l || !l.b || l.bend || l.tan) return l;
+  const others = state.legs.filter(o => o !== l).map(o => ({ o: legPoly(o), link: !!o.b })).filter(x => x.o.length);
+  if (!linkClash(l, others).bad) return l;
+  let best = null;
+  for (let k = 1; k <= 8; k++) {
+    for (const s of [1, -1]) {
+      l.bend = s * k * LANE_GAP;
+      const c = linkClash(l, others);
+      if (c.bad) continue;
+      const score = c.cross * 2 + k; // a crossing is worth two steps of bend
+      if (!best || score < best.score) best = { bend: l.bend, score };
+    }
+    if (best && best.score <= k + 1) break; // no bigger bend can do better
+  }
+  l.bend = best ? best.bend : 0;
+  return l;
+}

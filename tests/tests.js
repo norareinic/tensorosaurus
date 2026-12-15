@@ -56,13 +56,15 @@
   };
   const tight = el => (parseFloat(css(el, 'letter-spacing')) || 0) <= 0.02 * parseFloat(css(el, 'font-size'));
   const blobText = b => b.text();
+  const cc = document.createElement('canvas').getContext('2d');
+  const cssHex = c => { cc.fillStyle = '#000000'; cc.fillStyle = c; return cc.fillStyle; }; // any CSS colour → '#rrggbb', as a canvas reads it
 
   // line defaults come from the app itself (they are not remembered between visits)
   const APP_LINE = { edge: settings.edge, edgeW: settings.edgeW };
   function reset() {
     state = newState();
     sel.clear(); drag = null; lastPress = null; spaceDown = false;
-    Object.assign(settings, APP_LINE, { snap: false, white: false, selOnly: true, newFill: 'mediumslateblue', projName: '' });
+    Object.assign(settings, APP_LINE, { snap: false, white: false, selOnly: true, newFill: SLATEBLUE, projName: '' });
     $('#projName').value = '';
     clipboardFrag = null; lastPointer = null; addDrag.justDropped = false;
     closeColorPop(); closePicker();
@@ -246,10 +248,10 @@
   });
 
   test('colour for new tensors applies to new tensors', () => {
-    $('#newColor .sw[data-color="olive"]').click();
-    eq(settings.newFill, 'olive');
+    $(`#newColor .sw[data-color="${OLIVE}"]`).click();
+    eq(settings.newFill, OLIVE);
     $('#shapeLib [data-shape="circle"]').click();
-    eq(state.tensors[0].fill, 'olive');
+    eq(state.tensors[0].fill, OLIVE);
   });
 
   test('Add tensor: white shape buttons without edges and no hint text', () => {
@@ -288,7 +290,7 @@
   });
 
   test('each network row shows a picture in its colour', () => {
-    const want = { mps: 'mediumslateblue', mpo: 'tomato', peps: 'olive', ttn: '#ffc400' };
+    const want = { mps: SLATEBLUE, mpo: TOMATO, peps: OLIVE, ttn: '#ffc400' };
     for (const [k, c] of Object.entries(want)) {
       const svg = $(`.neticon[data-net="${k}"] svg`);
       ok(svg && svg.querySelectorAll(`path[fill="${c}"]`).length >= 3, `${k} picture has ${c} tensors`);
@@ -298,7 +300,7 @@
   test('network pictures draw tensor edges and legs slightly thicker than the scaled-down network', () => {
     for (const k of ['mps', 'mpo', 'peps', 'ttn']) {
       const svg = $(`.neticon[data-net="${k}"] svg`);
-      const c = { mps: 'mediumslateblue', mpo: 'tomato', peps: 'olive', ttn: '#ffc400' }[k];
+      const c = { mps: SLATEBLUE, mpo: TOMATO, peps: OLIVE, ttn: '#ffc400' }[k];
       const tensors = [...svg.querySelectorAll(`path[fill="${c}"]`)], legs = [...svg.querySelectorAll('path[fill="none"]')];
       ok(tensors.length >= 3 && legs.length >= 1, `${k} has tensors and legs`);
       for (const t of tensors) near(+t.getAttribute('stroke-width'), 4 * NET_ICON_EDGE, 0.01, `${k} tensor edge ${NET_ICON_EDGE}× the 4 pt edge`);
@@ -370,7 +372,7 @@
     $('#netMpsN').value = 5; addNet('mps');
     eq(state.tensors.length, 5); eq(links().length, 4); eq(openLegs().length, 5);
     ok(openLegs().every(l => l.end[1] > 0 && Math.abs(l.end[0]) < 1e-9), 'legs point straight down');
-    ok(state.tensors.every(t => t.fill === 'mediumslateblue'), 'colour');
+    ok(state.tensors.every(t => t.fill === SLATEBLUE), 'colour');
     ok(state.tensors.every(t => t.w === 48 && t.sw === 4), 'default size');
   });
 
@@ -401,13 +403,13 @@
     ok(state.tensors.every(t => t.shape === 'square'), 'squares');
     eq(openLegs().filter(l => l.end[1] < 0).length, 4, 'up');
     eq(openLegs().filter(l => l.end[1] > 0).length, 4, 'down');
-    ok(state.tensors.every(t => t.fill === 'tomato'), 'colour');
+    ok(state.tensors.every(t => t.fill === TOMATO), 'colour');
   });
 
   test('PEPS: a × b grid, olive', () => {
     $('#netLx').value = 4; $('#netLy').value = 3; addNet('peps');
     eq(state.tensors.length, 12); eq(links().length, 3 * 3 + 4 * 2); eq(openLegs().length, 12);
-    ok(state.tensors.every(t => t.fill === 'olive'), 'colour');
+    ok(state.tensors.every(t => t.fill === OLIVE), 'colour');
     eq(new Set(state.tensors.map(t => t.x)).size, 4, 'columns');
     eq(new Set(state.tensors.map(t => t.y)).size, 3, 'rows');
     for (const l of openLegs()) ok(l.end[0] > 0 && l.end[1] > 0, 'physical legs point to the bottom right');
@@ -436,7 +438,7 @@
     const f = $('#netMpoN'); f.value = 2;
     f.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     eq(state.tensors.length, 2);
-    eq(state.tensors[0].fill, 'tomato');
+    eq(state.tensors[0].fill, TOMATO);
   });
 
   /* ======================================================================
@@ -535,6 +537,39 @@
     await openFile('{"hello": 1}', 'nope.json');
     eq(state.tensors.length, 5, 'drawing untouched');
     ok(toasts.some(t => /Could not open/.test(t)), 'error shown');
+    for (const bad of [{ tensors: [{ id: 't1' }, { id: 't1' }], legs: [] }, { tensors: [{ id: 't1' }], legs: [{ a: 't1', b: 't9' }] }]) {
+      await openFile(JSON.stringify(bad), 'bad.json');
+      eq(state.tensors.length, 5, 'drawing untouched by a broken file');
+    }
+    ok(toasts.some(t => /Two objects have the id t1/.test(t)), 'one id twice');
+    ok(toasts.some(t => /attached to a tensor that is not there/.test(t)), 'a leg to a missing tensor');
+  });
+
+  test('a short hand-written file loads: defaults filled in, missing ids given, nextId past them all, colours made #rrggbb, ids checked (render.js)', () => {
+    loadDoc({ tensors: [{ id: 't1' }, { id: 't7', x: 96, shape: 'dot' }], legs: [{ a: 't1', b: 't7' }, { a: 't1' }], texts: [{ text: 'hi' }], lines: [{ kind: 'cut', p0: [0, 50], p1: [50, 50] }] });
+    const [t, d] = state.tensors, [link, open] = state.legs;
+    eq([t.x, t.shape, t.w, t.fill, t.stroke, t.sw, t.label.text], [0, 'circle', 48, SLATEBLUE, BLACK, 4, ''], 'a circle tensor');
+    eq([d.w, d.fill, d.stroke], [16, BLACK, 'none'], 'a dot');
+    eq([link.end, link.color, link.sw, link.label.t, open.label.t], [null, BLACK, 4, 0.5, 0.78], 'a link and an open leg');
+    near(freeEnd(open)[1], -(24 + LEG_OUT), 0.01, 'the open leg points up, as long as a new one');
+    eq([state.texts[0].size, state.lines[0].sw, state.lines[0].label], [TEXT_SIZE, CUT_SW, ''], 'text and cut');
+    eq([...state.legs, ...state.texts, ...state.lines].map(o => o.id), ['l8', 'l9', 'x10', 'w11'], 'ids after the highest');
+    eq(state.nextId, 12);
+    ok(buildScene(null, true).length >= 6, 'it draws');
+    // colours: names (older or hand-written files) and #rgb become #rrggbb, 'none' stays, anything else gets the default
+    loadDoc({ tensors: [{ id: 't1', fill: 'Tomato', stroke: '#ABC', label: { color: 'red" onmouseover="alert(1)' } }], legs: [{ a: 't1', color: 'nonsense', label: { color: 'white' } }],
+      texts: [{ color: null }], lines: [{ color: 'olive' }], boxes: [{ color: 'none', stroke: 12 }] });
+    const [u] = state.tensors, [g] = state.legs;
+    eq([u.fill, u.stroke, u.label.color, g.color, g.label.color, state.texts[0].color, state.lines[0].color, state.boxes[0].color, state.boxes[0].stroke],
+      [TOMATO, '#aabbcc', BLACK, BLACK, WHITE, BLACK, OLIVE, 'none', BLACK], 'colours');
+    refreshAll();
+    ok(sceneEl.innerHTML.includes('data-id="t1"') && !/onmouseover|alert/.test(sceneEl.innerHTML), 'drawn, with nothing of the bad colour');
+    // ids: the kind's letter and a number
+    for (const id of ['t1" onclick="x', 'x1', 7]) {
+      let err = '';
+      try { loadDoc({ tensors: [{ id }], legs: [] }); } catch (e) { err = e.message; }
+      ok(/is not an id of tensors/.test(err), `id ${JSON.stringify(id)} refused`);
+    }
   });
 
   test('Open accepts older files (removed shapes, custom shapes field)', async () => {
@@ -637,25 +672,25 @@
     $('#right .chip[data-colorpop="tlabel"]').click();
     ok(!pop.classList.contains('hidden'), 'opens');
     eq(pop.querySelectorAll('.sw[data-color]').length, SWATCHES.length, 'all colours, no automatic');
-    pop.querySelector('.sw[data-color="tomato"]').click();
-    eq(t.label.color, 'tomato');
+    pop.querySelector(`.sw[data-color="${TOMATO}"]`).click();
+    eq(t.label.color, TOMATO);
     ok(pop.classList.contains('hidden'), 'closes after choosing');
     eq(css($('#right .chip[data-colorpop="tlabel"]'), 'background-color'), 'rgb(255, 99, 71)', 'chip shows the colour');
-    undo(); eq(state.tensors[0].label.color, 'black', 'undoable');
+    undo(); eq(state.tensors[0].label.color, BLACK, 'undoable');
   });
 
   test('tensor text is black unless given a colour: never white by itself on a dark tensor', () => {
-    const t = addTensor({ x: 0, y: 0, fill: 'black', label: { text: 'A' } }), u = addTensor({ x: 96, y: 0, fill: 'mediumslateblue' });
+    const t = addTensor({ x: 0, y: 0, fill: BLACK, label: { text: 'A' } }), u = addTensor({ x: 96, y: 0, fill: SLATEBLUE });
     u.label.text = 'B'; refreshAll();
     const ink = x => buildScene(null, true).find(q => q.role === 'tlabel' && q.id === x.id).color;
-    eq([t.label.color, u.label.color], ['black', 'black'], 'new tensors: black text');
-    eq([ink(t), ink(u)], ['black', 'black'], 'drawn black, even on a black tensor');
+    eq([t.label.color, u.label.color], [BLACK, BLACK], 'new tensors: black text');
+    eq([ink(t), ink(u)], [BLACK, BLACK], 'drawn black, even on a black tensor');
     select(t.id); $('#right .chip[data-colorpop="tlabel"]').click();
     ok(!$('#colorPop .sw[data-color="auto"]'), 'no automatic choice');
-    $('#colorPop .sw[data-color="white"]').click();
-    eq(ink(T(t.id)), 'white', 'white when chosen');
-    loadDoc({ v: DOC_VERSION, tensors: [{ ...deepClone(u), id: 't9', fill: 'black', label: { text: 'C', size: 22, color: null } }], legs: [], texts: [], nextId: 10 });
-    eq(buildScene(null, true).find(q => q.role === 'tlabel').color, 'black', 'an older drawing\'s automatic text: black now');
+    $(`#colorPop .sw[data-color="${WHITE}"]`).click();
+    eq(ink(tensorById(t.id)), WHITE, 'white when chosen');
+    loadDoc({ v: DOC_VERSION, tensors: [{ ...deepClone(u), id: 't9', fill: BLACK, label: { text: 'C', size: 22, color: null } }], legs: [], texts: [], nextId: 10 });
+    eq(buildScene(null, true).find(q => q.role === 'tlabel').color, BLACK, 'an older drawing\'s automatic text: black now');
   });
 
   test('colour menu closes on a click elsewhere and on Escape', () => {
@@ -674,7 +709,7 @@
     ok(sws.length >= 14, 'found swatches');
     for (const sw of sws) {
       const edged = parseFloat(css(sw, 'border-top-width')) > 0 && css(sw, 'border-top-style') !== 'none';
-      const light = sameColor(sw.dataset.color, BEIGE) || sameColor(sw.dataset.color, 'white');
+      const light = [BEIGE, WHITE].includes(sw.dataset.color);
       eq(edged, light, `${sw.title} edge`);
     }
   });
@@ -768,10 +803,10 @@
       ok(!$('#dragGhost'), `${kind}: preview removed`);
       const id1 = [...sel][0];
       eq(sel.size, 1, `${kind}: the new one is selected`);
-      const c = kind === 'text' ? [X(id1).x, X(id1).y] : kind === 'box' ? (b => [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2])(boxBBox(B(id1)))
-        : (q => [(q.p0[0] + q.p1[0]) / 2, (q.p0[1] + q.p1[1]) / 2])(W(id1));
+      const c = kind === 'text' ? [textById(id1).x, textById(id1).y] : kind === 'box' ? (b => [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2])(boxBBox(boxById(id1)))
+        : (q => [(q.p0[0] + q.p1[0]) / 2, (q.p0[1] + q.p1[1]) / 2])(lineById(id1));
       near(c[0], w[0], 0.5); near(c[1], w[1], 0.5, `${kind}: centred where it was dropped`);
-      if (kind !== 'text' && kind !== 'box') eq(W(id1).kind, kind);
+      if (kind !== 'text' && kind !== 'box') eq(lineById(id1).kind, kind);
     });
     eq([state.texts.length, state.boxes.length, state.lines.length], [1, 1, 3], 'one of each, nothing added twice');
     // the hand-drawn box is not dragged: it is drawn
@@ -891,12 +926,12 @@
     ok(rightTitles().includes('Texts (2)'), 'its section says how many');
     ok(!rightTitles().includes('Align'), 'not the tensor Align section');
     eq(ALIGN_BUTTONS.map(([how]) => !!alignBtn(how)), ALIGN_BUTTONS.map(() => true), 'all eight buttons, under Text');
-    const box = x => textWorldBox(X(x.id));
+    const box = x => textWorldBox(textById(x.id));
     alignBtn('left').click();
     near(box(a).x0, box(b).x0, 0.01, 'left edges lined up');
-    ok(Math.abs(X(a.id).x - X(b.id).x) > 10, 'by their edges, not their points');
-    eq([X(a.id).y, X(b.id).y], [0, 100], 'not moved up or down');
-    undo(); near(X(a.id).x, 0, 1e-9, 'one undo step'); near(X(b.id).x, 40, 1e-9);
+    ok(Math.abs(textById(a.id).x - textById(b.id).x) > 10, 'by their edges, not their points');
+    eq([textById(a.id).y, textById(b.id).y], [0, 100], 'not moved up or down');
+    undo(); near(textById(a.id).x, 0, 1e-9, 'one undo step'); near(textById(b.id).x, 40, 1e-9);
     select(a.id, b.id); alignBtn('right').click();
     near(box(a).x1, box(b).x1, 0.01, 'right edges');
     select(a.id, b.id, c.id); alignBtn('top').click();
@@ -909,7 +944,7 @@
     const bs = [d, e, f].map(box).sort((p, q) => p.x0 - q.x0);
     ok(bs[1].x0 - bs[0].x1 > 10, 'apart');
     near(bs[1].x0 - bs[0].x1, bs[2].x0 - bs[1].x1, 0.01, 'spread across: equal gaps');
-    near(X(d.id).x, 400, 1e-9, 'the outermost stay'); near(X(f.id).x, 700, 1e-9);
+    near(textById(d.id).x, 400, 1e-9, 'the outermost stay'); near(textById(f.id).x, 700, 1e-9);
   });
 
   test('every sidebar section: options on the right of their names, all starting at one left edge, inside the sidebar', () => {
@@ -954,11 +989,11 @@
     ok(tops[6] > tops[0] && tops[6] === tops[7], 'the two spreads on the next');
     near(left(align.querySelectorAll('.ibtn')[6]), field, 0.5, 'which starts at the same left edge');
     clickRight('textRotR');
-    eq([X(a.id).rot, X(b.id).rot], [90, 120], 'each text turns right, about its own point');
-    eq([X(a.id).x, X(a.id).y, X(b.id).x, X(b.id).y], [0, 0, 0, 96], 'in place');
+    eq([textById(a.id).rot, textById(b.id).rot], [90, 120], 'each text turns right, about its own point');
+    eq([textById(a.id).x, textById(a.id).y, textById(b.id).x, textById(b.id).y], [0, 0, 0, 96], 'in place');
     clickRight('textRotL'); clickRight('textRotL');
-    eq([X(a.id).rot, X(b.id).rot], [-90, -60], 'and left');
-    undo(); eq([X(a.id).rot, X(b.id).rot], [0, 30], 'one undo step a click');
+    eq([textById(a.id).rot, textById(b.id).rot], [-90, -60], 'and left');
+    undo(); eq([textById(a.id).rot, textById(b.id).rot], [0, 30], 'one undo step a click');
     select(a.id);
     const one = $$('#right .sec').find(s => s.querySelector('h2').textContent === 'Text');
     ok(one.querySelector('[data-action="textRotR"]') && !one.querySelector('[data-action="alignText"]'), 'one text: Turn, no Align');
@@ -971,9 +1006,9 @@
     commit(); select(a.id, b.id); clickRight('boxFit'); const bx = state.boxes[0];
     const btn = how => $(`#right [data-action="align"][data-how="${how}"]`);
     const boxOf = id => {
-      if (T(id)) return tensorBox(T(id));
-      if (X(id)) return textWorldBox(X(id));
-      const g = lineGeom(W(id)); return { x0: Math.min(g.p0[0], g.p1[0]), x1: Math.max(g.p0[0], g.p1[0]), y0: Math.min(g.p0[1], g.p1[1]), y1: Math.max(g.p0[1], g.p1[1]) };
+      if (tensorById(id)) return tensorBox(tensorById(id));
+      if (textById(id)) return textWorldBox(textById(id));
+      const g = lineGeom(lineById(id)); return { x0: Math.min(g.p0[0], g.p1[0]), x1: Math.max(g.p0[0], g.p1[0]), y0: Math.min(g.p0[1], g.p1[1]), y1: Math.max(g.p0[1], g.p1[1]) };
     };
     select(a.id, x.id);
     ok(btn('left'), 'a tensor and a text: Align');
@@ -988,8 +1023,8 @@
     select(a.id, b.id, x.id, w.id, c.id, bx.id); btn('left').click();
     const ids = [a.id, b.id, x.id, w.id, c.id];
     for (const id of ids) near(boxOf(id).x0, boxOf(a.id).x0, 0.6, `${id}: left edges lined up`);
-    eq(JSON.stringify(B(bx.id).pts), pts0, 'the contract box stays where it is');
-    undo(); near(X(x.id).x, 200, 1e-9, 'one undo step');
+    eq(JSON.stringify(boxById(bx.id).pts), pts0, 'the contract box stays where it is');
+    undo(); near(textById(x.id).x, 200, 1e-9, 'one undo step');
     select(...ids); btn('vcenter').click();
     for (const id of ids) near((boxOf(id).y0 + boxOf(id).y1) / 2, (boxOf(a.id).y0 + boxOf(a.id).y1) / 2, 0.6, `${id}: middles on one line`);
     select(x.id, addText({ x: 0, y: 400 }).id); ok($('#right [data-action="alignText"]') && !btn('left'), 'texts on their own: still the Align row under Text');
@@ -1045,10 +1080,10 @@
   test('Align has the eight standard buttons with mediumslateblue icons', () => {
     const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 100, y: 30 }); select(a.id, b.id);
     const bs = $$('#right .aligngrid [data-action="align"]');
-    eq(bs.map(b => b.dataset.how), ['left', 'hcenter', 'right', 'top', 'vcenter', 'bottom', 'dh', 'dv']);
-    for (const b of bs) {
-      ok(b.title, `${b.dataset.how} has a tooltip`);
-      ok(b.querySelector('svg [fill="mediumslateblue"]'), `${b.dataset.how} icon is mediumslateblue`);
+    eq(bs.map(q => q.dataset.how), ['left', 'hcenter', 'right', 'top', 'vcenter', 'bottom', 'dh', 'dv']);
+    for (const q of bs) {
+      ok(q.title, `${q.dataset.how} has a tooltip`);
+      ok(q.querySelector('svg [fill="mediumslateblue"]'), `${q.dataset.how} icon is mediumslateblue`);
     }
   });
 
@@ -1093,7 +1128,7 @@
     select(a.id, b.id);
     const before = freeEnd(l);
     $('#right [data-how="top"]').click();
-    near(freeEnd(L(l.id))[1], before[1] - 50, 1e-6, 'leg moved with its tensor');
+    near(freeEnd(legById(l.id))[1], before[1] - 50, 1e-6, 'leg moved with its tensor');
     undo(); eq(state.tensors[1].y, 50, 'undone');
   });
 
@@ -1167,15 +1202,15 @@
   });
 
   test('snap to grid sits below undo/redo', () => {
-    const undo = $('#btnUndo').getBoundingClientRect(), redo = $('#btnRedo').getBoundingClientRect();
+    const u = $('#btnUndo').getBoundingClientRect(), r = $('#btnRedo').getBoundingClientRect();
     const snap = $('#chkSnap').closest('label').getBoundingClientRect();
-    ok(snap.top >= undo.bottom, 'below');
-    ok(snap.left < redo.right && snap.right > undo.left, 'under the buttons');
-    eq(Math.round(undo.top), Math.round(redo.top), 'undo and redo side by side');
+    ok(snap.top >= u.bottom, 'below');
+    ok(snap.left < r.right && snap.right > u.left, 'under the buttons');
+    eq(Math.round(u.top), Math.round(r.top), 'undo and redo side by side');
   });
 
   test('export comes after undo/redo and snap; name, open and save are on the right', () => {
-    const r = sel => $(sel).getBoundingClientRect();
+    const r = s => $(s).getBoundingClientRect();
     const snapRight = Math.max(r('#btnRedo').right, $('#chkSnap').closest('label').getBoundingClientRect().right);
     ok(r('#btnCopy').left > snapRight, 'export after undo/redo/snap');
     ok(r('#chkWhite').left > r('#btnPDF').right && r('#chkSelOnly').left > r('#btnPDF').right, 'export options right after the export buttons');
@@ -1238,11 +1273,20 @@
     eq(openLegs().length, 8);
   });
 
-  test('two legs in the same direction are spread apart', () => {
+  test('a leg added beside others goes into a free lane; the legs already there stay put', () => {
     const t = addTensor({ x: 0, y: 0 }); select(t.id);
-    $('#right .dirbtn[data-dir="n"]').click(); $('#right .dirbtn[data-dir="n"]').click();
+    $('#right .dirbtn[data-dir="n"]').click(); const a0 = JSON.stringify(openLegs()[0]); $('#right .dirbtn[data-dir="n"]').click();
     const [a, b] = openLegs();
-    ok(Math.abs(a.aoA[0] - b.aoA[0]) > 5, 'different attachment points');
+    ok(Math.abs(a.aoA[0] - b.aoA[0]) > 5, 'different attachment points'); eq(JSON.stringify(a), a0, 'the first one stays');
+    // a tall rectangle with a link in the middle of its left side and an open leg lower down: a new left leg goes
+    // beside the link, and the open leg stays where it was
+    const r = addTensor({ shape: 'rect', x: 300, y: 0 }); r.h = 240; addLink(addTensor({ x: 156, y: 0 }).id, r.id);
+    const o = addOpenLeg(r.id, 'w'); o.aoA = [0, 96]; const p0 = legGeom(o).p0; select(r.id);
+    $('#right .dirbtn[data-dir="w"]').click();
+    const n = state.legs[state.legs.length - 1], q = legGeom(n).p0;
+    eq(legGeom(o).p0, p0, 'the lower leg stays');
+    near(q[0], 300 - r.w / 2, 1e-6, 'the new one leaves the left side');
+    ok(Math.abs(q[1]) >= LANE_GAP - 1e-6 && Math.abs(q[1] - 96) >= LANE_GAP - 1e-6, 'clear of the link and the other leg (' + q[1] + ')');
   });
 
   test('contraction leg between two tensors', () => {
@@ -1263,13 +1307,13 @@
 
   // a link is clear when it keeps CLASH_GAP from every other tensor and never runs along another leg
   const clearOf = (l, msg) => {
-    const pts = legPoly(l, 64), A = T(l.a), B = T(l.b);
+    const pts = legPoly(l, 64), A = tensorById(l.a), B = tensorById(l.b);
     for (const t of state.tensors) if (t !== A && t !== B) ok(pts.every(p => outlineDepth(t, p) <= -CLASH_GAP + 1e-6), `${msg}: not through ${t.id}`);
     const mid = pts.filter(p => outlineDepth(A, p) < -LANE_GAP && outlineDepth(B, p) < -LANE_GAP);
     for (const o of links()) if (o !== l) ok(mid.filter((p, i) => runsAlong(p, mid[Math.min(i + 1, mid.length - 1)], mid[Math.max(i - 1, 0)], legPoly(o))).length < 3, `${msg}: not along ${o.id}`);
   };
   test('Connect: a link that would run through other tensors and along their links bends round them', () => {
-    const ts = addPreset({ type: 'mpo', n: 5, fill: 'tomato', at: [0, 0] }).map(T);
+    const ts = addPreset({ type: 'mpo', n: 5, fill: TOMATO, at: [0, 0] }).map(tensorById);
     const c = addTensor({ x: ts[2].x, y: 192 }); connectChain([c.id, ts[2].id]); // something below the middle
     eq(links().pop().bend, 0, 'straight down, though it lies on the open leg there');
     const before = links().length;
@@ -1289,12 +1333,12 @@
     addLink(a.id, z.id); addLink(z.id, k.id);
     const x = addTensor({ x: 200, y: 100 }), lx = addLink(x.id, a.id), lk = addLink(x.id, k.id);
     select(x.id, k.id); clickRight('merge');
-    eq(L(lk.id), undefined, 'the link between them is gone');
-    const l = L(lx.id); eq([l.a, l.b].sort(), [a.id, k.id].sort(), 'moved over to the kept tensor');
+    eq(legById(lk.id), undefined, 'the link between them is gone');
+    const l = legById(lx.id); eq([l.a, l.b].sort(), [a.id, k.id].sort(), 'moved over to the kept tensor');
     ok(l.bend, 'bent'); clearOf(l, 'a → k');
     const m = addTensor({ x: 300, y: 100 }), lm = addLink(m.id, z.id); addLink(m.id, k.id);
     select(m.id, k.id); clickRight('merge'); // z – k: a second link, beside the first
-    eq(linksBetween(z.id, k.id).length, 2); clearOf(L(lm.id), 'z → k');
+    eq(linksBetween(z.id, k.id).length, 2); clearOf(legById(lm.id), 'z → k');
   });
 
   test('Contract moves the open legs onto the kept tensor', () => {
@@ -1305,9 +1349,9 @@
     select(a.id, b.id); clickRight('merge');
     eq(state.tensors.map(t => t.id), [b.id]);
     eq(links().length, 0, 'inner link removed');
-    eq(L(la.id).a, b.id, 'leg moved over');
-    eq(JSON.stringify([L(lb.id), L(lb2.id)]), keep, 'the kept tensor’s own legs stay');
-    const g = legGeom(L(la.id)), g2 = legGeom(L(lb2.id));
+    eq(legById(la.id).a, b.id, 'leg moved over');
+    eq(JSON.stringify([legById(lb.id), legById(lb2.id)]), keep, 'the kept tensor’s own legs stay');
+    const g = legGeom(legById(la.id)), g2 = legGeom(legById(lb2.id));
     near(g.p0[0], g.p1[0], 1e-6, 'still points straight up');
     near(outlineDepth(b, g.p0), 0, 0.3, 'starts on the new tensor’s edge');
     near(Math.abs(g.p0[0] - g2.p0[0]), LANE_GAP, 1e-6, 'beside the leg already going up, not on top of it');
@@ -1317,13 +1361,13 @@
   /* ---------- loops: a link from a tensor back to itself ---------- */
   // a loop leaves from its two ends and stays clear of its tensor in between
   const loopClear = (l, msg) => {
-    const A = T(l.a), pts = legPoly(l, 64).slice(4, -4);
+    const A = tensorById(l.a), pts = legPoly(l, 64).slice(4, -4);
     ok(pts.every(p => outlineDepth(A, p) < -1), `${msg}: clear of the tensor`);
   };
-  const tipPast = l => { const A = T(l.a), p = geomAt(legGeom(l), 0.5).p, d = norm([p[0] - A.x, p[1] - A.y]); return Math.hypot(p[0] - A.x, p[1] - A.y) - outlineExit(A, [A.x, A.y], d); };
+  const tipPast = l => { const A = tensorById(l.a), p = geomAt(legGeom(l), 0.5).p, d = norm([p[0] - A.x, p[1] - A.y]); return Math.hypot(p[0] - A.x, p[1] - A.y) - outlineExit(A, [A.x, A.y], d); };
   test('Connect joins two open legs of one tensor into a loop', () => {
     const a = addTensor({ x: 0, y: 0 }), ln = addOpenLeg(a.id, 'n'), le = addOpenLeg(a.id, 'e');
-    const pn = legGeom(ln).p0, pe = legGeom(le).p0;
+    const pN = legGeom(ln).p0, pe = legGeom(le).p0;
     select(ln.id, le.id);
     const b = $('#right [data-action="contractTogether"]');
     ok(b, 'Connect is offered for two legs on one tensor'); eq(b.textContent, 'Connect');
@@ -1331,7 +1375,7 @@
     eq(openLegs().length, 0); eq(links().length, 1);
     const l = links()[0], g = legGeom(l);
     ok(isLoop(l), 'a loop: from the tensor to itself'); eq([...sel], [l.id], 'selected');
-    near(g.p0[0], pn[0], 1e-6); near(g.p0[1], pn[1], 1e-6, 'starts where the first leg left');
+    near(g.p0[0], pN[0], 1e-6); near(g.p0[1], pN[1], 1e-6, 'starts where the first leg left');
     near(g.p1[0], pe[0], 1e-6); near(g.p1[1], pe[1], 1e-6, 'ends where the second one did');
     near(geomAt(g, 0).d[1], -1, 1e-6, 'leaves upwards'); near(geomAt(g, 1).d[0], -1, 1e-6, 'comes back in from the right');
     loopClear(l, 'top and right');
@@ -1385,7 +1429,7 @@
     select(l.id);
     ok(!$('#right [data-action="straighten"]'), 'no Straighten for a loop');
     clickRight('level');
-    eq(JSON.stringify(L(l.id)), keep, 'Level leaves it as it is');
+    eq(JSON.stringify(legById(l.id)), keep, 'Level leaves it as it is');
     clickRight('cut');
     eq(links().length, 0); eq(openLegs().length, 2, 'cut: two open legs');
     ok(openLegs().every(o => o.a === a.id), 'both on the tensor');
@@ -1523,12 +1567,12 @@
     eq(links().filter(x => x.label.text === 'χ').map(x => x.a === e.id ? 'first' : 'second'), ['second'],
       'an anchor point only bends the link: the label stays, on the half it was on');
     const n = addLink(c.id, d.id, { bend: 30 }); select(n.id); clickRight('straighten');
-    eq(L(n.id).bend, 0);
+    eq(legById(n.id).bend, 0);
   });
 
   test('Put tensor on link (1 tensor + 1 link): the tensor moves to the middle of the link and sits in between', () => {
     const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 192, y: 0 }), c = addTensor({ x: 96, y: 144 });
-    const l = addLink(a.id, b.id, { label: { text: 'χ', t: 0.25 }, color: 'tomato', sw: 6 });
+    const l = addLink(a.id, b.id, { label: { text: 'χ', t: 0.25 }, color: TOMATO, sw: 6 });
     const o = addOpenLeg(c.id, 'n');
     commit();
     select(c.id, l.id);
@@ -1536,18 +1580,18 @@
     ok(btnEl, 'offered'); eq(btnEl.textContent, 'Put tensor on link');
     eq(btnEl.closest('.actgroup').dataset.group, 'leg', 'in the leg group');
     clickRight('putOnLink');
-    eq([T(c.id).x, T(c.id).y], [96, 0], 'moved to the middle of the link');
-    ok(!L(l.id), 'old link gone');
+    eq([tensorById(c.id).x, tensorById(c.id).y], [96, 0], 'moved to the middle of the link');
+    ok(!legById(l.id), 'old link gone');
     const ls = links();
     eq(ls.length, 2);
     const ac = ls.find(x => x.a === a.id && x.b === c.id), cb = ls.find(x => x.a === c.id && x.b === b.id);
     ok(ac && cb, 'a → c → b');
-    eq([ac.color, ac.sw, cb.color, cb.sw], ['tomato', 6, 'tomato', 6], 'style kept');
+    eq([ac.color, ac.sw, cb.color, cb.sw], [TOMATO, 6, TOMATO, 6], 'style kept');
     ok(!ac.label.text && !cb.label.text, 'the two new links have no label');
-    ok(L(o.id), 'its own open leg stays');
+    ok(legById(o.id), 'its own open leg stays');
     eq([...sel], [c.id], 'the tensor is selected');
     undo();
-    eq([T(c.id).x, T(c.id).y], [96, 144], 'undo puts it back'); ok(L(l.id), 'and the link');
+    eq([tensorById(c.id).x, tensorById(c.id).y], [96, 144], 'undo puts it back'); ok(legById(l.id), 'and the link');
     select(a.id, l.id);
     ok(!$('#right [data-action="putOnLink"]'), 'not for a tensor at one end of the link');
     select(c.id, b.id, l.id);
@@ -1602,19 +1646,19 @@
 
   test('duplicate copies tensors with their legs; delete removes the tensor’s open legs and loops, links to others stay', () => {
     const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 100, y: 0 });
-    const ab = addLink(a.id, b.id, { color: 'tomato' }); addOpenLeg(a.id, 'n');
+    const ab = addLink(a.id, b.id, { color: TOMATO }); addOpenLeg(a.id, 'n');
     select(a.id, b.id); clickRight('duplicate');
     eq(state.tensors.length, 4); eq(state.legs.length, 4);
     const g = legGeom(ab), edge = g.p0.slice();
     select(a.id); clickRight('delete');
     eq(state.tensors.length, 3);
     eq(state.legs.length, 3, 'only a’s open leg is gone');
-    const o = L(ab.id);
+    const o = legById(ab.id);
     ok(o && o.a === b.id && !o.b, 'the link to b stays, as an open leg of b');
     const g2 = legGeom(o);
     near(g2.p1[0], edge[0], 1e-6); near(g2.p1[1], edge[1], 1e-6, 'ending where it met a');
-    eq(o.color, 'tomato', 'same style');
-    undo(); ok(L(ab.id).b, 'undo: the link is back');
+    eq(o.color, TOMATO, 'same style');
+    undo(); ok(legById(ab.id).b, 'undo: the link is back');
   });
 
   test('delete: loops and open legs go with their tensor; links between deleted tensors, and selected links, go too', () => {
@@ -1625,17 +1669,17 @@
     ok(isLoop(loop), 'a loop on b');
     // b and the link a–d go; a, c, d stay
     deleteIds([b.id, ad.id]);
-    ok(!L(o.id) && !L(loop.id), 'b’s open leg and loop are gone');
-    ok(!L(ad.id), 'a selected link goes');
-    eq([L(ab.id).a, L(ab.id).b], [a.id, null], 'a keeps its leg');
-    eq([L(bc.id).a, L(bc.id).b], [c.id, null], 'and so does c');
+    ok(!legById(o.id) && !legById(loop.id), 'b’s open leg and loop are gone');
+    ok(!legById(ad.id), 'a selected link goes');
+    eq([legById(ab.id).a, legById(ab.id).b], [a.id, null], 'a keeps its leg');
+    eq([legById(bc.id).a, legById(bc.id).b], [c.id, null], 'and so does c');
     // both ends deleted: the link goes
     const e = addTensor({ x: 0, y: 300 }), f = addTensor({ x: 96, y: 300 }), ef = addLink(e.id, f.id);
     deleteIds([e.id, f.id]);
-    ok(!L(ef.id), 'a link between two deleted tensors goes');
+    ok(!legById(ef.id), 'a link between two deleted tensors goes');
     // with the keyboard too
     select(c.id); key('Backspace');
-    ok(!T(c.id) && !L(bc.id), 'c and its (now open) leg go');
+    ok(!tensorById(c.id) && !legById(bc.id), 'c and its (now open) leg go');
   });
 
   test('copy and paste with the keyboard', () => {
@@ -1648,7 +1692,7 @@
   test('undo and redo', () => {
     const t = addTensor({ x: 0, y: 0 }); commit();
     t.fill = 'gold'; commit();
-    undo(); eq(state.tensors[0].fill, 'mediumslateblue');
+    undo(); eq(state.tensors[0].fill, SLATEBLUE);
     undo(); eq(state.tensors.length, 0);
     eq($('#btnRedo').disabled, false, 'redo button enabled');
     redo(); redo(); eq(state.tensors[0].fill, 'gold');
@@ -1671,12 +1715,12 @@
     const w = $('#right input[data-prop="sw"]');
     eq(w.closest('.row').querySelector('.lbl').textContent, 'Width');
     ok(w.getBoundingClientRect().top >= edge.getBoundingClientRect().bottom, 'below Edge');
-    $(`#right .sw[data-field="stroke"][data-color="tomato"]`).click();
-    eq(t.stroke, 'tomato', 'still sets the edge colour');
+    $(`#right .sw[data-field="stroke"][data-color="${TOMATO}"]`).click();
+    eq(t.stroke, TOMATO, 'still sets the edge colour');
   });
 
   test('edge and line colours: black, white, then the palette colours, without beige', () => {
-    const want = ['black', 'white', 'mediumslateblue', 'tomato', 'olive', GOLD];
+    const want = [BLACK, WHITE, SLATEBLUE, TOMATO, OLIVE, GOLD];
     const colors = field => $$(`#right .sw[data-field="${field}"][data-color]`).map(s => s.dataset.color).filter(c => c !== 'none');
     const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 }), l = addLink(a.id, b.id);
     select(a.id);
@@ -1688,8 +1732,8 @@
     eq(colors('legColor'), want, 'line colour');
     select(a.id, b.id); clickRight('boxFit');
     eq(colors('boxStroke'), want, 'contract box edge');
-    select(l.id); $('#right .sw[data-field="legColor"][data-color="white"]').click();
-    eq(l.color, 'white', 'white can be picked for a line');
+    select(l.id); $(`#right .sw[data-field="legColor"][data-color="${WHITE}"]`).click();
+    eq(l.color, WHITE, 'white can be picked for a line');
   });
 
   test('any colour: our own picker with ONE hex field (no R / G / B), in every palette', () => {
@@ -1707,7 +1751,7 @@
     ok($('#right .sw.custom[data-pick="boxColor"]') && $('#right .sw.custom[data-pick="boxStroke"]'), 'contract box colour and edge');
     // open it for the tensor colour
     state.boxes = []; commit(); refreshAll(); select(a.id);
-    const n0 = history.past.length;
+    const n0 = undoHistory.past.length;
     $('#right .sw.custom[data-pick="fill"]').click();
     const pop = $('#pickPop');
     ok(!pop.classList.contains('hidden'), 'opens');
@@ -1718,11 +1762,11 @@
     eq(document.activeElement, hx, 'ready to type');
     ok($('#pickPop .pick-sv') && $('#pickPop .pick-hue'), 'with a colour square and a hue bar');
     hx.value = '#12'; hx.dispatchEvent(new Event('input', { bubbles: true }));
-    ok(hx.classList.contains('bad'), 'half a colour: marked, not used'); eq(a.fill, 'mediumslateblue');
+    ok(hx.classList.contains('bad'), 'half a colour: marked, not used'); eq(a.fill, SLATEBLUE);
     hx.value = '2e8b57'; hx.dispatchEvent(new Event('input', { bubbles: true }));
     eq(a.fill, '#2e8b57', 'a full hex colour applies as you type (# optional)');
     hx.dispatchEvent(new Event('change', { bubbles: true }));
-    eq(history.past.length, n0 + 1, 'one undo step');
+    eq(undoHistory.past.length, n0 + 1, 'one undo step');
     eq(hx.value, '#2e8b57', 'written out in full');
     ok($('#right .sw.custom[data-pick="fill"].on'), 'the picker swatch is marked');
     hx.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
@@ -1755,22 +1799,22 @@
     const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 }), l = addLink(a.id, b.id), o = addOpenLeg(a.id, 'n');
     const x = addText({ x: 0, y: 100 }), d = addTensor({ shape: 'dot', x: 200, y: 0 });
     for (const [what, c] of [['edge', a.stroke], ['link', l.color], ['open leg', o.color], ['leg label', l.label.color], ['text', x.color], ['dot', d.fill]]) {
-      ok(sameColor(c, 'black'), `${what} is black (${c})`);
+      eq(c, BLACK, `${what} is black`);
     }
     const marked = field => $$(`#right .sw[data-field="${field}"].on`);
     select(a.id);
-    eq(marked('stroke').map(s => s.dataset.color), ['black'], 'edge: the black swatch is marked');
+    eq(marked('stroke').map(s => s.dataset.color), [BLACK], 'edge: the black swatch is marked');
     ok(!$('#right .sw.custom[data-pick="stroke"].on'), 'the custom colour is not');
     select(l.id);
-    eq(marked('legColor').map(s => s.dataset.color), ['black'], 'leg: black marked');
+    eq(marked('legColor').map(s => s.dataset.color), [BLACK], 'leg: black marked');
     ok(!$('#right .sw.custom.on'), 'custom not marked');
     select(a.id); $('#right [data-action="setShape"][data-shape="dot"]').click();
-    ok(sameColor(T(a.id).fill, 'black'), 'turning a tensor into a dot makes it black');
+    eq(tensorById(a.id).fill, BLACK, 'turning a tensor into a dot makes it black');
     loadDoc({ v: 4, tensors: [{ id: 't1', x: 0, y: 0, shape: 'circle', w: 48, h: 48, rot: 0, fill: '#111111', stroke: '#222222', sw: 4, label: { text: 'A', size: 22, color: '#222' } }],
       legs: [{ id: 'l2', a: 't1', b: null, aoA: [0, 0], aoB: [0, 0], end: [0, -48], bend: 0, color: '#222222', sw: 4, dash: false, label: { text: 'i', t: 0.78, off: 24, size: 28, color: '#222222' } }],
       texts: [{ id: 'x3', x: 0, y: 80, text: 'hi', size: 22, color: '#222222' }], boxes: [], nextId: 4 });
     const t = state.tensors[0], g = state.legs[0];
-    eq([t.fill, t.stroke, t.label.color, g.color, g.label.color, state.texts[0].color], ['black', 'black', 'black', 'black', 'black', 'black'], 'older drawings: their near-blacks become black');
+    eq([t.fill, t.stroke, t.label.color, g.color, g.label.color, state.texts[0].color], [BLACK, BLACK, BLACK, BLACK, BLACK, BLACK], 'older drawings: their near-blacks become black');
     eq(state.v, DOC_VERSION);
   });
 
@@ -1805,10 +1849,10 @@
   test('line properties from the Lines panel', () => {
     const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 100, y: 0 });
     const l = addLink(a.id, b.id); select(l.id);
-    $('#right .sw[data-field="legColor"][data-color="tomato"]').click();
-    eq(l.color, 'tomato');
+    $(`#right .sw[data-field="legColor"][data-color="${TOMATO}"]`).click();
+    eq(l.color, TOMATO);
     const d = $('#right input[data-prop="dash"]'); d.checked = true; d.dispatchEvent(new Event('change', { bubbles: true }));
-    ok(L(l.id).dash, 'dashed');
+    ok(legById(l.id).dash, 'dashed');
   });
 
   test('rich text: sub/superscripts and LaTeX names', () => {
@@ -1834,7 +1878,7 @@
     exportSVG();
     const svg = await blobText(downloads[0].blob);
     ok(svg.startsWith('<?xml') && svg.includes('<svg'), 'is an SVG');
-    ok(svg.includes('mediumslateblue'), 'tensor colour');
+    ok(svg.includes(SLATEBLUE), 'tensor colour');
     ok((svg.match(/<path/g) || []).length >= 5 + 9, 'tensors and legs');
   });
 
@@ -1872,6 +1916,57 @@
     const head = new TextDecoder('latin1').decode(new Uint8Array(await downloads[0].blob.arrayBuffer()));
     ok(head.startsWith('%PDF-'), 'PDF header');
     ok(head.trimEnd().endsWith('%%EOF'), 'PDF trailer');
+    const own = new TextDecoder('latin1').decode(new Uint8Array(await (await pdfBlob(prepareExport())).arrayBuffer()));
+    eq(own, head, 'pdfBlob gives the same file without downloading (render.js)');
+  });
+
+  test('exports measure and colour without the browser (render.js): the box as getBBox gives it, colours from a table', () => {
+    addNet('mps');
+    const a = addTensor({ x: 300, y: 0 }), b = addTensor({ x: 400, y: 60, shape: 'triangle', rot: 30 });
+    addLink(a.id, b.id, { bend: 30 });
+    addLine({ kind: 'arrow', p0: [0, 100], p1: [200, 140], bend: -40 });
+    const items = buildScene(null, true), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    document.body.appendChild(svg);
+    svg.innerHTML = `<g>${items.map(i => itemSVG(i, false)).join('')}</g>`;
+    const bb = svg.firstChild.getBBox(), mine = sceneBBox(items);
+    svg.remove();
+    near(mine.x, bb.x, 0.05, 'left'); near(mine.y, bb.y, 0.05, 'top'); near(mine.w, bb.width, 0.05, 'width'); near(mine.h, bb.height, 0.05, 'height');
+    const text = rot => sceneBBox([{ kind: 'text', x: 0, y: 0, size: 20, runs: parseRich('abc'), rot }]);
+    near(text(90).w, text(0).h, 0.01, 'a turned text turns its box'); near(text(90).h, text(0).w, 0.01, 'both ways');
+    for (const c of [...Object.keys(CSS_COLORS), '#ABC', '#7b68ee']) eq(colorToHex(c), cssHex(c), c);
+    eq(['rgb(123, 104, 238)', 'nonsense', '#12', 'red" onclick="x', null].map(colorToHex), [null, null, null, null, null], 'anything else: null');
+  });
+
+  test('raster.js draws a PNG like the browser does (render.js)', async () => {
+    if (!window.rasterize) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'rendering/raster.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+    const pixels = async blob => {
+      const im = await createImageBitmap(blob), c = document.createElement('canvas');
+      c.width = im.width; c.height = im.height;
+      const x = c.getContext('2d'); x.drawImage(im, 0, 0);
+      return x.getImageData(0, 0, c.width, c.height);
+    };
+    addNet('mps');
+    const r = addTensor({ x: 0, y: 140, shape: 'rect', rot: 20 });
+    addOpenLeg(r.id, 'e', { dash: true, color: TOMATO });
+    addLine({ kind: 'arrow', p0: [80, 140], p1: [200, 180], bend: 20 });
+    addLine({ kind: 'cut', p0: [220, 100], p1: [280, 160] });
+    addBox({ pts: [[-60, 90], [50, 90], [50, 200], [-60, 200]] });
+    const font = await getFontBytes().then(() => true, () => false); // offline without fonts/: shapes only
+    if (font) addText({ x: 120, y: 240, text: '\\rho_{AB}^2 Tensor', rot: 15 });
+    sel.clear();
+    const prep = await exportPrep(), A = await pixels((await renderPNG(2)).blob), B = await pixels(await rasterPNG(prep, 2));
+    eq([B.width, B.height], [A.width, A.height], 'same size');
+    let off = 0, sum = 0;
+    for (let i = 0; i < A.data.length; i += 4) {
+      let d = Math.abs(A.data[i + 3] - B.data[i + 3]);
+      for (let c = 0; c < 3; c++) d = Math.max(d, Math.abs(A.data[i + c] * A.data[i + 3] - B.data[i + c] * B.data[i + 3]) / 255);
+      sum += d; if (d > 64) off++;
+    }
+    // the shapes match to the edge pixels; text is a few pixels off (the browser kerns pairs such as "Te", the PDF
+    // writer and raster.js do not), about 0.8 % of these pixels
+    const n = A.data.length / 4;
+    ok(sum / n < 3, `mean difference ${(sum / n).toFixed(2)} of 255`);
+    ok(off / n < 0.015, `${(100 * off / n).toFixed(2)} % of the pixels clearly differ`);
   });
 
   test('PDF with text and no font falls back to printing', async () => {
@@ -1935,29 +2030,29 @@
       for (const d of ['n', 'e', 'sw']) near(legLen(addOpenLeg(t.id, d)), 36, 0.5, `${shape} ${d}`);
     }
     reset(); addPreset(netOptions('peps', { at: [0, 0], lx: 2, ly: 2 }));
-    for (const l of state.legs.filter(l => !l.b)) near(legLen(l), 36, 0.5, 'PEPS legs');
+    for (const l of openLegs()) near(legLen(l), 36, 0.5, 'PEPS legs');
     reset(); addPreset(netOptions('ttn', { at: [0, 0], depth: 2 }));
-    for (const l of state.legs.filter(l => !l.b)) near(legLen(l), 36, 0.5, 'TTN legs');
+    for (const l of openLegs()) near(legLen(l), 36, 0.5, 'TTN legs');
     reset(); addPreset(netOptions('mps', { at: [0, 0], n: 3 }));
-    for (const l of state.legs.filter(l => !l.b)) near(legLen(l), 36, 0.5, 'MPS legs');
+    for (const l of openLegs()) near(legLen(l), 36, 0.5, 'MPS legs');
   });
 
   test('Space connects: two open legs are joined, 2+ tensors chained in picking order; Enter does not', () => {
     const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 144, y: 0 }), c = addTensor({ x: 288, y: 0 });
     const oa = addOpenLeg(a.id, 'e'), ob = addOpenLeg(b.id, 'w');
     select(oa.id, ob.id); key('Enter');
-    ok(L(oa.id) && L(ob.id), 'Enter no longer connects');
+    ok(legById(oa.id) && legById(ob.id), 'Enter no longer connects');
     document.activeElement.blur();
     select(oa.id, ob.id); key(' ');
-    ok(!L(oa.id) && !L(ob.id), 'the two open legs are gone');
+    ok(!legById(oa.id) && !legById(ob.id), 'the two open legs are gone');
     const ab = state.legs.find(l => l.b && [l.a, l.b].sort().join() === [a.id, b.id].sort().join());
     ok(ab, 'joined into one link');
     ok(!spaceDown && !svgEl.classList.contains('panready'), 'a Space that connects does not get ready to pan');
     select(c.id, a.id, b.id); key(' ', { repeat: true });
     eq(state.legs.filter(l => l.b).length, 1, 'a held (repeating) Space does nothing more');
     key(' ');
-    const links = state.legs.filter(l => l.b);
-    ok(links.some(l => l.a === c.id && l.b === a.id) && links.some(l => l.a === a.id && l.b === b.id), 'c → a → b, in picking order');
+    const ls = links();
+    ok(ls.some(l => l.a === c.id && l.b === a.id) && ls.some(l => l.a === a.id && l.b === b.id), 'c → a → b, in picking order');
     select(a.id); key('Enter');
     ok(!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#right')), 'one tensor: Enter does nothing (T is the text)');
     key(' ');
@@ -1989,23 +2084,23 @@
     const rclick = (el, p) => { ptr('pointerdown', el, toClient(p), { button: 2, buttons: 2 }); ptr('pointerup', svgEl, toClient(p), { button: 2, buttons: 0 }); };
     const legEl = id => $(`#scene .hit[data-id="${id}"]`);
     const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 192, y: 0 }), c = addTensor({ x: 192, y: 192 });
-    const l = addLink(a.id, b.id, { color: 'tomato' });
+    const l = addLink(a.id, b.id, { color: TOMATO });
     commit(); refreshAll();
     // near b's end: the link comes off b, an open leg of a whose end follows the pointer
     rclick(legEl(l.id), [160, 0]);
     eq(drag && drag.mode, 'placeleg', 'following the pointer');
-    eq([L(l.id).a, L(l.id).b], [a.id, null], 'off b, still on a');
+    eq([legById(l.id).a, legById(l.id).b], [a.id, null], 'off b, still on a');
     ptr('pointermove', svgEl, toClient([120, 80]), { buttons: 0 });
-    const g = legGeom(L(l.id));
+    const g = legGeom(legById(l.id));
     near(g.p1[0], 120, 1e-6); near(g.p1[1], 80, 1e-6, 'its end is at the pointer');
     ptr('pointerdown', svgEl, toClient([120, 80])); ptr('pointerup', svgEl, toClient([120, 80]));
     ok(!drag, 'dropped');
-    eq([L(l.id).b, L(l.id).color], [null, 'tomato'], 'an open leg now, same style');
+    eq([legById(l.id).b, legById(l.id).color], [null, TOMATO], 'an open leg now, same style');
     eq([...sel], [l.id], 'selected');
-    undo(); eq(L(l.id).b, b.id, 'one undo step: the link is back'); refreshAll();
+    undo(); eq(legById(l.id).b, b.id, 'one undo step: the link is back'); refreshAll();
     // near a's end, dropped on c: now a link from b to c
     rclick(legEl(l.id), [30, 0]);
-    eq(L(l.id).a, b.id, 'off a, on b');
+    eq(legById(l.id).a, b.id, 'off a, on b');
     ptr('pointermove', svgEl, toClient([192, 192]), { buttons: 0 });
     ptr('pointerdown', svgEl, toClient([192, 192])); ptr('pointerup', svgEl, toClient([192, 192]));
     const n = state.legs.find(q => q.b && [q.a, q.b].sort().join() === [b.id, c.id].sort().join());
@@ -2017,16 +2112,16 @@
     ptr('pointermove', svgEl, toClient([100, 120]), { buttons: 0 });
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     ok(!drag, 'cancelled');
-    eq([L(l.id).a, L(l.id).b], [a.id, b.id], 'Esc: the link as it was');
+    eq([legById(l.id).a, legById(l.id).b], [a.id, b.id], 'Esc: the link as it was');
     refreshAll();
     // the middle: cut in two
     rclick(legEl(l.id), [96, 0]);
-    ok(!L(l.id), 'the link is gone');
+    ok(!legById(l.id), 'the link is gone');
     const stubs = state.legs.filter(q => !q.b);
     eq(stubs.map(q => q.a).sort(), [a.id, b.id].sort(), 'an open leg on each tensor');
     eq([...sel].sort(), stubs.map(q => q.id).sort(), 'both selected');
     ok(!drag, 'nothing on the pointer');
-    undo(); ok(L(l.id), 'one undo step'); refreshAll();
+    undo(); ok(legById(l.id), 'one undo step'); refreshAll();
     // an open leg: its free end follows the pointer, wherever it is clicked
     const o = addOpenLeg(c.id, 'e'); commit(); refreshAll();
     const go = legGeom(o);
@@ -2034,15 +2129,15 @@
     eq(drag && drag.mode, 'placeleg', 'open leg: following the pointer');
     ptr('pointermove', svgEl, toClient([300, 260]), { buttons: 0 });
     ptr('pointerdown', svgEl, toClient([300, 260])); ptr('pointerup', svgEl, toClient([300, 260]));
-    const go2 = legGeom(L(o.id));
+    const go2 = legGeom(legById(o.id));
     near(go2.p1[0], 300, 1e-6); near(go2.p1[1], 260, 1e-6, 'dropped there');
-    eq(L(o.id).a, c.id, 'still on its tensor');
+    eq(legById(o.id).a, c.id, 'still on its tensor');
     // a right-drag on a leg pans, as anywhere
     const vx = view.x;
     ptr('pointerdown', legEl(l.id), toClient([96, 0]), { button: 2, buttons: 2 });
     ptr('pointermove', svgEl, [toClient([96, 0])[0] + 60, toClient([96, 0])[1]], { button: 2, buttons: 2 });
     ptr('pointerup', svgEl, [toClient([96, 0])[0], toClient([96, 0])[1]], { button: 2, buttons: 0 });
-    ok(L(l.id) && Math.abs(view.x - vx - 60) < 1e-6, 'right-drag: panned, the link untouched');
+    ok(legById(l.id) && Math.abs(view.x - vx - 60) < 1e-6, 'right-drag: panned, the link untouched');
     view.x = vx; applyView();
   });
 
@@ -2055,9 +2150,9 @@
     const p = center(h);
     ptr('pointerdown', h, p, { button: 2, buttons: 2 }); ptr('pointerup', svgEl, p, { button: 2, buttons: 0 });
     eq(drag && drag.mode, 'placeleg');
-    eq(L(l.id).b, null, 'off b');
+    eq(legById(l.id).b, null, 'off b');
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    eq(L(l.id).b, b.id, 'and back');
+    eq(legById(l.id).b, b.id, 'and back');
   });
 
   test('scrollbars: shown only when the drawing reaches past the view; drag a thumb or click beside it to pan', () => {
@@ -2262,7 +2357,7 @@
   test('buttons with a keyboard shortcut show it as a small key cap after their label (leg pad: in the corner)', () => {
     const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 144, y: 0 });
     select(a.id, b.id);
-    const tag = sel => $(`#right ${sel}`).dataset.key;
+    const tag = s => $(`#right ${s}`).dataset.key;
     eq(tag('[data-action="merge"]'), 'M'); eq(tag('[data-action="connect"]'), 'Space');
     eq(['n', 'w', 's', 'e'].map(d => tag(`.dirbtn[data-dir="${d}"]`)), ['W', 'A', 'S', 'D'], 'leg pad');
     ok(!$('#right [data-action="rotR"]').dataset.key && !$('#right [data-action="rotL"]').dataset.key, 'no keys on the turn buttons');
@@ -2288,9 +2383,9 @@
     ok(cv.scrollWidth <= Math.ceil(cv.getBoundingClientRect().width), 'the button holds it');
     key(' ');
     const n = state.legs.find(q => q.b && [q.a, q.b].sort().join() === [a.id, b.id].sort().join());
-    ok(n && !L(oa.id), 'Space: the open leg is now a link to the other tensor');
+    ok(n && !legById(oa.id), 'Space: the open leg is now a link to the other tensor');
     eq([...sel], [n.id], 'the link selected');
-    undo(); ok(L(oa.id) && !L(oa.id).b, 'one undo step');
+    undo(); ok(legById(oa.id) && !legById(oa.id).b, 'one undo step');
     select(oa.id, a.id);
     ok(!$('#right [data-action="contractVia"]'), 'not with its own tensor');
     window.dispatchEvent(new KeyboardEvent('keyup', { key: ' ' }));
@@ -2380,7 +2475,7 @@
     near(t.w, 72, 0.01); near(t.h, 60, 0.01);
     near(t.x, 12, 0.01); near(t.y, 6, 0.01, 'opposite corner stays put');
     undo();
-    eq([T(t.id).w, T(t.id).h, T(t.id).x], [48, 48, 0], 'undo restores');
+    eq([tensorById(t.id).w, tensorById(t.id).h, tensorById(t.id).x], [48, 48, 0], 'undo restores');
   });
 
   test('edge handles stretch one way; Shift keeps proportions; Alt resizes about the centre', () => {
@@ -2442,7 +2537,7 @@
     select(t.id); dragTurn('se', [0, 0], 10, { shiftKey: true });
     eq(t.rot, 45, 'snapped to 45 (=37+10 rounded to 15)');
     near(t.x, 0, 1e-6); near(t.y, 0, 1e-6, 'single tensor turns in place');
-    undo(); near(T(t.id).rot, 37, 0.6, 'undo is one step');
+    undo(); near(tensorById(t.id).rot, 37, 0.6, 'undo is one step');
   });
 
   test('a turned group rotates about the middle of its box', () => {
@@ -2462,7 +2557,7 @@
     ok(/rotate\(90/.test(handle('e').getAttribute('transform')), 'box turned with the text');
     eq(+$('#right [data-prop="xrot"]').value, 90, 'angle shown in the Text panel');
     const inp = $('#right [data-prop="xrot"]'); inp.value = 30; inp.dispatchEvent(new Event('change', { bubbles: true }));
-    eq(X(x.id).rot, 30, 'and can be typed');
+    eq(textById(x.id).rot, 30, 'and can be typed');
     ok(/rotate\(30 /.test(prepareExport().body), 'SVG export keeps the angle');
     await exportPDF();
     eq(downloads.length, 1, 'PDF still written');
@@ -2488,7 +2583,7 @@
      Legs: edge anchors, handles, level and straighten
      ====================================================================== */
   const legHandle = (l, lh) => $(`#overlay .leghandle[data-lid="${l.id}"][data-lh="${lh}"]`);
-  const dragLegHandle = (l, lh, toWorld) => { const el = legHandle(l, lh); canvasDrag(el, center(el), toClient(toWorld)); };
+  const dragLegHandle = (l, lh, to) => { const el = legHandle(l, lh); canvasDrag(el, center(el), toClient(to)); };
   /* sideways offset of a link's middle from the line between its tensors' centres */
   const laneOf = (l, a, b) => {
     const len = Math.hypot(b.x - a.x, b.y - a.y), n = [-(b.y - a.y) / len, (b.x - a.x) / len];
@@ -2553,7 +2648,7 @@
     near(legGeom(o).p0[1], 24, 0.3, 'open leg now leaves from the bottom');
     near(legGeom(o).p1[0], free[0], 0.01); near(legGeom(o).p1[1], free[1], 0.01, 'its free end stays put');
     undo();
-    eq(L(o.id).aoA, [0, 0], 'one undo step');
+    eq(legById(o.id).aoA, [0, 0], 'one undo step');
   });
 
   test('with snapping, a leg end slides along a straight side in grid steps, right up to its corners', () => {
@@ -2725,9 +2820,9 @@
     commit(); refreshAll();
     for (const [leg, to] of [[l, [100, -60]], [l, [140, 90]], [o, [40, 70]]]) {
       select(leg.id);
-      const g0 = legGeom(L(leg.id));
-      dragLegHandle(L(leg.id), 'mid', to);
-      const g = legGeom(L(leg.id)), mid = geomAt(g, 0.5).p;
+      const g0 = legGeom(legById(leg.id));
+      dragLegHandle(legById(leg.id), 'mid', to);
+      const g = legGeom(legById(leg.id)), mid = geomAt(g, 0.5).p;
       near(mid[0], to[0], 0.1); near(mid[1], to[1], 0.1, 'the middle where it was dragged');
       near(g.p0[0], g0.p0[0], 1e-6); near(g.p0[1], g0.p0[1], 1e-6, 'the first end stays on its edge');
       near(g.p1[0], g0.p1[0], 1e-6); near(g.p1[1], g0.p1[1], 1e-6, 'the other end stays too');
@@ -2739,27 +2834,27 @@
     const t = addTensor({ x: 0, y: 0 }), legs = ['n', 'e', 'se'].map(d => addOpenLeg(t.id, d));
     const r = addTensor({ x: 300, y: 0, shape: 'rect', w: 48, h: 96 }), rl = addOpenLeg(r.id, 's');
     commit(); refreshAll();
-    const len = l => { const g = legGeom(L(l.id)); return Math.hypot(g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]); };
-    const dir = l => norm(L(l.id).end);
+    const len = l => { const g = legGeom(legById(l.id)); return Math.hypot(g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]); };
+    const dir = l => norm(legById(l.id).end);
     const before = legs.map(len), dirs = legs.map(dir);
     select(t.id); dragHandle('se', [48, 48]);
-    ok(T(t.id).w > 90, 'the tensor got bigger');
+    ok(tensorById(t.id).w > 90, 'the tensor got bigger');
     legs.forEach((l, i) => {
       near(len(l), before[i], 0.5, 'the leg as long as before');
       near(dir(l)[0], dirs[i][0], 1e-6); near(dir(l)[1], dirs[i][1], 1e-6, 'pointing the same way');
-      ok(outlineDepth(T(t.id), legGeom(L(l.id)).p1) < -before[i] + 1, 'its end outside the tensor');
+      ok(outlineDepth(tensorById(t.id), legGeom(legById(l.id)).p1) < -before[i] + 1, 'its end outside the tensor');
     });
-    undo(); near(T(t.id).w, 48, 1e-9, 'one undo step');
+    undo(); near(tensorById(t.id).w, 48, 1e-9, 'one undo step');
     // a selected open leg still stretches with the selection
-    select(t.id, legs[1].id); const end0 = legGeom(L(legs[1].id)).p1; dragHandle('e', [60, 0]);
-    ok(legGeom(L(legs[1].id)).p1[0] > end0[0] + 40, 'a selected leg stretches with the selection');
+    select(t.id, legs[1].id); const end0 = legGeom(legById(legs[1].id)).p1; dragHandle('e', [60, 0]);
+    ok(legGeom(legById(legs[1].id)).p1[0] > end0[0] + 40, 'a selected leg stretches with the selection');
     undo();
     // the Size fields too
     select(r.id); const r0 = len(rl);
     const f = $('#right input[data-prop="h"]'); f.value = 200; f.dispatchEvent(new Event('input', { bubbles: true }));
-    eq(T(r.id).h, 200);
+    eq(tensorById(r.id).h, 200);
     near(len(rl), r0, 0.5, 'Size: the leg keeps its length');
-    ok(legGeom(L(rl.id)).p1[1] > 100, 'below the taller rectangle');
+    ok(legGeom(legById(rl.id)).p1[1] > 100, 'below the taller rectangle');
   });
 
   test('touchpad pinch (a wheel event with Ctrl) zooms about the pointer; nothing covers the board', () => {
@@ -2859,7 +2954,7 @@
     near(k0[0], g0.p0[0] + (g0.p1[0] - g0.p0[0]) / 3, 0.01); near(k0[1], 0, 0.01, 'a third of the way');
     // drag A's handle up: the leg leaves A towards it
     canvasDrag(h('ka'), center(h('ka')), toClient([60, -80]));
-    const L1 = L(l.id), g = legGeom(L1);
+    const L1 = legById(l.id), g = legGeom(L1);
     ok(L1.tan && L1.hk, 'hand-set handles');
     near(g.k[0][0], 60, 0.01); near(g.k[0][1], -80, 0.01, 'the handle is where it was dropped');
     const d = norm([60 - g.p0[0], -80 - g.p0[1]]), dA = norm([g.p0[0] - a.x, g.p0[1] - a.y]);
@@ -2868,12 +2963,12 @@
     ok(geomAt(g, 0.25).p[1] < -5, 'bent up');
     // the other end
     canvasDrag(h('kb'), center(h('kb')), toClient([150, 60]));
-    near(legGeom(L(l.id)).k[1][1], 60, 0.01, 'B’s handle too');
-    const shaped = JSON.stringify(legGeom(L(l.id)));
+    near(legGeom(legById(l.id)).k[1][1], 60, 0.01, 'B’s handle too');
+    const shaped = JSON.stringify(legGeom(legById(l.id)));
     hb().click();
     ok(!hb().classList.contains('on') && !h('ka') && h('mid'), 'off: the usual handles again');
-    eq(JSON.stringify(legGeom(L(l.id))), shaped, 'the shape stays');
-    undo(); undo(); ok(!L(l.id).hk, 'two drags, two undo steps');
+    eq(JSON.stringify(legGeom(legById(l.id))), shaped, 'the shape stays');
+    undo(); undo(); ok(!legById(l.id).hk, 'two drags, two undo steps');
     // deselecting ends Handles mode
     select(l.id); hb().click(); ok(legHandleMode); select(); ok(!legHandleMode, 'nothing selected: mode off');
   });
@@ -2886,7 +2981,7 @@
     const h = k => $(`#overlay .leghandle[data-lid="${o.id}"][data-lh="${k}"]`);
     ok(h('kb') && h('end'), 'a handle at the free end, and the end itself');
     canvasDrag(h('kb'), center(h('kb')), toClient([100, 70]));
-    let l = L(o.id), g = legGeom(l);
+    let l = legById(o.id), g = legGeom(l);
     near(g.k[1][0], 100, 0.01); near(g.k[1][1], 70, 0.01, 'free-end handle where dropped');
     near(g.p1[0], 96, 0.01, 'the free end stays');
     ok(geomAt(g, 0.6).p[1] > 3, 'curved');
@@ -2898,30 +2993,30 @@
     commit(); refreshAll();
     ok($('#right [data-action="straighten"]'), 'Straighten is offered');
     clickRight('straighten');
-    l = L(o.id);
+    l = legById(o.id);
     ok(!l.tan && !l.hk, 'straight again');
     // the middle handle (Handles off) moves the hand-set shape: both handles go along, so the middle follows
     ok(legHandleMode, 'still in Handles mode while the leg stays selected');
     canvasDrag(h('ka'), center(h('ka')), toClient([30, 60]));
-    ok(L(o.id).hk, 'shaped');
+    ok(legById(o.id).hk, 'shaped');
     $('#right [data-action="legHandles"]').click();
-    const g1 = legGeom(L(o.id)), mid1 = geomAt(g1, 0.5).p, k1 = legHandlePoints(g1);
+    const g1 = legGeom(legById(o.id)), mid1 = geomAt(g1, 0.5).p, k1 = legHandlePoints(g1);
     canvasDrag(h('mid'), toClient(mid1), toClient([mid1[0] - 12, mid1[1] + 18]));
-    l = L(o.id);
+    l = legById(o.id);
     ok(l.hk && l.tan && !l.bend, 'the hand-set handles survive');
     const g2 = legGeom(l), mid2 = geomAt(g2, 0.5).p, k2 = legHandlePoints(g2);
     near(mid2[0], mid1[0] - 12, 0.5); near(mid2[1], mid1[1] + 18, 0.5, 'the middle followed the pointer');
     near(k2[1][0] - k1[1][0], k2[0][0] - k1[0][0], 1e-6); near(k2[1][1] - k1[1][1], k2[0][1] - k1[0][1], 1e-6, 'both handles moved together, by the same step');
     // Level resets them
     clickRight('level');
-    ok(!L(o.id).hk && !L(o.id).tan, 'Level: back to a plain straight leg');
+    ok(!legById(o.id).hk && !legById(o.id).tan, 'Level: back to a plain straight leg');
   });
 
   test('older drawings: legs get hk (no hand-set handles)', () => {
     loadDoc({ v: 6, tensors: [{ id: 't1', x: 0, y: 0, shape: 'circle', w: 48, h: 48, rot: 0, fill: 'white', stroke: 'black', sw: 4, label: { text: '', size: 22, color: 'black' } }],
       legs: [{ id: 'l2', a: 't1', b: null, aoA: [0, 0], aoB: [0, 0], end: [0, -60], bend: 0, tan: null, color: 'black', sw: 4, dash: false, label: { text: '', t: 0.78, off: 24, size: 28, color: 'black' } }],
       texts: [], boxes: [], nextId: 3 });
-    eq(state.legs[0].hk, null); eq(state.v, DOC_VERSION); eq(DOC_VERSION, 7);
+    eq(state.legs[0].hk, null); eq(state.v, DOC_VERSION); eq(DOC_VERSION, 8);
   });
 
   test('Level fits selected legs around the ones that are not selected', () => {
@@ -2931,7 +3026,7 @@
     const before = JSON.stringify([keep, up]);
     select(l2.id, l3.id, up2.id);
     clickRight('level');
-    eq(JSON.stringify([L(keep.id), L(up.id)]), before, 'unselected legs did not move');
+    eq(JSON.stringify([legById(keep.id), legById(up.id)]), before, 'unselected legs did not move');
     const lanes = [l2, l3].map(l => Math.round(laneOf(l, a, b))).sort((x, y) => x - y);
     eq(lanes, [-LANE_GAP, LANE_GAP], 'the others sit right beside the kept one');
     near(legGeom(up2).p1[0], legGeom(up).p1[0] - LANE_GAP, 0.01, 'open leg goes beside the kept one, on its own side');
@@ -2945,7 +3040,7 @@
     clickRight('straighten');
     eq(curvy.bend, 0);
     near(laneOf(curvy, a, b), side * LANE_GAP, 1e-6, 'one lane over, on the side it curved to');
-    eq(JSON.stringify(L(straight.id)), before, 'straight leg unchanged');
+    eq(JSON.stringify(legById(straight.id)), before, 'straight leg unchanged');
     a.x = -48; refreshAll();
     near(laneOf(curvy, a, b), side * LANE_GAP, 1e-6, 'stays beside it when a tensor moves');
   });
@@ -2966,7 +3061,7 @@
     near(g.p0[1], 10, 1e-6); near(g.p1[1], 10, 1e-6, 'moved across by 10, both ends alike');
     near(outlineDepth(a, g.p0), 0, 0.3); near(outlineDepth(b, g.p1), 0, 0.3, 'ends stay on the edges');
     ok(sel.has(l.id), 'and it is selected');
-    undo(); eq(L(l.id).aoA, [0, 0], 'one undo step');
+    undo(); eq(legById(l.id).aoA, [0, 0], 'one undo step');
   });
 
   test('a curved link keeps its curve when slid', () => {
@@ -3012,6 +3107,9 @@
     localStorage.setItem('tensorosaurus.settings', JSON.stringify({ sv: SETTINGS_VERSION, newFill: 'gold' }));
     loadSettings();
     eq(settings.newFill, GOLD, 'a remembered gold colour for new tensors too');
+    localStorage.setItem('tensorosaurus.settings', JSON.stringify({ sv: SETTINGS_VERSION, newFill: 'tomato' }));
+    loadSettings();
+    eq(settings.newFill, TOMATO, 'other remembered names become #rrggbb');
   });
 
   /* ======================================================================
@@ -3145,7 +3243,7 @@
 
   test('double-click a leg: a circle tensor where it was clicked (a link: kept off its ends; an open leg: carrying on)', () => {
     settings.snap = false;
-    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 192, y: 0 }), l = addLink(a.id, b.id, { color: 'tomato' });
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 192, y: 0 }), l = addLink(a.id, b.id, { color: TOMATO });
     commit(); refreshAll();
     const n = state.tensors.length, legEl = id => () => $(`#scene .hit[data-id="${id}"]`);
     dblAt(legEl(l.id), toClient([60, 0]));
@@ -3154,11 +3252,11 @@
     eq(t.shape, 'circle');
     near(t.x, 60, 1e-6); near(t.y, 0, 1e-6, 'where it was double-clicked');
     eq([...sel], [t.id], 'selected');
-    ok(!L(l.id), 'the link is split');
+    ok(!legById(l.id), 'the link is split');
     const ls = state.legs.filter(q => q.b);
     ok(ls.some(q => [q.a, q.b].sort().join() === [a.id, t.id].sort().join()) && ls.some(q => [q.a, q.b].sort().join() === [t.id, b.id].sort().join()), 'a – new – b');
-    ok(ls.every(q => q.color === 'tomato'), 'in the link’s style');
-    undo(); eq(state.tensors.length, n, 'one undo step'); ok(L(l.id), 'the link is back'); refreshAll();
+    ok(ls.every(q => q.color === TOMATO), 'in the link’s style');
+    undo(); eq(state.tensors.length, n, 'one undo step'); ok(legById(l.id), 'the link is back'); refreshAll();
     // right next to a tensor: moved off it
     dblAt(legEl(l.id), toClient([28, 0]));
     const u = state.tensors[n];
@@ -3186,16 +3284,16 @@
     commit(); refreshAll();
     select(l.id);
     press('Enter');
-    ok(!L(l.id).bend && !L(l.id).tan, 'one leg: levelled');
+    ok(!legById(l.id).bend && !legById(l.id).tan, 'one leg: levelled');
     ok(!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#right')), 'no text box');
-    undo(); ok(L(l.id).bend, 'one undo step');
+    undo(); ok(legById(l.id).bend, 'one undo step');
     select(l.id, m.id); press('Enter');
-    ok(!L(l.id).bend && !L(l.id).tan && !L(m.id).tan, 'two legs: levelled together');
+    ok(!legById(l.id).bend && !legById(l.id).tan && !legById(m.id).tan, 'two legs: levelled together');
     eq(state.legs.map(q => q.id).sort(), [l.id, m.id].sort(), 'still both');
     undo(); refreshAll();
     select(a.id, l.id); press('Enter');
     ok($('#right [data-action="level"]'), 'Level is offered for a tensor and a leg');
-    ok(!L(l.id).bend && !L(l.id).tan, 'with a tensor: levelled too');
+    ok(!legById(l.id).bend && !legById(l.id).tan, 'with a tensor: levelled too');
     ok(!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#right')), 'no text box');
     select(a.id); press('Enter');
     ok(!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#right')), 'no legs: nothing, no text box');
@@ -3224,11 +3322,11 @@
     eq(pos(), start);
     clickRight('flipH');
     near(a.x, start[2][0], 1e-6, 'left end moves to the right'); near(c.x, start[0][0], 1e-6);
-    eq(L(ab.id).bend, -20, 'a bent link bends the other way');
+    eq(legById(ab.id).bend, -20, 'a bent link bends the other way');
     ok(a.fh && b.fh && c.fh, 'each tensor mirrored');
     clickRight('flipH');
     eq(pos(), start, 'flipping twice: back');
-    eq(L(ab.id).bend, 20);
+    eq(legById(ab.id).bend, 20);
     clickRight('flipV');
     ok(o.end[1] > 0, 'reflect vertically: the open leg now points down');
     eq(pos(), start, 'a row reflected up-down keeps its tensors in place (it turns about the middle of its tensors)');
@@ -3334,22 +3432,22 @@
   });
 
   test('Contract keeps the shape and place of the tensor selected last', () => {
-    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ shape: 'square', x: 96, y: 48, fill: 'tomato', rot: 15 });
+    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ shape: 'square', x: 96, y: 48, fill: TOMATO, rot: 15 });
     const c = addTensor({ x: 300, y: 0 });
     addLink(a.id, b.id); const out = addLink(a.id, c.id), o = addOpenLeg(a.id, 'w');
     select(a.id, b.id);
     clickRight('merge');
     eq(state.tensors.map(t => t.id).sort(), [b.id, c.id].sort(), 'a was contracted into b');
-    eq([b.x, b.y, b.shape, b.w, b.rot, b.fill], [96, 48, 'square', SHAPES.square.w, 15, 'tomato'], 'b kept as it was');
-    eq([L(out.id).a, L(out.id).b], [b.id, c.id], 'outer link moved over');
-    eq(L(o.id).a, b.id, 'open leg moved onto b');
-    const go = legGeom(L(o.id));
+    eq([b.x, b.y, b.shape, b.w, b.rot, b.fill], [96, 48, 'square', SHAPES.square.w, 15, TOMATO], 'b kept as it was');
+    eq([legById(out.id).a, legById(out.id).b], [b.id, c.id], 'outer link moved over');
+    eq(legById(o.id).a, b.id, 'open leg moved onto b');
+    const go = legGeom(legById(o.id));
     near(outlineDepth(b, go.p0), 0, 0.3, 'from b’s edge'); ok(go.p1[0] < go.p0[0] - 20, 'still pointing west');
     eq([...sel], [b.id], 'result selected');
     const d = addTensor({ x: 0, y: 200 }), e = addTensor({ shape: 'rect', x: 150, y: 200 });
     select(e.id, d.id);
     clickRight('merge');
-    ok(T(d.id) && !T(e.id), 'other order keeps the other one');
+    ok(tensorById(d.id) && !tensorById(e.id), 'other order keeps the other one');
   });
 
   /* ======================================================================
@@ -3365,10 +3463,10 @@
     select(l.id);
     eq($('#right input[data-prop="lsize"]').value, '28', 'shown in the panel');
     eq(LEG_LABEL_MAX_OFF, 64, 'dragging reaches farther (was ±40)');
-    L(l.id).label.off = 60;
-    near(Math.abs(legLabelPos(L(l.id))[1]), 60, 1e-6, 'a label 60 pt off is drawn there');
+    legById(l.id).label.off = 60;
+    near(Math.abs(legLabelPos(legById(l.id))[1]), 60, 1e-6, 'a label 60 pt off is drawn there');
     const lsz = $('#right input[data-prop="lsize"]'); lsz.value = ''; lsz.dispatchEvent(new Event('change', { bubbles: true }));
-    eq(L(l.id).label.size, 28, 'an empty size falls back to 28');
+    eq(legById(l.id).label.size, 28, 'an empty size falls back to 28');
   });
 
   /* ======================================================================
@@ -3378,7 +3476,7 @@
     const a = addTensor({ x: 0, y: 0 }), o = addOpenLeg(a.id, 'n');
     select(o.id);
     const sec = $$('#right .sec').find(s => /^Lines/.test(s.querySelector('h2').textContent));
-    const y = sel => sec.querySelector(sel).getBoundingClientRect().top;
+    const y = s => sec.querySelector(s).getBoundingClientRect().top;
     ok(y('.sw[data-field="legColor"]') < y('input[data-prop="lw"]'), 'colour, then width');
     ok(y('input[data-prop="lw"]') < y('input[data-prop="llen"]'), 'then length');
     ok(y('input[data-prop="llen"]') < y('input.maintext'), 'then the text');
@@ -3388,7 +3486,7 @@
 
   test('Add tensor on leg: a new tensor on one selected open leg, the leg carrying on from it', () => {
     settings.snap = true;
-    const a = addTensor({ x: 0, y: 0, fill: 'tomato' }), o = addOpenLeg(a.id, 'e', { color: 'olive', sw: 3, dash: true });
+    const a = addTensor({ x: 0, y: 0, fill: TOMATO }), o = addOpenLeg(a.id, 'e', { color: OLIVE, sw: 3, dash: true });
     o.label.text = 'i';
     select(o.id);
     const b = $('#right [data-group="leg"] [data-action="splitTensor"]');
@@ -3397,15 +3495,15 @@
     eq(state.tensors.length, 2, 'one new tensor');
     const t = state.tensors.find(x => x.id !== a.id);
     eq([t.x, t.y], [96, 0], 'one link length along the leg (like MPS neighbours), on the grid');
-    eq(t.fill, 'tomato', 'in the colour of its neighbour');
+    eq(t.fill, TOMATO, 'in the colour of its neighbour');
     ok(sel.has(t.id) && sel.size === 1, 'the new tensor is selected');
-    ok(!L(o.id), 'the old leg is gone');
+    ok(!legById(o.id), 'the old leg is gone');
     const link = state.legs.find(l => l.b), open = state.legs.find(l => !l.b);
     eq([link.a, link.b], [a.id, t.id], 'linked to the old tensor');
     eq(open.a, t.id, 'an open leg carries on from it');
     ok(open.end[0] > 0 && Math.abs(open.end[1]) < 1e-6, 'in the same direction');
-    eq([open.color, open.sw, open.dash, open.label.text], ['olive', 3, true, 'i'], 'with the old style and label');
-    eq([link.color, link.sw, link.dash], ['olive', 3, true]);
+    eq([open.color, open.sw, open.dash, open.label.text], [OLIVE, 3, true, 'i'], 'with the old style and label');
+    eq([link.color, link.sw, link.dash], [OLIVE, 3, true]);
     // a turned leg, and the other cases
     const c = addTensor({ x: 0, y: 300 }), n = addOpenLeg(c.id, 'ne'); select(n.id); clickRight('splitTensor');
     const u = state.tensors[state.tensors.length - 1];
@@ -3435,19 +3533,19 @@
 
   test('Cut turns a link into two open legs, one on each tensor', () => {
     const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 144, y: 0 });
-    const l = addLink(a.id, b.id, { color: 'tomato', label: { text: '\\chi', t: 0.3 } });
+    const l = addLink(a.id, b.id, { color: TOMATO, label: { text: '\\chi', t: 0.3 } });
     select(l.id);
     const btn = $('#right .actgroup[data-group="leg"] [data-action="cut"]');
     ok(btn, 'Cut is a leg option'); eq(btn.textContent, 'Cut');
     clickRight('cut');
-    ok(!L(l.id), 'link gone');
+    ok(!legById(l.id), 'link gone');
     const [oa, ob] = openLegs();
     eq([oa.a, ob.a], [a.id, b.id], 'one on each tensor');
     const ga = legGeom(oa), gb = legGeom(ob);
     near(ga.p0[0], 24, 0.3); near(ga.p1[0], 24 + LEG_OUT, 0.3, 'a points towards b');
     near(gb.p0[0], 120, 0.3); near(gb.p1[0], 120 - LEG_OUT, 0.3, 'b points towards a');
     ok(gb.p1[0] - ga.p1[0] > 8, 'a gap where it was cut');
-    eq([oa.color, ob.color], ['tomato', 'tomato'], 'same style');
+    eq([oa.color, ob.color], [TOMATO, TOMATO], 'same style');
     eq([oa.label.text, ob.label.text], ['\\chi', '\\chi'], 'both new legs get the label');
     eq([...sel].sort(), [oa.id, ob.id].sort(), 'the new legs are selected');
   });
@@ -3513,19 +3611,19 @@
     eq(row.querySelectorAll('.ibtn').length, 6, 'the six edge and centre options, no spreads');
     eq(new Set([...row.querySelectorAll('.ibtn')].map(e => Math.round(e.getBoundingClientRect().top))).size, 1, 'on one line');
     ok(Math.abs(nm.top + nm.height / 2 - row.querySelector('.ibtn').getBoundingClientRect().top - row.querySelector('.ibtn').getBoundingClientRect().height / 2) < 2, 'level with the buttons');
-    const box = l => legLabelBox(L(l.id));
-    const y0 = legLabelPos(L(ls[0].id))[1];
+    const box = l => legLabelBox(legById(l.id));
+    const y0 = legLabelPos(legById(ls[0].id))[1];
     select(...ls.map(l => l.id), u.id); btn('bottom').click();
     for (const l of ls) near(box(l).y1, box(ls[1]).y1, 0.6, 'bottoms lined up, down to the dragged one');
-    ok(legLabelPos(L(ls[0].id))[1] > y0 + 10, 'moved down');
-    undo(); near(legLabelPos(L(ls[0].id))[1], y0, 1e-9, 'one undo step');
+    ok(legLabelPos(legById(ls[0].id))[1] > y0 + 10, 'moved down');
+    undo(); near(legLabelPos(legById(ls[0].id))[1], y0, 1e-9, 'one undo step');
     select(...ls.map(l => l.id)); btn('top').click();
     for (const l of ls) near(box(l).y0, box(ls[0]).y0, 0.6, 'tops lined up');
     // left edges 192 pt apart: each goes only as far as it may from its leg
     select(...ls.map(l => l.id)); btn('left').click();
-    for (const l of ls) ok(Math.abs(L(l.id).label.off) <= LEG_LABEL_MAX_OFF, 'within the margin');
+    for (const l of ls) ok(Math.abs(legById(l.id).label.off) <= LEG_LABEL_MAX_OFF, 'within the margin');
     near(box(ls[0]).x0, box(ls[1]).x0, 0.6, 'the near one reaches the leftmost');
-    eq(L(ls[2].id).label.off, -LEG_LABEL_MAX_OFF, 'the far one goes as far as it may');
+    eq(legById(ls[2].id).label.off, -LEG_LABEL_MAX_OFF, 'the far one goes as far as it may');
     ok(box(ls[2]).x0 > box(ls[0]).x0 + 10, 'and stops there');
   });
 
@@ -3540,7 +3638,7 @@
     eq(row.querySelector('.lbl').textContent, 'Place label');
     eq([...row.querySelectorAll('.ibtn')].map(e => e.dataset.dir), ['left', 'right', 'top', 'bottom']);
     ok(!$('#right [data-action="alignLabels"]'), 'one label: no Align labels');
-    const box = l => legLabelBox(L(l.id)), place = (l, dir) => { select(l.id); $(`#right [data-action="placeLabel"][data-dir="${dir}"]`).click(); };
+    const box = l => legLabelBox(legById(l.id)), place = (l, dir) => { select(l.id); $(`#right [data-action="placeLabel"][data-dir="${dir}"]`).click(); };
     const g = legGeom(o), clear = o.sw / 2 + LABEL_GAP, mid = (p, q) => (p + q) / 2;
     place(o, 'bottom');
     near(box(o).y0, g.p1[1] + clear, 0.6, 'below the free end, clear of it');
@@ -3557,21 +3655,20 @@
     near(mid(box(lk).x0, box(lk).x1), mid(gl.p0[0], gl.p1[0]), 0.6);
     const gv = legGeom(v);
     place(v, 'bottom');
-    const lowEnd = gv.p0[1] > gv.p1[1] ? gv.p0 : gv.p1;
-    ok(Math.abs(L(v.id).label.off) <= LEG_LABEL_MAX_OFF, 'a slanted link: within its limits');
+    ok(Math.abs(legById(v.id).label.off) <= LEG_LABEL_MAX_OFF, 'a slanted link: within its limits');
     ok(mid(box(v).y0, box(v).y1) > mid(gv.p0[1], gv.p1[1]) + 20, 'towards its lower end');
     select(o.id, lk.id); $('#right [data-action="placeLabel"][data-dir="bottom"]').click();
-    ok(box(o).y0 > legGeom(L(o.id)).p1[1] && box(lk).y0 > legGeom(L(lk.id)).p0[1], 'several at once');
+    ok(box(o).y0 > legGeom(legById(o.id)).p1[1] && box(lk).y0 > legGeom(legById(lk.id)).p0[1], 'several at once');
   });
 
   test('Place label beside a slanted link\'s middle anchor, clear of the line, not at its ends', () => {
     // the screenshot: a W of links between circles
-    const p = [[0, 0], [72, 216], [144, 48], [216, 192], [192, -48]].map(([x, y]) => addTensor({ x, y, fill: 'tomato' }));
+    const p = [[0, 0], [72, 216], [144, 48], [216, 192], [192, -48]].map(([x, y]) => addTensor({ x, y, fill: TOMATO }));
     const ls = [[0, 1], [1, 2], [0, 3], [3, 4]].map(([i, j]) => { const l = addLink(p[i].id, p[j].id); l.label = { ...l.label, text: '\\chi' }; return l; });
     commit(); refreshAll();
-    const box = l => legLabelBox(L(l.id)), mid = l => geomAt(legGeom(L(l.id)), 0.5).p;
+    const box = l => legLabelBox(legById(l.id)), mid = l => geomAt(legGeom(legById(l.id)), 0.5).p;
     // the line's x at height y (straight links)
-    const xAt = (l, y) => { const g = legGeom(L(l.id)); return g.p0[0] + (g.p1[0] - g.p0[0]) * (y - g.p0[1]) / (g.p1[1] - g.p0[1]); };
+    const xAt = (l, y) => { const g = legGeom(legById(l.id)); return g.p0[0] + (g.p1[0] - g.p0[0]) * (y - g.p0[1]) / (g.p1[1] - g.p0[1]); };
     for (const dir of ['left', 'right']) {
       select(...ls.map(l => l.id)); $(`#right [data-action="placeLabel"][data-dir="${dir}"]`).click();
       for (const l of ls) {
@@ -3595,13 +3692,13 @@
     eq(document.activeElement && document.activeElement.dataset.prop, 'llabel', 'still typing in the label box');
     eq([document.activeElement.selectionStart, document.activeElement.selectionEnd], [1, 1], 'the caret where it was');
     type('d_1');
-    eq(document.activeElement.dataset.prop, 'llabel'); eq(L(o.id).label.text, 'd_1');
+    eq(document.activeElement.dataset.prop, 'llabel'); eq(legById(o.id).label.text, 'd_1');
     type('');
     ok(!$('#right [data-action="placeLabel"]'), 'cleared: the options go');
     eq(document.activeElement.dataset.prop, 'llabel', 'and the box keeps the typing');
     document.activeElement.blur();
-    undo(); eq(L(o.id).label.text, 'd_1', 'clearing it is an undo step');
-    undo(); eq(L(o.id).label.text, 'd', 'and so is writing it');
+    undo(); eq(legById(o.id).label.text, 'd_1', 'clearing it is an undo step');
+    undo(); eq(legById(o.id).label.text, 'd', 'and so is writing it');
   });
 
   test('an open leg\'s label can go as far past the leg\'s end as to its side', () => {
@@ -3642,7 +3739,7 @@
     levelLegs(state.legs.map(l => l.id)); commit();
     select(Lr.id, C.id); clickRight('merge');
     eq(state.tensors.map(t => t.id).sort(), [C.id, D.id, Rr.id].sort(), 'the rectangle went into the circle');
-    const g = legGeom(L(o.id));
+    const g = legGeom(legById(o.id));
     near(g.p0[0], -24, 0.3); near(g.p0[1], 0, 0.3, "out of the circle's left, where the rectangle was");
     near(g.p1[1], 0, 1e-6, 'pointing left, horizontal');
     near(g.p0[0] - g.p1[0], LEG_OUT, 0.3, 'the usual length');
@@ -3662,12 +3759,12 @@
     const own = JSON.stringify(uk);
     select(l.id, r.id, k.id); clickRight('merge');
     eq(state.tensors.map(t => t.id), [k.id]);
-    eq(JSON.stringify(L(uk.id)), own, 'the kept tensor’s own leg stays');
-    const x0 = id => legGeom(L(id)).p0[0];
+    eq(JSON.stringify(legById(uk.id)), own, 'the kept tensor’s own leg stays');
+    const x0 = id => legGeom(legById(id)).p0[0];
     near(x0(ul.id), -LANE_GAP, 1e-6, 'leg from the left tensor leaves on the left');
     near(x0(ur.id), LANE_GAP, 1e-6, 'leg from the right tensor leaves on the right');
     near(x0(dl.id), -LANE_GAP, 1e-6, 'on the left even with nothing else going down');
-    for (const id of [ul.id, ur.id, dl.id]) { const g = legGeom(L(id)); near(g.p0[0], g.p1[0], 1e-6, 'still straight up / down'); near(outlineDepth(k, g.p0), 0, 0.3, 'from the edge'); }
+    for (const id of [ul.id, ur.id, dl.id]) { const g = legGeom(legById(id)); near(g.p0[0], g.p1[0], 1e-6, 'still straight up / down'); near(outlineDepth(k, g.p0), 0, 0.3, 'from the edge'); }
   });
 
   /* ======================================================================
@@ -3725,7 +3822,8 @@
   });
 
   test('Contract box fits snugly round the selected tensors, without narrowing in between', () => {
-    const ts = row3(), far = addTensor({ x: 0, y: 200 });
+    const ts = row3();
+    addTensor({ x: 0, y: 200 }); // one more, not selected
     select(...ts.map(t => t.id));
     const btn = $('#right .actgroup[data-group="box"] [data-action="boxFit"]');
     ok(btn, 'Contract box under its own group'); eq(btn.textContent, 'Contract box');
@@ -3776,9 +3874,9 @@
     ok(outlinePoly(c, BOX_CARVE - 1.5).every(p => !pointInPoly(p, box.pts)), 'with some room');
     eq([...sel], [box.id], 'the box stays selected');
     eq(state.tensors.length, 4, 'no tensor deleted');
-    undo(); eq(tensorsInBox(B(box.id)).length, 3, 'one undo step');
+    undo(); eq(tensorsInBox(boxById(box.id)).length, 3, 'one undo step');
     select(box.id, b.id); clickRight('boxRemove'); // the middle one
-    eq(tensorsInBox(B(box.id)).map(t => t.id).sort(), [a.id, c.id].sort(), 'the middle one is out, the ends stay');
+    eq(tensorsInBox(boxById(box.id)).map(t => t.id).sort(), [a.id, c.id].sort(), 'the middle one is out, the ends stay');
   });
 
   test('Contract box keeps every leg between its tensors inside, with room, and keeps out the others', () => {
@@ -3793,7 +3891,7 @@
     const b = state.boxes[0], ids = new Set(pick.map(t => t.id));
     eq(tensorsInBox(b).map(t => t.id).sort(), [...ids].sort(), 'just the picked tensors');
     const half = 24 + 2 + BOX_PAD - 2; // a band as wide as the tensors along each leg
-    for (const l of state.legs.filter(l => ids.has(l.a) && ids.has(l.b))) {
+    for (const l of links().filter(q => ids.has(q.a) && ids.has(q.b))) {
       const g = legGeom(l);
       for (let i = 0; i <= 10; i++) {
         const { p, d } = geomAt(g, i / 10), n = [-d[1], d[0]];
@@ -3878,7 +3976,7 @@
     }
     for (const sw of sec.querySelectorAll('.sw.pale')) {
       eq(css(sw, 'border-top-style'), 'dashed', `${sw.dataset.color}: dashed edge`);
-      eq(colorToHex(css(sw, 'border-top-color')), colorToHex(sw.dataset.color), 'in its own colour');
+      eq(cssHex(css(sw, 'border-top-color')), sw.dataset.color, 'in its own colour');
     }
   });
 
@@ -3914,17 +4012,17 @@
     select(a.id); const edgeNone = $('#right .sw[data-field="stroke"][data-color="none"]');
     eq(css(edgeNone, 'background-image'), (select(box.id), css($('#right .sw[data-field="boxColor"][data-color="none"]'), 'background-image')), 'same icon');
     $('#right .sw[data-field="boxColor"][data-color="none"]').click();
-    eq(B(box.id).color, 'none');
+    eq(boxById(box.id).color, 'none');
     ok($('#right .sw[data-field="boxColor"][data-color="none"]').classList.contains('on'), 'shown as chosen');
     ok(!$('#right .sw.custom[data-pick="boxColor"]').classList.contains('on'), 'not as a custom colour');
     const it = buildScene(null, true).find(q => q.role === 'box');
     eq(it.fill, 'none', 'drawn without a fill');
     ok(!/pointer-events/.test(itemSVG(it, false)), 'exports: just no fill');
     // a click inside (away from the tensors) still finds the box
-    const bb = boxBBox(B(box.id)), inside = [(bb.x0 + bb.x1) / 2, bb.y0 + 6];
+    const bb = boxBBox(boxById(box.id)), inside = [(bb.x0 + bb.x1) / 2, bb.y0 + 6];
     const hit = document.elementFromPoint(...toClient(inside));
     ok(hit && hit.dataset.role === 'box' && hit.dataset.id === box.id, 'the box takes clicks inside');
-    undo(); ok(B(box.id).color !== 'none', 'one undo step');
+    undo(); ok(boxById(box.id).color !== 'none', 'one undo step');
   });
 
   test('a contract box can be recoloured, moved, resized, copied, exported and deleted', async () => {
@@ -3933,16 +4031,16 @@
     const box = state.boxes[0];
     const sws = $$('#right .sw.pale[data-field="boxColor"]');
     eq(sws.map(s => s.dataset.color), PALETTE, 'pale versions of the palette');
-    eq(sws.map(s => colorToHex(getComputedStyle(s).backgroundColor)), PALETTE.map(c => paleOf(c)), 'shown pale');
-    eq(paleOf('tomato'), '#ffece9', 'very pale');
-    $('#right .sw.pale[data-color="tomato"]').click();
-    eq(box.color, 'tomato');
-    eq($(`#boxes path[data-id="${box.id}"]`).getAttribute('fill'), paleOf('tomato'));
+    eq(sws.map(s => cssHex(getComputedStyle(s).backgroundColor)), PALETTE.map(c => paleOf(c)), 'shown pale');
+    eq(paleOf(TOMATO), '#ffece9', 'very pale');
+    $(`#right .sw.pale[data-color="${TOMATO}"]`).click();
+    eq(box.color, TOMATO);
+    eq($(`#boxes path[data-id="${box.id}"]`).getAttribute('fill'), paleOf(TOMATO));
     ok(!$('#right [data-prop="boxDash"]') && !/dashed/.test($('#right').textContent.split('Contract box').pop()), 'no switch for the dashes');
-    $('#right .sw[data-field="boxStroke"][data-color="olive"]').click();
-    eq(box.stroke, 'olive', 'edge colour can change');
+    $(`#right .sw[data-field="boxStroke"][data-color="${OLIVE}"]`).click();
+    eq(box.stroke, OLIVE, 'edge colour can change');
     const el = $(`#boxes path[data-id="${box.id}"]`);
-    eq(el.getAttribute('stroke'), 'olive'); eq(el.getAttribute('stroke-dasharray'), '9 6', 'always dashed');
+    eq(el.getAttribute('stroke'), OLIVE); eq(el.getAttribute('stroke-dasharray'), '9 6', 'always dashed');
     // move by dragging its inside
     select();
     const pts0 = deepClone(box.pts), inside = toClient([0, 30]);
@@ -3957,7 +4055,7 @@
     select(box.id); clickRight('duplicate');
     eq(state.boxes.length, 2, 'duplicated');
     const svg = prepareExport().body;
-    ok(svg.indexOf(paleOf('tomato')) >= 0, 'in the export');
+    ok(svg.indexOf(paleOf(TOMATO)) >= 0, 'in the export');
     sel.clear(); await exportPDF();
     eq(downloads.length, 1, 'PDF with boxes');
     deleteIds(state.boxes.map(x => x.id));
@@ -4027,11 +4125,11 @@
     w = state.lines[2];
     eq(w.kind, 'cut'); eq(w.p0, [at[0] - 3 * SNAP, at[1] - 3 * SNAP], 'at -45°, scissors at the top left'); eq(w.p1, [at[0] + 3 * SNAP, at[1] + 3 * SNAP]);
     const cut = buildScene(null, true).filter(it => it.id === w.id);
-    eq([cut[0].stroke, cut[0].sw], ['black', CUT_SW], 'a wide black line');
-    ok(cut[1].stroke === 'white' && !cut[1].dash && cut[1].cmds.filter(q => q[0] === 'M').length > 1 && cut[1].sw < CUT_SW, 'with white dashes inside');
+    eq([cut[0].stroke, cut[0].sw], [BLACK, CUT_SW], 'a wide black line');
+    ok(cut[1].stroke === WHITE && !cut[1].dash && cut[1].cmds.filter(q => q[0] === 'M').length > 1 && cut[1].sw < CUT_SW, 'with white dashes inside');
     const sci = cut.slice(2);
     ok(sci.length, 'and scissors');
-    ok(sci.every(it => it.fill !== 'white' && it.stroke !== 'white'), 'all black, no white in the scissors');
+    ok(sci.every(it => it.fill !== WHITE && it.stroke !== WHITE), 'all black, no white in the scissors');
     // in the frame of the line: along it from its start, and across
     const u = norm([w.p1[0] - w.p0[0], w.p1[1] - w.p0[1]]), fr = p => [(p[0] - w.p0[0]) * u[0] + (p[1] - w.p0[1]) * u[1], -(p[0] - w.p0[0]) * u[1] + (p[1] - w.p0[1]) * u[0]];
     const sc = sci.flatMap(it => it.cmds.filter(cm => cm[0] !== 'Z').flatMap(cm => { const q = []; for (let i = 1; i < cm.length; i += 2) q.push(fr([cm[i], cm[i + 1]])); return q; }).map(q => [q[0] - it.sw / 2, q[1]]));
@@ -4044,7 +4142,7 @@
     ok(sci.filter(it => !it.cmds.some(cm => cm[0] === 'C')).every(it => it.cmds.every(cm => cm[0] === 'M' || cm[0] === 'L')), 'straight legs');
     // the tile shows the default cut itself
     const icon = $('#btnCut svg');
-    ok(icon.querySelector('path[stroke="white"]') && icon.querySelector(`path[stroke="black"][stroke-width="${CUT_SW}"]`), 'the tile shows a cut: black, with white dashes');
+    ok(icon.querySelector(`path[stroke="${WHITE}"]`) && icon.querySelector(`path[stroke="${BLACK}"][stroke-width="${CUT_SW}"]`), 'the tile shows a cut: black, with white dashes');
     eq(icon.querySelectorAll('path').length, cut.length, 'with its scissors');
     const ib = icon.getBoundingClientRect();
     ok(Math.abs(ib.height - ib.width) < ib.width * 0.2, 'at -45° as well');
@@ -4070,13 +4168,13 @@
     canvasDrag($(`#scene .hit[data-id="${w.id}"]`), from, [from[0] + 48 * view.k, from[1]]);
     near(w.p0[0], p0[0] + 48, 1e-3); near(w.p0[1], p0[1], 1e-3, 'moved by dragging it'); eq([...sel], [w.id], 'and selected');
     // style
-    $('#right .sw[data-field="lineColor"][data-color="tomato"]').click();
-    eq(w.color, 'tomato');
+    $(`#right .sw[data-field="lineColor"][data-color="${TOMATO}"]`).click();
+    eq(w.color, TOMATO);
     const wsw = $('#right input[data-prop="wsw"]'); wsw.value = 6; wsw.dispatchEvent(new Event('change', { bubbles: true }));
     eq(w.sw, 6);
     const dash = $('#right input[data-prop="wdash"]'); dash.checked = true; dash.dispatchEvent(new Event('change', { bubbles: true }));
     ok(w.dash && buildScene(null, true).find(it => it.id === w.id).dash, 'dashed');
-    undo(); ok(!W(w.id).dash, 'undo');
+    undo(); ok(!lineById(w.id).dash, 'undo');
   });
 
   test('QR / SVD: pick a label (yellow; pick it again for none), turn and reflect; no colour or width', () => {
@@ -4103,9 +4201,9 @@
     lab('QR').click();
     eq(c.label, '', 'picked again: no label');
     ok(!$('#right .cutlabel.on'));
-    undo(); eq(W(c.id).label, 'QR', 'undo');
+    undo(); eq(lineById(c.id).label, 'QR', 'undo');
     // turning about the middle
-    select(c.id); c = W(c.id);
+    select(c.id); c = lineById(c.id);
     clickRight('cutRotR');
     eq([c.p0, c.p1], [[96, 0], [0, 96]], 'rotated right 90°');
     clickRight('cutRotL');
@@ -4117,13 +4215,13 @@
   });
 
   test('the QR / SVD tile shows four white dashes', () => {
-    const dash = $('#btnCut svg path[stroke="white"]');
+    const dash = $(`#btnCut svg path[stroke="${WHITE}"]`);
     ok(dash && !dash.getAttribute('stroke-dasharray'), 'separate pieces, no dash pattern');
     eq((dash.getAttribute('d').match(/M/g) || []).length, 4, 'four of them');
   });
 
   test('QR / SVD dashes fill the cut exactly: one more for each snap step longer', () => {
-    const dashes = w => lineItems(w).filter(it => it.stroke === 'white')[0].cmds;
+    const dashes = w => lineItems(w).filter(it => it.stroke === WHITE)[0].cmds;
     const count = w => dashes(w).filter(c => c[0] === 'M').length;
     const S = SNAP;
     // at 45°: one dash per diagonal snap step
@@ -4156,7 +4254,7 @@
     // along the cut, towards its end, and further off it
     const n = labelNormal(geomAt(lineGeom(c), 0.5).d), to = [p0[0] + 24 + n[0] * 10, p0[1] + 24 + n[1] * 10];
     canvasDrag(el(), from, toClient(to));
-    const w = W(c.id);
+    const w = lineById(c.id);
     eq([...sel], [c.id], 'the cut is selected');
     ok(w.lt > 0.6 && w.lt < 0.9, 'moved along: ' + w.lt);
     near(w.loff, CUT_SW / 2 + FONT_SIZE * 0.75 + 10, 1.5, 'and further off');
@@ -4166,11 +4264,11 @@
     // never further than a leg label
     const off1 = w.loff;
     canvasDrag(el(), toClient(lineLabelPos(w)), toClient([200, -100]));
-    ok(Math.abs(W(c.id).loff) <= LEG_LABEL_MAX_OFF, 'kept near');
-    undo(); near(W(c.id).loff, off1, 1e-9, 'undo');
+    ok(Math.abs(lineById(c.id).loff) <= LEG_LABEL_MAX_OFF, 'kept near');
+    undo(); near(lineById(c.id).loff, off1, 1e-9, 'undo');
     // it turns with the cut
     select(c.id); clickRight('cutRotR');
-    const q = W(c.id), r = lineLabelPos(q), m = geomAt(lineGeom(q), q.lt).p;
+    const q = lineById(c.id), r = lineLabelPos(q), m = geomAt(lineGeom(q), q.lt).p;
     near(Math.hypot(r[0] - m[0], r[1] - m[1]), Math.abs(q.loff), 1e-6, 'same distance off after turning');
   });
 
@@ -4204,9 +4302,9 @@
     clickRight('lineStraight');
     eq(a.bend, 0, 'straight');
     ok($('#right [data-action="lineStraight"]').disabled, 'nothing more to straighten');
-    undo(); eq(W(a.id).bend, -20, 'undo');
+    undo(); eq(lineById(a.id).bend, -20, 'undo');
     // with a cut in the selection, each section turns only its own
-    select(l.id, cut.id); l = W(l.id); cut = W(cut.id);
+    select(l.id, cut.id); l = lineById(l.id); cut = lineById(cut.id);
     eq(rightTitles().slice(1), ['Align', 'Line', 'QR / SVD'], 'two objects: Align them, then each its own section');
     clickRight('lineRotL');
     eq([l.p0, l.p1], [[-48, 248], [48, 248]], 'the line turns');
@@ -4282,7 +4380,7 @@
     const box = document.createElement('div');
     box.id = 'testReport';
     box.setAttribute('style', 'position:fixed;right:12px;top:64px;z-index:100;width:440px;max-height:80vh;overflow:auto;background:#fff;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.25);font:12px/1.5 var(--ui);padding:12px 14px');
-    box.innerHTML = `<div style="font:bold 20px var(--head);letter-spacing:.04em;color:${failed.length ? 'tomato' : 'olive'};padding-top:3px">${summary.toUpperCase()}</div>
+    box.innerHTML = `<div style="font:bold 20px var(--head);letter-spacing:.04em;color:${failed.length ? TOMATO : OLIVE};padding-top:3px">${summary.toUpperCase()}</div>
       <button style="position:absolute;right:10px;top:10px" onclick="this.parentElement.remove()">Close</button>
       <pre id="testSummary" style="white-space:pre-wrap;margin:8px 0 0">${escXML(lines.join('\n'))}</pre>`;
     document.body.appendChild(box);

@@ -196,14 +196,24 @@ if (looksLikePhone()) document.documentElement.classList.add('phone');
 
 <input type="file" id="fileOpen" accept=".json,application/json" hidden>
 
-<script src="js/util.js"></script>
-<script src="js/shapes.js"></script>
-<script src="js/model.js"></script>
-<script src="js/scene.js"></script>
-<script src="js/canvas.js"></script>
-<script src="js/panels.js"></script>
-<script src="js/presets.js"></script>
-<script src="js/export.js"></script>
-<script src="js/main.js"></script>
+<!-- one folder per layer, loaded in this order: base (helpers), model (the drawing), layout (automatic layout),
+     output (drawing, export), ui (the page) -->
+<script src="js/base/util.js"></script>
+<script src="js/base/shapes.js"></script>
+<script src="js/model/doc.js"></script>
+<script src="js/model/legs.js"></script>
+<script src="js/model/lines.js"></script>
+<script src="js/model/boxes.js"></script>
+<script src="js/model/history.js"></script>
+<script src="js/model/model.js"></script>
+<script src="js/model/presets.js"></script>
+<script src="js/layout/boxfit.js"></script>
+<script src="js/layout/level.js"></script>
+<script src="js/layout/align.js"></script>
+<script src="js/output/scene.js"></script>
+<script src="js/output/export.js"></script>
+<script src="js/ui/canvas.js"></script>
+<script src="js/ui/panels.js"></script>
+<script src="js/ui/main.js"></script>
 </body>
 </html>

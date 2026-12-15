@@ -78,33 +78,32 @@ function colorRow(field, current, opts = {}) {
   let h = '<div class="swatches">';
   if (opts.none) h += `<button class="sw none${current === 'none' ? ' on' : ''}" data-field="${field}" data-color="none" title="None"></button>`;
   for (const c of list) {
-    h += `<button class="sw${LIGHT_SWATCHES.includes(c) ? ' light' : ''}${current != null && sameColor(c, current) ? ' on' : ''}" style="background:${c}" data-field="${field}" data-color="${c}" title="${colorName(c)}"></button>`;
+    h += `<button class="sw${LIGHT_SWATCHES.includes(c) ? ' light' : ''}${c === current ? ' on' : ''}" style="background:${c}" data-field="${field}" data-color="${c}" title="${colorName(c)}"></button>`;
   }
-  const isCustom = current && current !== 'none' && !list.some(c => sameColor(c, current));
+  const isCustom = current && current !== 'none' && !list.includes(current);
   h += pickSwatch(field, isCustom ? current : null, current && current !== 'none' ? current : '#888888');
   return h + '</div>';
 }
 /* the last swatch: any colour, from the picker (#pickPop). `shown` is the colour it shows (null: the rainbow) */
 function pickSwatch(field, shown, value, bg = shown) {
-  return `<button class="sw custom${shown ? ' on' : ''}" data-pick="${field}" data-value="${colorToHex(value)}" title="Pick any colour"${shown ? ` style="background:${bg}"` : ''}></button>`;
+  return `<button class="sw custom${shown ? ' on' : ''}" data-pick="${field}" data-value="${value}" title="Pick any colour"${shown ? ` style="background:${bg}"` : ''}></button>`;
 }
 /* one rounded colour chip; clicking it opens the colour menu (#colorPop) */
 function colorChip(field, current) {
-  current = current || 'black'; // text is black unless given a colour
-  return `<button class="chip${LIGHT_SWATCHES.some(c => sameColor(c, current)) ? ' light' : ''}" data-colorpop="${field}" data-current="${escXML(current)}" title="${escXML(colorName(current))} — click to change" style="background:${current}"></button>`;
+  return `<button class="chip${LIGHT_SWATCHES.includes(current) ? ' light' : ''}" data-colorpop="${field}" data-current="${escXML(current)}" title="${escXML(colorName(current))} — click to change" style="background:${current}"></button>`;
 }
 function textField(prop, value, placeholder) {
   return `<div class="textfield"><input type="text" data-prop="${prop}" value="${escXML(value || '')}" placeholder="${placeholder || ''}" spellcheck="false" class="maintext" title="Supports LaTeX: \\alpha, A_i, B^{\\dagger}"></div>`;
 }
 /* text box on one row ("Text"), its font size and colour on the next, lined up under the box */
-const textRows = (field, chip, size) => row('Text', field, ' textrow') + row('', size + chip, ' textrow fontrow');
+const textRows = (field, chip, size) => optionRow('Text', field, ' textrow') + optionRow('', size + chip, ' textrow fontrow');
 const num = (prop, value, attrs = '') => `<input type="number" data-prop="${prop}" value="${r2(value)}" ${attrs}>`;
 /* the align options (6 + 2 in a named row), for `action`; spread: with the two spreads */
 const alignGrid = (action, what, spread = true) => `<div class="aligngrid">${ALIGN_BUTTONS.filter(([how]) => spread || !how.startsWith('d')).map(([how, title]) => `<button class="ibtn" data-action="${action}" data-how="${how}" title="${title}${what}">${ALIGN_ICONS[how]}</button>`).join('')}</div>`;
 /* every option on the right of its name; the names in one column, so all options start at one left edge */
-const row = (label, inner, cls = '') => `<div class="row${cls}"><span class="lbl">${label}</span>${inner}</div>`;
+const optionRow = (label, inner, cls = '') => `<div class="row${cls}"><span class="lbl">${label}</span>${inner}</div>`;
 const section = (title, inner, cls = '') => `<div class="sec ${cls}"><h2>${title}</h2>${inner}</div>`;
-const btn = (action, label, extra = '') => `<button class="btn" data-action="${action}" ${extra}>${label}</button>`;
+const actionBtn = (action, label, extra = '') => `<button class="btn" data-action="${action}" ${extra}>${label}</button>`;
 const iconBtn = (action, icon, title) => `<button class="ibtn" data-action="${action}" title="${title}">${ICONS[icon]}</button>`;
 /* turning free lines about their middles: `kind` 'cut' for QR / SVD cuts, 'line' for lines and arrows */
 const turnBtns = kind => iconBtn(kind + 'RotL', 'rotL', 'Rotate left 90°') + iconBtn(kind + 'RotR', 'rotR', 'Rotate right 90°') + iconBtn(kind + 'FlipV', 'flipV', 'Reflect vertically') + iconBtn(kind + 'FlipH', 'flipH', 'Reflect horizontally');
@@ -163,45 +162,45 @@ function renderPanel() {
     const group = (key, title, acts, cls = '') => acts.length
       ? `<div class="actgroup" data-group="${key}"><span class="acticon" title="${title}">${GROUP_ICONS[key]}</span><div class="actions${cls}">${acts.join('')}</div></div>` : '';
     const selActs = [];
-    if (networkToSelect()) selActs.push(btn('selectNetwork', 'Select network', 'title="Select the whole network with all its legs"'));
+    if (networkToSelect()) selActs.push(actionBtn('selectNetwork', 'Select network', 'title="Select the whole network with all its legs"'));
     // the usual ⌘D / ⌫ only in their tooltips: chips would not leave room for Select network on the same row
-    selActs.push(btn('duplicate', 'Duplicate', `title="Duplicate (${MOD_KEY}D)"`), btn('delete', DELETE_ICON, 'data-danger aria-label="Delete" title="Delete (⌫)"'));
+    selActs.push(actionBtn('duplicate', 'Duplicate', `title="Duplicate (${MOD_KEY}D)"`), actionBtn('delete', DELETE_ICON, 'data-danger aria-label="Delete" title="Delete (⌫)"'));
     s += group('selection', 'Selection', selActs);
     const tActs = [];
     if (real.length >= 2) {
-      tActs.push(btn('merge', 'Contract', 'title="Contract the selected tensors into the one selected last (it keeps its shape and place)" data-key="M"'));
-      tActs.push(btn('matchSize', 'Match size', 'title="Scale the selected tensors to the size of the one selected first, keeping their proportions"'));
+      tActs.push(actionBtn('merge', 'Contract', 'title="Contract the selected tensors into the one selected last (it keeps its shape and place)" data-key="M"'));
+      tActs.push(actionBtn('matchSize', 'Match size', 'title="Scale the selected tensors to the size of the one selected first, keeping their proportions"'));
     }
     s += group('tensor', 'Tensor', tActs);
     const lActs = [];
-    if (ts.length >= 2) lActs.push(btn('connect', 'Connect', 'title="Connect the selected tensors with legs, from tensor to tensor in the order you selected them" data-key="Space"')); // anchors too
+    if (ts.length >= 2) lActs.push(actionBtn('connect', 'Connect', 'title="Connect the selected tensors with legs, from tensor to tensor in the order you selected them" data-key="Space"')); // anchors too
     const openLs = ls.filter(l => !l.b);
     // two open legs: alone (Space), or with 2+ tensors (Connect legs, beside Connect); with one tensor, nothing
-    if (ls.length === 2 && openLs.length === 2 && ts.length !== 1) lActs.push(btn('contractTogether', ts.length >= 2 ? 'Connect legs' : 'Connect', `title="Join the two open legs into one link, from where they leave their tensors (a loop when they are on one tensor)"${ts.length ? '' : ' data-key="Space"'}`));
-    if (canContractVia()) lActs.push(btn('contractVia', 'Contract via this leg', 'title="Make the open leg a link to the selected tensor" data-key="Space"'));
+    if (ls.length === 2 && openLs.length === 2 && ts.length !== 1) lActs.push(actionBtn('contractTogether', ts.length >= 2 ? 'Connect legs' : 'Connect', `title="Join the two open legs into one link, from where they leave their tensors (a loop when they are on one tensor)"${ts.length ? '' : ' data-key="Space"'}`));
+    if (canContractVia()) lActs.push(actionBtn('contractVia', 'Contract via this leg', 'title="Make the open leg a link to the selected tensor" data-key="Space"'));
     if (ls.length === 1 && ls[0].b && ts.length === 1 && ts[0].id !== ls[0].a && ts[0].id !== ls[0].b)
-      lActs.push(btn('putOnLink', 'Put tensor on link', 'title="Move the selected tensor to the middle of the link and put it in between"'));
+      lActs.push(actionBtn('putOnLink', 'Put tensor on link', 'title="Move the selected tensor to the middle of the link and put it in between"'));
     if (ls.length === 1 && ls[0].b && !ts.length) {
-      lActs.push(btn('splitTensor', 'Add tensor on link'));
-      lActs.push(btn('splitAnchor', 'Add anchor point', 'title="Insert a bend point you can drag around"'));
+      lActs.push(actionBtn('splitTensor', 'Add tensor on link'));
+      lActs.push(actionBtn('splitAnchor', 'Add anchor point', 'title="Insert a bend point you can drag around"'));
     }
-    if (ls.length === 1 && !ls[0].b && !ts.length) lActs.push(btn('splitTensor', 'Add tensor on leg', 'title="Put a new tensor on this open leg, linked to its tensor, with the open leg carrying on from it"'));
+    if (ls.length === 1 && !ls[0].b && !ts.length) lActs.push(actionBtn('splitTensor', 'Add tensor on leg', 'title="Put a new tensor on this open leg, linked to its tensor, with the open leg carrying on from it"'));
     if (ls.length) {
-      lActs.push(btn('level', 'Level', 'title="Straighten the selected legs and line them up neatly, next to the legs that are not selected (Enter)" data-key="↵"'));
-      if (ls.some(l => !isLoop(l) && (l.bend || l.tan))) lActs.push(btn('straighten', 'Straighten'));
+      lActs.push(actionBtn('level', 'Level', 'title="Straighten the selected legs and line them up neatly, next to the legs that are not selected (Enter)" data-key="↵"'));
+      if (ls.some(l => !isLoop(l) && (l.bend || l.tan))) lActs.push(actionBtn('straighten', 'Straighten'));
       lActs.push(`<button class="btn toggle${legHandleMode ? ' on' : ''}" data-action="legHandles" title="${legHandleMode ? 'Done shaping: hide the handles (the shape stays)' : 'Shape the leg with a handle out of each end'}">Handles</button>`);
     }
-    if (ls.some(l => l.b)) lActs.push(btn('cut', 'Cut', 'title="Cut each selected link into two open legs"'));
+    if (ls.some(l => l.b)) lActs.push(actionBtn('cut', 'Cut', 'title="Cut each selected link into two open legs"'));
     s += group('leg', 'Leg', lActs);
     const bActs = [];
-    if (real.length >= 2 && !bs.length) bActs.push(btn('boxFit', 'Contract box', 'title="Draw a contract box snugly around the selected tensors"'));
+    if (real.length >= 2 && !bs.length) bActs.push(actionBtn('boxFit', 'Contract box', 'title="Draw a contract box snugly around the selected tensors"'));
     const loopOut = l => isLoop(l) && !legPoly(l, 16).every(p => pointInPoly(p, bs[0].pts));
     if (bs.length === 1 && (ts.some(t => !pointInPoly([t.x, t.y], bs[0].pts)) || ls.some(loopOut)))
-      bActs.push(btn('boxAdd', 'Add to box', 'title="Stretch the contract box to take in the selected tensors and loops outside it"'));
+      bActs.push(actionBtn('boxAdd', 'Add to box', 'title="Stretch the contract box to take in the selected tensors and loops outside it"'));
     const boxLoops = bs.length === 1 ? loopsInBox(bs[0]) : new Set();
     if (bs.length === 1 && (ts.some(t => pointInPoly([t.x, t.y], bs[0].pts)) || ls.some(l => boxLoops.has(l.id))) && tensorsInBox(bs[0]).some(t => !sel.has(t.id)))
-      bActs.push(btn('boxRemove', 'Remove from box', 'title="Shrink the contract box so the selected tensors and loops in it are left out"'));
-    if (bs.length === 1 && !ts.length && !ls.length && !xs.length && tensorsInBox(bs[0]).length) bActs.push(btn('boxRefit', 'Refit box', 'title="Fit the box again around the tensors inside it"'));
+      bActs.push(actionBtn('boxRemove', 'Remove from box', 'title="Shrink the contract box so the selected tensors and loops in it are left out"'));
+    if (bs.length === 1 && !ts.length && !ls.length && !xs.length && tensorsInBox(bs[0]).length) bActs.push(actionBtn('boxRefit', 'Refit box', 'title="Fit the box again around the tensors inside it"'));
     s += group('box', 'Contract box', bActs);
   }
   h += section('Selection', s);
@@ -229,11 +228,11 @@ function renderPanel() {
   /* TENSOR */
   if (real.length) {
     const t = real[0];
-    let x = row('Shape', shapeGrid(t.shape, 'setShape'));
-    if (real.length === 1) x += row('Size', `${num('w', t.w, 'min="0" step="2" title="Width"')}<span class="x">×</span>${num('h', t.h, 'min="0" step="2" title="Height"')}`);
-    x += row('Color', colorRow('fill', t.fill)) + row('Edge', colorRow('stroke', t.stroke, { none: true, edge: true }));
-    x += row('Width', num('sw', t.sw, 'min="0" step="0.2"'));
-    x += row('Turn', `<div class="iconrow">${iconBtn('rotL', 'rotL', 'Rotate left 90° (⇧R)')}${iconBtn('rotR', 'rotR', 'Rotate right 90° (R)')}${iconBtn('flipV', 'flipV', 'Reflect vertically')}${iconBtn('flipH', 'flipH', 'Reflect horizontally')}${num('rot', t.rot || 0, 'step="15" class="angle" title="Angle in degrees"')}<span class="unit">°</span></div>`);
+    let x = optionRow('Shape', shapeGrid(t.shape, 'setShape'));
+    if (real.length === 1) x += optionRow('Size', `${num('w', t.w, 'min="0" step="2" title="Width"')}<span class="x">×</span>${num('h', t.h, 'min="0" step="2" title="Height"')}`);
+    x += optionRow('Color', colorRow('fill', t.fill)) + optionRow('Edge', colorRow('stroke', t.stroke, { none: true, edge: true }));
+    x += optionRow('Width', num('sw', t.sw, 'min="0" step="0.2"'));
+    x += optionRow('Turn', `<div class="iconrow">${iconBtn('rotL', 'rotL', 'Rotate left 90° (⇧R)')}${iconBtn('rotR', 'rotR', 'Rotate right 90° (R)')}${iconBtn('flipV', 'flipV', 'Reflect vertically')}${iconBtn('flipH', 'flipH', 'Reflect horizontally')}${num('rot', t.rot || 0, 'step="15" class="angle" title="Angle in degrees"')}<span class="unit">°</span></div>`);
     x += textRows(textField('tlabel', t.label.text, 'e.g. U^\\dagger'), colorChip('tlabel', t.label.color), num('tsize', t.label.size, 'min="4" step="1" title="Font size"'));
     h += section(real.length > 1 ? `Tensors (${real.length})` : 'Tensor', x);
   }
@@ -243,13 +242,13 @@ function renderPanel() {
     const l = ls[0];
     const allOpen = ls.every(q => !q.b);
     // the line first (colour, width, length), its text last
-    let x = row('Color', colorRow('legColor', l.color, { edge: true }));
-    x += row('Width', num('lw', l.sw, 'min="0.2" step="0.2"') + `<label class="tick small"><input type="checkbox" data-prop="dash"${l.dash ? ' checked' : ''}> dashed</label>`);
-    if (allOpen) x += row('Length', num('llen', Math.hypot(l.end[0], l.end[1]), 'min="4" step="2"'));
+    let x = optionRow('Color', colorRow('legColor', l.color, { edge: true }));
+    x += optionRow('Width', num('lw', l.sw, 'min="0.2" step="0.2"') + `<label class="tick small"><input type="checkbox" data-prop="dash"${l.dash ? ' checked' : ''}> dashed</label>`);
+    if (allOpen) x += optionRow('Length', num('llen', Math.hypot(l.end[0], l.end[1]), 'min="4" step="2"'));
     x += textRows(textField('llabel', l.label.text, 'e.g. \\chi'), colorChip('llabel', l.label.color), num('lsize', l.label.size, 'min="4" step="1" title="Font size"'));
     const labelled = ls.filter(q => q.label.text).length;
-    if (labelled) x += row('<span class="two">Place label</span>', `<div class="aligngrid">${PLACE_BUTTONS.map(([dir, title]) => `<button class="ibtn" data-action="placeLabel" data-dir="${dir}" title="${title}">${PLACE_ICONS[dir]}</button>`).join('')}</div>`);
-    if (labelled >= 2) x += row('<span class="two">Align labels</span>', alignGrid('alignLabels', ' (the labels, as far as their legs allow)', false));
+    if (labelled) x += optionRow('<span class="two">Place label</span>', `<div class="aligngrid">${PLACE_BUTTONS.map(([dir, title]) => `<button class="ibtn" data-action="placeLabel" data-dir="${dir}" title="${title}">${PLACE_ICONS[dir]}</button>`).join('')}</div>`);
+    if (labelled >= 2) x += optionRow('<span class="two">Align labels</span>', alignGrid('alignLabels', ' (the labels, as far as their legs allow)', false));
     h += section(ls.length > 1 ? `Lines (${ls.length})` : 'Lines', x);
   }
 
@@ -258,10 +257,10 @@ function renderPanel() {
     const b = bs[0];
     // no fill, then pale fills, each with a dashed edge like a little contract box
     let pale = `<div class="swatches"><button class="sw none${b.color === 'none' ? ' on' : ''}" data-field="boxColor" data-color="none" title="None"></button>`;
-    for (const c of PALETTE) pale += `<button class="sw pale${sameColor(c, b.color) ? ' on' : ''}" style="background:${paleOf(c)};--c:${c}" data-field="boxColor" data-color="${c}" title="pale ${colorName(c)}"></button>`;
-    const custom = b.color !== 'none' && !PALETTE.some(c => sameColor(c, b.color));
+    for (const c of PALETTE) pale += `<button class="sw pale${c === b.color ? ' on' : ''}" style="background:${paleOf(c)};--c:${c}" data-field="boxColor" data-color="${c}" title="pale ${colorName(c)}"></button>`;
+    const custom = b.color !== 'none' && !PALETTE.includes(b.color);
     pale += pickSwatch('boxColor', custom ? b.color : null, b.color === 'none' ? '#888888' : b.color, custom ? paleOf(b.color) : null) + '</div>';
-    const x = row('Color', pale) + row('Edge', colorRow('boxStroke', b.stroke || BOX_EDGE, { edge: true })) + row('Width', num('boxsw', b.sw, 'min="0.5" step="0.5"'));
+    const x = optionRow('Color', pale) + optionRow('Edge', colorRow('boxStroke', b.stroke, { edge: true })) + optionRow('Width', num('boxsw', b.sw, 'min="0.5" step="0.5"'));
     h += section(bs.length > 1 ? `Contract box (${bs.length})` : 'Contract box', x);
   }
 
@@ -269,19 +268,19 @@ function renderPanel() {
   const plain = ws.filter(w => w.kind !== 'cut'), cuts = ws.filter(w => w.kind === 'cut');
   if (plain.length) {
     const w = plain[0], kinds = new Set(plain.map(q => q.kind));
-    let x = row('Color', colorRow('lineColor', w.color, { edge: true }));
-    x += row('Width', num('wsw', w.sw, 'min="0.5" step="0.5"') + `<label class="tick small"><input type="checkbox" data-prop="wdash"${w.dash ? ' checked' : ''}> dashed</label>`);
+    let x = optionRow('Color', colorRow('lineColor', w.color, { edge: true }));
+    x += optionRow('Width', num('wsw', w.sw, 'min="0.5" step="0.5"') + `<label class="tick small"><input type="checkbox" data-prop="wdash"${w.dash ? ' checked' : ''}> dashed</label>`);
     const bent = plain.some(q => Math.abs(q.bend) > 1e-9);
-    x += row('Turn', `<div class="iconrow">${turnBtns('line')}</div>`);
-    x += row('', `<button class="btn" data-action="lineStraight"${bent ? '' : ' disabled'} title="Take the bend out">Straighten</button>`);
+    x += optionRow('Turn', `<div class="iconrow">${turnBtns('line')}</div>`);
+    x += optionRow('', `<button class="btn" data-action="lineStraight"${bent ? '' : ' disabled'} title="Take the bend out">Straighten</button>`);
     const title = kinds.size > 1 ? 'Free lines' : { line: 'Line', arrow: 'Arrow' }[w.kind];
     h += section(plain.length > 1 ? `${title} (${plain.length})` : title, x);
   }
   /* QR / SVD cuts: a label (pick one, pick it again for none) and turning */
   if (cuts.length) {
     const lab = cuts[0].label || '';
-    let x = row('Label', `<div class="cutlabels">${CUT_LABELS.map(L2 => `<button class="btn cutlabel${lab === L2 ? ' on' : ''}" data-action="cutLabel" data-label="${L2}" title="${lab === L2 ? 'Remove the label' : `Write ${L2} beside the line`}">${L2}</button>`).join('')}</div>`);
-    x += row('Turn', `<div class="iconrow">${turnBtns('cut')}</div>`);
+    let x = optionRow('Label', `<div class="cutlabels">${CUT_LABELS.map(L2 => `<button class="btn cutlabel${lab === L2 ? ' on' : ''}" data-action="cutLabel" data-label="${L2}" title="${lab === L2 ? 'Remove the label' : `Write ${L2} beside the line`}">${L2}</button>`).join('')}</div>`);
+    x += optionRow('Turn', `<div class="iconrow">${turnBtns('cut')}</div>`);
     h += section(cuts.length > 1 ? `QR / SVD (${cuts.length})` : 'QR / SVD', x);
   }
 
@@ -289,8 +288,8 @@ function renderPanel() {
   if (xs.length) {
     const t = xs[0];
     let x = textRows(textField('text', t.text, 'e.g. \\alpha'), colorChip('textColor', t.color), num('xsize', t.size, 'min="4" step="1" title="Font size"'));
-    x += row('Turn', `<div class="iconrow">${iconBtn('textRotL', 'rotL', 'Rotate left 90°')}${iconBtn('textRotR', 'rotR', 'Rotate right 90°')}${num('xrot', t.rot || 0, 'step="15" class="angle" title="Angle in degrees"')}<span class="unit">°</span></div>`);
-    if (xs.length >= 2 && !ts.length && !ws.length) x += row('Align', alignGrid('alignText', ''));
+    x += optionRow('Turn', `<div class="iconrow">${iconBtn('textRotL', 'rotL', 'Rotate left 90°')}${iconBtn('textRotR', 'rotR', 'Rotate right 90°')}${num('xrot', t.rot || 0, 'step="15" class="angle" title="Angle in degrees"')}<span class="unit">°</span></div>`);
+    if (xs.length >= 2 && !ts.length && !ws.length) x += optionRow('Align', alignGrid('alignText', ''));
     h += section(xs.length > 1 ? `Texts (${xs.length})` : 'Text', x);
   }
 
@@ -394,7 +393,7 @@ const ACTIONS = {
   lineRotR: () => turnLines(lineIds('line'), 90),
   lineFlipV: () => flipLines(lineIds('line'), 'v'),
   lineFlipH: () => flipLines(lineIds('line'), 'h'),
-  lineStraight: () => lineIds('line').forEach(id => (W(id).bend = 0)),
+  lineStraight: () => lineIds('line').forEach(id => (lineById(id).bend = 0)),
   straighten: () => straightenLegs(selLegs().map(l => l.id)),
   level: () => levelLegs(selLegs().map(l => l.id)),
   legHandles: () => { legHandleMode = !legHandleMode; },
@@ -412,7 +411,7 @@ const ACTIONS = {
     selTensors().filter(t => !isAnchor(t)).forEach(t => {
       const wasDot = isDot(t);
       t.shape = key; t.w = def.w; t.h = def.h;
-      if (key === 'dot') { t.fill = 'black'; t.stroke = 'none'; }
+      if (key === 'dot') { t.fill = BLACK; t.stroke = 'none'; }
       else if (wasDot) { t.fill = settings.newFill; t.stroke = settings.edge; }
     });
   },
@@ -605,7 +604,7 @@ function initPicker() {
 }
 
 /* ---------- left sidebar ---------- */
-const NET_COLORS = { mps: 'mediumslateblue', mpo: 'tomato', peps: 'olive', ttn: GOLD };
+const NET_COLORS = { mps: SLATEBLUE, mpo: TOMATO, peps: OLIVE, ttn: GOLD };
 
 /* options for a network from the sidebar fields; `sample` overrides the sizes (used for the icons) */
 function netOptions(type, sample = {}) {

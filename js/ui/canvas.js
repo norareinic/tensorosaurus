@@ -315,14 +315,14 @@ function dragSlide(d, m) {
     v = slideFurthest(d, v, [want[0] - v[0], 0]);
     v = slideFurthest(d, v, [0, want[1] - v[1]]);
   }
-  const l = L(d.id), move = ao => { const w = [ao[0] + v[0], ao[1] + v[1]]; return Math.hypot(w[0], w[1]) < 1e-6 ? [0, 0] : w; };
+  const l = legById(d.id), move = ao => { const w = [ao[0] + v[0], ao[1] + v[1]]; return Math.hypot(w[0], w[1]) < 1e-6 ? [0, 0] : w; };
   l.aoA = d.fixA ? d.orig.aoA.slice() : move(d.base.aoA);
   if (l.b) l.aoB = d.fixB ? d.orig.aoB.slice() : move(d.base.aoB);
 }
 
 /* a leg label goes along its leg and away from it, up to LEG_LABEL_MAX_OFF either side */
 function dragLabel(d, m) {
-  setLegLabelAt(L(d.id), [m[0] + d.grab[0], m[1] + d.grab[1]]);
+  setLegLabelAt(legById(d.id), [m[0] + d.grab[0], m[1] + d.grab[1]]);
 }
 /* the box of a leg label as drawn (an estimate before it is) */
 function legLabelBox(l) {
@@ -339,7 +339,7 @@ function legLabelBox(l) {
 
 /* a QR / SVD label goes along its cut and away from it, like a leg label */
 function dragLineLabel(d, m) {
-  const w = W(d.id), p = [m[0] + d.grab[0], m[1] + d.grab[1]], g = lineGeom(w);
+  const w = lineById(d.id), p = [m[0] + d.grab[0], m[1] + d.grab[1]], g = lineGeom(w);
   const t = projectOnGeom(g, p), at = geomAt(g, t), n = labelNormal(at.d);
   const off = (p[0] - at.p[0]) * n[0] + (p[1] - at.p[1]) * n[1];
   w.lt = Math.round(t * 1000) / 1000;
@@ -367,7 +367,7 @@ function finishDrawnBox(pts) {
 const LEG_HANDLE_PX = 5;
 let legHandleMode = false;
 function legHandlesSVG(l, g) {
-  const r = LEG_HANDLE_PX / view.k, A = T(l.a), B = l.b ? T(l.b) : null;
+  const r = LEG_HANDLE_PX / view.k, A = tensorById(l.a), B = l.b ? tensorById(l.b) : null;
   const dot = (p, lh, cls = '') => `<circle class="leghandle${cls}" data-lh="${lh}" data-lid="${l.id}" cx="${r2(p[0])}" cy="${r2(p[1])}" r="${r2(r)}"/>`;
   let s = '';
   if (legHandleMode) {
@@ -386,13 +386,13 @@ function lineHandlesSVG(w) {
   return dot(geomAt(g, 0.5).p, 'mid', 'mid') + dot(w.p0, 'p0', 'endhandle') + dot(w.p1, 'p1', 'endhandle');
 }
 function startLineHandle(el, m, screen) {
-  const id = el.dataset.wid, w = W(id), which = el.dataset.wh;
+  const id = el.dataset.wid, w = lineById(id), which = el.dataset.wh;
   if (!w) return;
   drag = which === 'mid' ? { mode: 'wbend', id, start: m, screen, moved: false } : { mode: 'wend', id, which, start: m, screen, orig: w[which].slice(), moved: false };
   svgEl.classList.add('grabbing');
 }
 function startLegHandle(el, m, screen) {
-  const id = el.dataset.lid, l = L(id), kind = el.dataset.lh;
+  const id = el.dataset.lid, l = legById(id), kind = el.dataset.lh;
   if (!l) return;
   if (kind === 'end') drag = { mode: 'end', id, start: m, screen, orig: l.end.slice(), moved: false };
   else if (kind === 'mid') { // the middle moves freely (see 'bend'): from the handles the leg has now
@@ -405,7 +405,7 @@ function startLegHandle(el, m, screen) {
 }
 /* slide a leg's end around the tensor's edge; near the automatic spot it lets go and follows the tensors again */
 function dragAttach(d, m) {
-  const l = L(d.id), t = T(d.side === 'a' ? l.a : l.b), key = d.side === 'a' ? 'aoA' : 'aoB';
+  const l = legById(d.id), t = tensorById(d.side === 'a' ? l.a : l.b), key = d.side === 'a' ? 'aoA' : 'aoB';
   let a = angleOf([m[0] - t.x, m[1] - t.y]);
   // on a straight side the end goes where the pointer is along it (snapping: to the grid, in even steps all the way
   // to its ends); on a round edge or a corner, towards the pointer from the centre (snapping: 15° steps)
@@ -530,7 +530,7 @@ function transformStart(frame) {
   const { ts, xs, bs, ws, tset, legs } = transformTargets();
   const touched = state.legs.filter(l => tset.has(l.a) || (l.b && tset.has(l.b)) || sel.has(l.id));
   const free = new Map(); // open leg id -> free end at the start
-  for (const l of legs) { const A = T(l.a); free.set(l.id, [A.x + l.aoA[0] + l.end[0], A.y + l.aoA[1] + l.end[1]]); }
+  for (const l of legs) { const A = tensorById(l.a); free.set(l.id, [A.x + l.aoA[0] + l.end[0], A.y + l.aoA[1] + l.end[1]]); }
   // open legs going with a resized tensor (not selected themselves) keep their visible length, outside its edge
   const lens = new Map();
   for (const l of touched) if (!l.b && !free.has(l.id)) { const g = legGeom(l); if (g) lens.set(l.id, Math.hypot(g.p1[0] - g.p0[0], g.p1[1] - g.p0[1])); }
@@ -544,11 +544,11 @@ function startTransform(el, m, screen) {
   svgEl.classList.add('xform');
 }
 function restoreTransform(d) {
-  for (const o of d.orig.tensors) Object.assign(T(o.id), deepClone(o));
-  for (const o of d.orig.texts) Object.assign(X(o.id), deepClone(o));
-  for (const o of d.orig.boxes) Object.assign(B(o.id), deepClone(o));
-  for (const o of d.orig.lines) Object.assign(W(o.id), deepClone(o));
-  for (const o of d.orig.legs) Object.assign(L(o.id), deepClone(o));
+  for (const o of d.orig.tensors) Object.assign(tensorById(o.id), deepClone(o));
+  for (const o of d.orig.texts) Object.assign(textById(o.id), deepClone(o));
+  for (const o of d.orig.boxes) Object.assign(boxById(o.id), deepClone(o));
+  for (const o of d.orig.lines) Object.assign(lineById(o.id), deepClone(o));
+  for (const o of d.orig.legs) Object.assign(legById(o.id), deepClone(o));
 }
 /* scale factors along the box axes for the handle being dragged to world point p */
 function scaleFactors(F, handle, p, uniform, fromCenter) {
@@ -579,7 +579,7 @@ function applyScale(d, k) {
   const g = Math.sqrt(sx * sy);
   const maps = new Map(); // tensor id -> how its attach points stretch
   for (const o of d.orig.tensors) {
-    const t = T(o.id);
+    const t = tensorById(o.id);
     [t.x, t.y] = f([o.x, o.y]);
     if (isAnchor(t)) { maps.set(t.id, v => v); continue; }
     const rel = ((((o.rot || 0) - F.ang) % 180) + 180) % 180;
@@ -594,48 +594,48 @@ function applyScale(d, k) {
     });
   }
   for (const o of d.orig.legs) {
-    const l = L(o.id), ma = maps.get(l.a), mb = l.b ? maps.get(l.b) : null;
+    const l = legById(o.id), ma = maps.get(l.a), mb = l.b ? maps.get(l.b) : null;
     if (ma) l.aoA = ma(o.aoA);
     if (mb) l.aoB = mb(o.aoB);
     if (ma && mb) l.bend = o.bend * g;
     const m1 = l.b ? mb : ma; // an open leg's free end goes with its tensor
     if (o.tan) l.tan = [ma ? norm(ma(o.tan[0])) : o.tan[0].slice(), m1 ? norm(m1(o.tan[1])) : o.tan[1].slice()];
-    if (o.hk && (ma || mb)) l.hk = o.hk.map(k => k * g);
+    if (o.hk && (ma || mb)) l.hk = o.hk.map(h => h * g);
     if (d.free.has(l.id)) {
-      const A2 = T(l.a), p = f(d.free.get(l.id));
+      const A2 = tensorById(l.a), p = f(d.free.get(l.id));
       l.end = [p[0] - A2.x - l.aoA[0], p[1] - A2.y - l.aoA[1]];
     }
   }
   keepOpenLegLengths(d.lens);
   const ts = k.corner ? g : k.axis === 'x' ? sx : sy;
   for (const o of d.orig.texts) {
-    const x = X(o.id);
+    const x = textById(o.id);
     [x.x, x.y] = f([o.x, o.y]);
     x.size = Math.max(4, Math.round(o.size * ts * 10) / 10);
   }
-  for (const o of d.orig.boxes) B(o.id).pts = o.pts.map(f);
-  for (const o of d.orig.lines) { const w = W(o.id); w.p0 = f(o.p0); w.p1 = f(o.p1); w.bend = Math.round(o.bend * g * 100) / 100; }
+  for (const o of d.orig.boxes) boxById(o.id).pts = o.pts.map(f);
+  for (const o of d.orig.lines) { const w = lineById(o.id); w.p0 = f(o.p0); w.p1 = f(o.p1); w.bend = Math.round(o.bend * g * 100) / 100; }
 }
 /* turn the selection by deg about the box centre */
 function applyRotate(d, deg) {
   restoreTransform(d);
   const c = d.frame.c, turn = p => { const v = rotVec([p[0] - c[0], p[1] - c[1]], deg); return [c[0] + v[0], c[1] + v[1]]; };
   for (const o of d.orig.tensors) {
-    const t = T(o.id);
+    const t = tensorById(o.id);
     [t.x, t.y] = turn([o.x, o.y]);
     rotateTensors([t.id], deg); // turns the shape and the legs on it
   }
   for (const o of d.orig.texts) {
-    const x = X(o.id);
+    const x = textById(o.id);
     [x.x, x.y] = turn([o.x, o.y]);
     let r = ((((o.rot || 0) + deg) % 360) + 360) % 360;
     if (r > 180) r -= 360;
     x.rot = Math.round(r * 100) / 100;
   }
-  for (const o of d.orig.boxes) B(o.id).pts = o.pts.map(turn);
-  for (const o of d.orig.lines) { const w = W(o.id); w.p0 = turn(o.p0); w.p1 = turn(o.p1); }
+  for (const o of d.orig.boxes) boxById(o.id).pts = o.pts.map(turn);
+  for (const o of d.orig.lines) { const w = lineById(o.id); w.p0 = turn(o.p0); w.p1 = turn(o.p1); }
   for (const [id, p0] of d.free) {
-    const l = L(id), A = T(l.a), p = turn(p0);
+    const l = legById(id), A = tensorById(l.a), p = turn(p0);
     l.end = [p[0] - A.x - l.aoA[0], p[1] - A.y - l.aoA[1]];
   }
 }
@@ -676,19 +676,19 @@ function flipSelection(axis) {
   const d = transformStart({ c });
   const m = p => axis === 'h' ? [2 * c[0] - p[0], p[1]] : [p[0], 2 * c[1] - p[1]];
   for (const o of d.orig.tensors) {
-    const t = T(o.id);
+    const t = tensorById(o.id);
     [t.x, t.y] = m([o.x, o.y]);
     flipTensors([t.id], axis); // mirrors the shape and the legs on it
   }
   for (const o of d.orig.texts) {
-    const x = X(o.id);
+    const x = textById(o.id);
     [x.x, x.y] = m([o.x, o.y]);
     x.rot = o.rot ? -o.rot : 0;
   }
-  for (const o of d.orig.boxes) B(o.id).pts = o.pts.map(m);
-  for (const o of d.orig.lines) { const w = W(o.id); w.p0 = m(o.p0); w.p1 = m(o.p1); w.bend = -o.bend; } // mirrored: bends the other way
+  for (const o of d.orig.boxes) boxById(o.id).pts = o.pts.map(m);
+  for (const o of d.orig.lines) { const w = lineById(o.id); w.p0 = m(o.p0); w.p1 = m(o.p1); w.bend = -o.bend; } // mirrored: bends the other way
   for (const [id, p0] of d.free) {
-    const l = L(id), A = T(l.a), p = m(p0);
+    const l = legById(id), A = tensorById(l.a), p = m(p0);
     l.end = [p[0] - A.x - l.aoA[0], p[1] - A.y - l.aoA[1]];
   }
   // mirrored legs: bends and labels change side
@@ -734,13 +734,13 @@ function onDown(e) {
 
   // right button on a tensor: draw a new leg out of it (see 'newleg'); elsewhere the right button pans
   if (e.button === 2 && !spaceDown) {
-    const hit = targetOf(e), t = hit && (hit.role === 'tensor' || hit.role === 'tlabel') && T(hit.id);
+    const hit = targetOf(e), t = hit && (hit.role === 'tensor' || hit.role === 'tlabel') && tensorById(hit.id);
     if (t) { drag = { mode: 'newleg', tid: t.id, start: m, screen, moved: false, legId: null }; return; }
   }
   if (e.button === 1 || e.button === 2 || spaceDown) {
     // a right-click on a leg (no drag) is handled on pointer up (rightClickLeg); a right-drag pans as anywhere
     const hit = e.button === 2 && !spaceDown ? targetOf(e) : null, lh = e.button === 2 && e.target.closest && e.target.closest('#overlay [data-lh]');
-    const leg = lh ? L(lh.dataset.lid) : hit && hit.role === 'leg' && L(hit.id); // a selected leg's handles count too
+    const leg = lh ? legById(lh.dataset.lid) : hit && hit.role === 'leg' && legById(hit.id); // a selected leg's handles count too
     drag = { mode: 'pan', screen, vx: view.x, vy: view.y, legRight: leg ? { id: leg.id, m } : null };
     svgEl.classList.add('panning');
     return;
@@ -766,7 +766,7 @@ function onDown(e) {
   if (role === 'end') {
     if (!add) { sel.clear(); }
     sel.add(id);
-    const l = L(id);
+    const l = legById(id);
     drag = { mode: 'end', id, start: m, screen, orig: l.end.slice(), moved: false };
     svgEl.classList.add('grabbing');
     renderOverlay(); renderPanel();
@@ -775,7 +775,7 @@ function onDown(e) {
   if (role === 'linelabel') { // a QR / SVD label: dragged along and off its cut, like a leg label
     if (!add) sel.clear();
     sel.add(id);
-    const lp = lineLabelPos(W(id));
+    const lp = lineLabelPos(lineById(id));
     drag = { mode: 'wlabel', id, start: m, screen, grab: [lp[0] - m[0], lp[1] - m[1]], moved: false };
     svgEl.classList.add('grabbing');
     renderOverlay(); renderPanel();
@@ -784,7 +784,7 @@ function onDown(e) {
   if (role === 'llabel') {
     if (!add) sel.clear();
     sel.add(id);
-    const lp = legLabelPos(L(id)); // keep the label where it was grabbed, relative to the pointer
+    const lp = legLabelPos(legById(id)); // keep the label where it was grabbed, relative to the pointer
     drag = { mode: 'label', id, start: m, screen, grab: [lp[0] - m[0], lp[1] - m[1]], moved: false };
     svgEl.classList.add('grabbing');
     renderOverlay(); renderPanel();
@@ -803,7 +803,7 @@ function onDown(e) {
   }
   if (role === 'leg') {
     // dragging a leg slides it sideways and keeps its shape; bending is done with its middle handle
-    drag = Object.assign(startSlide(L(objId)), { id: objId, start: m, screen, collapseOnUp, moved: false });
+    drag = Object.assign(startSlide(legById(objId)), { id: objId, start: m, screen, collapseOnUp, moved: false });
   } else if (sel.has(objId)) {
     const orig = new Map();
     for (const t of selTensors()) orig.set(t.id, [t.x, t.y]);
@@ -862,16 +862,16 @@ function onMove(e) {
       if (settings.snap) { dx = snapV(dx); dy = snapV(dy); }
       if (e.altKey === false && e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
       for (const [id, p] of drag.orig) {
-        if (kindOf(id) === 'box') { const b = B(id); if (b) b.pts = p.map(q => [q[0] + dx, q[1] + dy]); continue; }
-        if (kindOf(id) === 'line') { const w = W(id); if (w) [w.p0, w.p1] = p.map(q => [q[0] + dx, q[1] + dy]); continue; }
-        const obj = kindOf(id) === 'tensor' ? T(id) : X(id);
+        if (kindOf(id) === 'box') { const b = boxById(id); if (b) b.pts = p.map(q => [q[0] + dx, q[1] + dy]); continue; }
+        if (kindOf(id) === 'line') { const w = lineById(id); if (w) [w.p0, w.p1] = p.map(q => [q[0] + dx, q[1] + dy]); continue; }
+        const obj = kindOf(id) === 'tensor' ? tensorById(id) : textById(id);
         if (obj) { obj.x = p[0] + dx; obj.y = p[1] + dy; }
       }
       renderCanvas();
       return;
     }
     case 'wend': { // an end of a free line follows the pointer (snapped)
-      const w = W(drag.id);
+      const w = lineById(drag.id);
       let p = [drag.orig[0] + m[0] - drag.start[0], drag.orig[1] + m[1] - drag.start[1]];
       if (settings.snap) p = [snapV(p[0]), snapV(p[1])];
       const other = w[drag.which === 'p0' ? 'p1' : 'p0'];
@@ -880,7 +880,7 @@ function onMove(e) {
       return;
     }
     case 'wbend':
-      W(drag.id).bend = lineBendTo(W(drag.id), m);
+      lineById(drag.id).bend = lineBendTo(lineById(drag.id), m);
       renderCanvas();
       return;
     case 'attach':
@@ -888,7 +888,7 @@ function onMove(e) {
       renderCanvas();
       return;
     case 'legk': // a curve handle (Handles mode) goes where the pointer is (snapped)
-      setLegHandle(L(drag.id), drag.side, settings.snap ? [snapV(m[0]), snapV(m[1])] : m);
+      setLegHandle(legById(drag.id), drag.side, settings.snap ? [snapV(m[0]), snapV(m[1])] : m);
       renderCanvas();
       return;
     case 'draw': {
@@ -905,7 +905,7 @@ function onMove(e) {
       // the middle goes anywhere: the leg gets hand-set handles (from its shape as it was) and both move together;
       // the middle of a cubic moves ¾ as far as its handles do, and an end on a tensor may slide round the edge as its
       // direction changes, so correct a few times until the middle is where the pointer took it (snapped)
-      const l = L(drag.id);
+      const l = legById(drag.id);
       if (!drag.pinned) pinLegEnds(l); // the ends stay where they are on their tensors' edges
       drag.pinned = true;
       let want = [drag.mid0[0] + m[0] - drag.start[0], drag.mid0[1] + m[1] - drag.start[1]];
@@ -922,10 +922,10 @@ function onMove(e) {
       return;
     }
     case 'end': {
-      const l = L(drag.id);
+      const l = legById(drag.id);
       let end = [drag.orig[0] + m[0] - drag.start[0], drag.orig[1] + m[1] - drag.start[1]];
       if (settings.snap) {
-        const A = T(l.a), base = [A.x + l.aoA[0], A.y + l.aoA[1]];
+        const A = tensorById(l.a), base = [A.x + l.aoA[0], A.y + l.aoA[1]];
         end = [snapV(base[0] + end[0]) - base[0], snapV(base[1] + end[1]) - base[1]];
       }
       if (Math.hypot(end[0], end[1]) < 4) return;
@@ -946,7 +946,7 @@ function onMove(e) {
       return;
     }
     case 'placeleg': { // after a right-click: the new leg's free end follows the pointer, no button held
-      const t = T(drag.tid), l = L(drag.legId);
+      const t = tensorById(drag.tid), l = legById(drag.legId);
       if (!t || !l) { drag = null; svgEl.classList.remove('grabbing', 'dropok'); return; }
       const p = settings.snap ? [snapV(m[0]), snapV(m[1])] : m, v = [p[0] - t.x - l.aoA[0], p[1] - t.y - l.aoA[1]];
       if (outlineDepth(t, m) < -4) l.end = v; // not back into its tensor
@@ -956,7 +956,7 @@ function onMove(e) {
     }
     case 'newleg': {
       // the leg appears once the pointer leaves its tensor; its free end then follows the pointer (snapped)
-      const t = T(drag.tid);
+      const t = tensorById(drag.tid);
       if (!t) return;
       // it runs from where the tensor was pressed (a straight-sided one; a round one from its centre) to the pointer
       if (!drag.ao) {
@@ -971,7 +971,7 @@ function onMove(e) {
         drag.legId = l.id;
         sel.clear(); sel.add(l.id);
         svgEl.classList.add('grabbing');
-      } else if (Math.hypot(v[0], v[1]) >= 4) L(drag.legId).end = v;
+      } else if (Math.hypot(v[0], v[1]) >= 4) legById(drag.legId).end = v;
       svgEl.classList.toggle('dropok', !!tensorAt(m, t.id));
       renderCanvas(); renderPanel();
       return;
@@ -1010,7 +1010,7 @@ function onUp(e) {
   try { svgEl.releasePointerCapture(e.pointerId); } catch (_) { /* ignore */ }
   if (d.mode === 'end' && d.moved) {
     const m = toWorld(e);
-    const l = L(d.id);
+    const l = legById(d.id);
     const over = l && tensorAt(m, l.a);
     if (over) {
       const n = contractViaLeg(l.id, over.id);
@@ -1019,7 +1019,7 @@ function onUp(e) {
     }
   }
   if (d.mode === 'newleg') {
-    const l = d.legId && L(d.legId), t = T(d.tid), m = toWorld(e);
+    const l = d.legId && legById(d.legId), t = tensorById(d.tid), m = toWorld(e);
     if (l) {
       // dropped on another tensor: a link to it; anywhere else: an open leg ending there
       const over = tensorAt(m, d.tid);
@@ -1050,7 +1050,7 @@ function onUp(e) {
 /* a right-click on a leg: near an end, that end hangs on the pointer until the next click (taken off its tensor if it
    was on one; an open leg's free end, wherever it was clicked); in the middle of a link, the link is cut in two */
 function rightClickLeg(id, m, e) {
-  const l = L(id);
+  const l = legById(id);
   if (!l) return;
   const zone = legZone(l, m);
   if (l.b && zone === 'mid') {
@@ -1073,7 +1073,7 @@ function finishPlaceLeg(m) {
   const d = drag;
   drag = null;
   svgEl.classList.remove('grabbing', 'dropok');
-  const l = L(d.legId);
+  const l = legById(d.legId);
   if (l) {
     const over = m && tensorAt(m, d.tid), n = over ? contractViaLeg(l.id, over.id) : null;
     sel.clear(); sel.add(n ? n.id : l.id);
@@ -1125,7 +1125,7 @@ function onDbl(e) {
   if (hit.role === 'tensor' || hit.role === 'tlabel') { selectNetwork([hit.id]); refreshAll(); return; }
   // a leg: a new circle tensor where it was double-clicked (a loop is just selected)
   if (hit.role === 'leg') {
-    const l = L(hit.id), m = toWorld(e);
+    const l = legById(hit.id), m = toWorld(e);
     const t = l && !isLoop(l) ? (l.b ? splitLink(l.id, 'circle', m) : splitOpenLeg(l.id, 'circle', m)) : null;
     sel.clear(); sel.add(t ? t.id : hit.id);
     if (t) commit();

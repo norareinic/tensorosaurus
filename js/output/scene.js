@@ -64,7 +64,7 @@ function lineItems(w) {
     return out;
   }
   path('line', legCmds(g), 'none', w.color, w.sw);
-  path('linepart', cutDashCmds(g), 'none', 'white', w.sw * 0.4);
+  path('linepart', cutDashCmds(g), 'none', WHITE, w.sw * 0.4);
   // scissors a little before the start, pointing along the line: drawn in a frame along the line (x into it, the
   // start at 0), sized for CUT_SW and scaled with the width; plain lines in the line's colour, all one width: two
   // rings, and two legs, each from its ring through the pivot to the tip of its blade
@@ -99,7 +99,7 @@ function buildScene(filter, forExport) {
   // contract boxes go below everything else
   for (const b of state.boxes) {
     if (!inc('boxes', b.id) || b.pts.length < 3) continue;
-    items.push({ kind: 'path', id: b.id, role: 'box', cmds: boxCmds(b), fill: b.color === 'none' ? 'none' : paleOf(b.color), stroke: b.stroke || BOX_EDGE, sw: b.sw, dash: BOX_DASH.map(v => v * b.sw / BOX_SW) });
+    items.push({ kind: 'path', id: b.id, role: 'box', cmds: boxCmds(b), fill: b.color === 'none' ? 'none' : paleOf(b.color), stroke: b.stroke, sw: b.sw, dash: BOX_DASH.map(v => v * b.sw / BOX_SW) });
   }
 
   for (const l of state.legs) {
@@ -117,7 +117,7 @@ function buildScene(filter, forExport) {
   for (const w of state.lines) if (inc('lines', w.id)) items.push(...lineItems(w));
   for (const t of state.tensors) {
     if (!inc('tensors', t.id) || !t.label || !t.label.text) continue;
-    items.push({ kind: 'text', id: t.id, role: 'tlabel', x: t.x, y: t.y, size: t.label.size, color: t.label.color || 'black', runs: parseRich(t.label.text) });
+    items.push({ kind: 'text', id: t.id, role: 'tlabel', x: t.x, y: t.y, size: t.label.size, color: t.label.color, runs: parseRich(t.label.text) });
   }
   for (const l of state.legs) {
     if (!inc('legs', l.id) || !l.label || !l.label.text) continue;
@@ -184,7 +184,7 @@ function exportFilter() {
   }
   for (const id of sel) {
     if (kindOf(id) !== 'leg') continue;
-    const l = L(id); if (!l) continue;
+    const l = legById(id); if (!l) continue;
     legs.add(id);
     tensors.add(l.a); if (l.b) tensors.add(l.b);
   }

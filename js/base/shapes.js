@@ -271,3 +271,22 @@ function shapeIconSVG(key, fill = 'mediumslateblue', size = 30) {
   const f = key === 'dot' ? '#000' : fill;
   return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><path d="${cmdsToD(cmds)}" fill="${f}"${stroke}/></svg>`;
 }
+
+/* ---------- contract box outlines ---------- */
+/* smooth closed curve through the points (for hand-drawn and fitted boxes); the handles are scaled by the
+   lengths of the pieces, so unevenly spaced points do not make loops or kinks */
+function smoothClosedCmds(pts) {
+  const n = pts.length;
+  if (n < 3) return roundedPolyCmds(pts, 0);
+  const cmds = [['M', pts[0][0], pts[0][1]]];
+  const len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-9;
+  for (let i = 0; i < n; i++) {
+    const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
+    const d01 = len(p0, p1), d12 = len(p1, p2), d23 = len(p2, p3);
+    const k1 = d12 / (3 * (d01 + d12)), k2 = d12 / (3 * (d12 + d23));
+    cmds.push(['C', p1[0] + (p2[0] - p0[0]) * k1, p1[1] + (p2[1] - p0[1]) * k1, p2[0] - (p3[0] - p1[0]) * k2, p2[1] - (p3[1] - p1[1]) * k2, p2[0], p2[1]]);
+  }
+  cmds.push(['Z']);
+  return cmds;
+}
+function boxCmds(b) { return b.shape === 'round' ? roundedPolyCmds(b.pts, b.r) : smoothClosedCmds(b.pts); }

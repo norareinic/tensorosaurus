@@ -10,6 +10,13 @@ function refreshAll() {
   renderLeft();
   updateUndoButtons();
 }
+function updateUndoButtons() {
+  const u = document.getElementById('btnUndo'), r = document.getElementById('btnRedo');
+  if (u) u.disabled = !undoHistory.past.length;
+  if (r) r.disabled = !undoHistory.future.length;
+}
+/* the undo history (history.js) tells the page: after undo / redo redraw everything, after a commit the buttons */
+afterHistory = restored => (restored ? refreshAll() : updateUndoButtons());
 
 function loadSettings() {
   try {
@@ -17,7 +24,8 @@ function loadSettings() {
     if (!(saved.sv >= 2)) delete saved.snap; // stored before snap was on by default
     for (const k of SAVED_SETTINGS) if (k in saved) settings[k] = saved[k];
     if (settings.projName === 'tensorosaurus') settings.projName = ''; // the old default name
-    if (settings.newFill === 'gold') settings.newFill = GOLD; // our yellow is #ffc400 now
+    // our yellow is #ffc400, not CSS gold; colours are kept as '#rrggbb' (older visits saved names)
+    settings.newFill = settings.newFill === 'gold' ? GOLD : colorToHex(settings.newFill) || SLATEBLUE;
   } catch (e) { /* ignore */ }
 }
 function saveSettings() {
