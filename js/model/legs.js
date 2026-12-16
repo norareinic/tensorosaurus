@@ -73,11 +73,14 @@ function legHandlePoints(g) {
 function toHandles(l) {
   const g = legGeom(l);
   if (!g || l.hk) return;
-  const [k0, k1] = legHandlePoints(g), d0 = [k0[0] - g.p0[0], k0[1] - g.p0[1]], d1 = [k1[0] - g.p1[0], k1[1] - g.p1[1]];
-  let n0 = Math.hypot(d0[0], d0[1]), n1 = Math.hypot(d1[0], d1[1]);
-  const along = norm([g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]]);
-  l.tan = [n0 > 1e-9 ? [d0[0] / n0, d0[1] / n0] : along, n1 > 1e-9 ? [d1[0] / n1, d1[1] / n1] : [-along[0], -along[1]]];
-  l.hk = [n0, n1]; l.bend = 0;
+  Object.assign(l, handlesOf(g.p0, ...legHandlePoints(g), g.p1));
+}
+/* hand-set handles (tan, hk) for a curve from p0 to p1 with handle points k0, k1 (a handle on its end: along the
+   line between the ends) */
+function handlesOf(p0, k0, k1, p1) {
+  const along = norm([p1[0] - p0[0], p1[1] - p0[1]]), d0 = [k0[0] - p0[0], k0[1] - p0[1]], d1 = [k1[0] - p1[0], k1[1] - p1[1]];
+  const n0 = Math.hypot(d0[0], d0[1]), n1 = Math.hypot(d1[0], d1[1]);
+  return { tan: [n0 > 1e-9 ? [d0[0] / n0, d0[1] / n0] : along, n1 > 1e-9 ? [d1[0] / n1, d1[1] / n1] : [-along[0], -along[1]]], hk: [n0, n1], bend: 0 };
 }
 /* pin a leg's ends on its tensors' edges where they are now (hand-set handles first, so its shape stays): then
    reshaping it (the middle handle) no longer slides them round the edge. Anchor points are fixed already */
@@ -185,4 +188,91 @@ function keepOpenLegLengths(lens) {
     const d = norm(l.end), now = (g.p1[0] - g.p0[0]) * d[0] + (g.p1[1] - g.p0[1]) * d[1];
     l.end = [l.end[0] + d[0] * (len - now), l.end[1] + d[1] * (len - now)];
   }
+}
+
+/* ---------- leg style: copied from one leg and put on others (Copy style / Paste style, ⌘C / ⌘V) ----------
+   The look (colour, width, dashes, label size, colour and place), the curve and where the ends sit, all relative to
+   the leg itself, so they fit a leg of any length, turned any way: the curve against the line between its aim points
+   (bend and handle lengths as fractions of its length, directions as angles off it), each end against its tensor's
+   centre line (towards the other tensor, an open leg's free end, or the way a loop points). Loops take the shape of
+   loops only (lengths in their tensor's size), other legs of other legs; the look goes on every leg */
+const turnRad = (v, a) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a)];
+const angleFrom = (f, v) => Math.atan2(f[0] * v[1] - f[1] * v[0], f[0] * v[0] + f[1] * v[1]); // from f to v, radians
+/* a leg's own frame: fA / fB the centre lines its ends are measured against, ua / ub what its curve's directions are
+   measured against at each end, len what its lengths are measured in, u the way it runs (from a to b) */
+function legFrame(l) {
+  const r = legAims(l);
+  if (!r) return null;
+  const { A, B, q0, q1 } = r;
+  if (isLoop(l)) {
+    const o = loopDir(l.tan[0], l.tan[1]), m = o ? o.m : [0, -1];
+    return { fA: m, fB: m, ua: m, ub: m, len: isAnchor(A) ? 8 : (A.w + A.h) / 2, u: m };
+  }
+  const d = [q1[0] - q0[0], q1[1] - q0[1]], u = norm(d), to = B ? [B.x - A.x, B.y - A.y] : [q1[0] - A.x, q1[1] - A.y];
+  const fA = Math.hypot(to[0], to[1]) > 1e-9 ? norm(to) : u;
+  return { fA, fB: [-fA[0], -fA[1]], ua: u, ub: [-u[0], -u[1]], len: Math.max(1, Math.hypot(d[0], d[1])), u };
+}
+/* where an end sits on tensor t (aim offset ao), against centre line f: automatic, a lane (offset along and across
+   f, pt), or pinned on the edge (angle off f; on a straight side that f also meets: how far along it from there, as
+   a fraction of the side, measured the same way round) */
+function endStyle(t, ao, f) {
+  if (!t || isAnchor(t) || (!ao[0] && !ao[1])) return { kind: 'auto' };
+  const n = [-f[1], f[0]];
+  if (outlineDepth(t, [t.x + ao[0], t.y + ao[1]]) > 0.5) return { kind: 'lane', v: [ao[0] * f[0] + ao[1] * f[1], ao[0] * n[0] + ao[1] * n[1]] };
+  const p = edgePoint(t, norm(ao)), e = { kind: 'edge', a: angleFrom(f, norm(ao)), side: null };
+  const sd = sideAt(t, p), sc = sideAt(t, edgePoint(t, f));
+  if (sd && sc && Math.hypot(sd.p[0] - sc.p[0], sd.p[1] - sc.p[1]) < 1e-6 && Math.hypot(sd.u[0] - sc.u[0], sd.u[1] - sc.u[1]) < 1e-6) {
+    e.side = (sd.s - sc.s) * (Math.sign(sd.u[0] * n[0] + sd.u[1] * n[1]) || 1) / sd.len;
+  }
+  return e;
+}
+/* the aim offset for end style e on tensor t with centre line f (a lane that does not fit inside: automatic) */
+function endAo(t, e, f) {
+  if (!t || isAnchor(t) || e.kind === 'auto') return [0, 0];
+  const n = [-f[1], f[0]];
+  if (e.kind === 'lane') {
+    const ao = [f[0] * e.v[0] + n[0] * e.v[1], f[1] * e.v[0] + n[1] * e.v[1]];
+    return outlineDepth(t, [t.x + ao[0], t.y + ao[1]]) > 0.5 ? ao : [0, 0];
+  }
+  const sc = e.side == null ? null : sideAt(t, edgePoint(t, f));
+  let p;
+  if (sc) {
+    const s = clamp(sc.s + e.side * (Math.sign(sc.u[0] * n[0] + sc.u[1] * n[1]) || 1) * sc.len, 0, sc.len);
+    p = [sc.p[0] + sc.u[0] * s, sc.p[1] + sc.u[1] * s];
+  } else p = edgePoint(t, turnRad(f, e.a));
+  return [p[0] - t.x, p[1] - t.y];
+}
+/* everything Paste style puts on a leg, from leg l */
+function legStyle(l) {
+  const F = legFrame(l);
+  if (!F) return null;
+  const A = tensorById(l.a), B = l.b ? tensorById(l.b) : null;
+  return {
+    look: { color: l.color, sw: l.sw, dash: l.dash, label: { size: l.label.size, color: l.label.color, t: l.label.t, off: l.label.off } },
+    loop: isLoop(l), open: !l.b, u: F.u,
+    ends: [endStyle(A, l.aoA, F.fA), B ? endStyle(B, l.aoB, F.fB) : null],
+    bend: (l.bend || 0) / F.len,
+    tan: l.tan ? [angleFrom(F.ua, l.tan[0]), angleFrom(F.ub, l.tan[1])] : null,
+    hk: l.hk ? l.hk.map(k => k / F.len) : null
+  };
+}
+/* put style s (legStyle) on leg l. Two links: end goes to the end that leaves the same way (a link running the other
+   way round is matched end to end as if turned half round, so its bend changes side); an open leg keeps the
+   direction and length of its free end, a link's far end stays as it is when the style came from an open leg */
+function applyLegStyle(l, s) {
+  Object.assign(l, { color: s.look.color, sw: s.look.sw, dash: s.look.dash });
+  Object.assign(l.label, s.look.label);
+  if (s.loop !== isLoop(l)) return;
+  let { ends, tan, hk, bend } = s;
+  const F0 = legFrame(l);
+  if (!F0) return;
+  if (l.b && !s.open && !s.loop && F0.u[0] * s.u[0] + F0.u[1] * s.u[1] < 0) {
+    ends = [ends[1], ends[0]]; tan = tan && [tan[1], tan[0]]; hk = hk && [hk[1], hk[0]]; bend = -bend;
+  }
+  l.aoA = endAo(tensorById(l.a), ends[0], F0.fA);
+  if (l.b && ends[1]) l.aoB = endAo(tensorById(l.b), ends[1], F0.fB);
+  const F = legFrame(l);
+  l.bend = bend * F.len;
+  l.hk = tan && hk ? hk.map(k => k * F.len) : null;
+  l.tan = tan && (l.b || l.hk) ? [turnRad(F.ua, tan[0]), turnRad(F.ub, tan[1])] : null; // an open leg is curved only by hand
 }

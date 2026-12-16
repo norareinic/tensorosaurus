@@ -2,6 +2,7 @@
 /* ---------- Boot, banner and keyboard ---------- */
 
 let clipboardFrag = null;
+let legStyleClip = null; // a leg's style (legStyle), copied with only legs selected; ⌘V puts it on selected legs
 
 function refreshAll() {
   cleanSel();
@@ -137,13 +138,19 @@ function initKeys() {
       if (window.getSelection && String(window.getSelection())) return;
       e.preventDefault();
       if (e.shiftKey) { copyToClipboard(e.altKey); return; }
-      clipboardFrag = fragmentOf([...sel]);
+      if (sel.size && selLegs().length === sel.size) { ACTIONS.copyLegStyle(); refreshAll(); return; } // only legs: their style
+      clipboardFrag = fragmentOf([...sel]); legStyleClip = null;
       return;
     }
     if (mod && e.key.toLowerCase() === 'x') {
-      e.preventDefault(); clipboardFrag = fragmentOf([...sel]); deleteIds([...sel]); sel.clear(); commit(); refreshAll(); return;
+      e.preventDefault(); clipboardFrag = fragmentOf([...sel]); legStyleClip = null; deleteIds([...sel]); sel.clear(); commit(); refreshAll(); return;
     }
     if (mod && e.key.toLowerCase() === 'v') {
+      if (legStyleClip) { // a leg's style: onto the selected legs
+        e.preventDefault();
+        if (!selLegs().length) { toast('Select the legs to paste the style onto'); return; }
+        ACTIONS.pasteLegStyle(); commit(); refreshAll(); return;
+      }
       if (!clipboardFrag) return;
       e.preventDefault();
       // centre the pasted objects on the pointer (or the middle of the view)

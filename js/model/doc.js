@@ -13,10 +13,11 @@
              [0,0]            aim from the centre at the other end (follows the tensors around)
              inside the shape aim from that point, parallel to the centre line (lanes for side-by-side legs)
              on the edge      pinned there (dragged by hand); kept on the edge if the shape shrinks
-   text:   {id:'x…', x, y, text, size, color}
-   line:   {id:'w…', kind:'line'|'arrow'|'cut', p0:[x,y], p1:[x,y], bend, color, sw, dash, label}   a free line (Misc),
-           not attached to any tensor: a plain line, an arrow (head at p1), or an QR / SVD cut (scissors at p0;
-           label '' | 'QR' | 'SVD', written beside its middle)
+   text:   {id:'x…', x, y, text, size, color, align, rot}   free text; '\n' in text starts a new line; align 'left' |
+           'center' | 'right': the lines start, are centred or end at x (the block centred on y)
+   line:   {id:'w…', kind:'line'|'arrow'|'cut'|'round'|'square'|'curly', p0:[x,y], p1:[x,y], bend, color, sw, dash, label}
+           a free line (Misc), not attached to any tensor: a plain line, an arrow (head at p1), an QR / SVD cut
+           (scissors at p0; label '' | 'QR' | 'SVD', written beside its middle), or a bracket (bend: its depth)
    box:    {id:'b…', shape:'round'|'hand', pts:[[x,y]…], r, color, sw, dash}   contract box: a closed outline,
            filled with a pale version of color and edged in color; drawn below everything                                                      */
 
@@ -34,9 +35,9 @@ function upgradeDoc(d, from) {
   if (from < 6) d.legs.forEach(l => { if (!('tan' in l)) l.tan = null; });
   if (from < 7) d.legs.forEach(l => { if (!('hk' in l)) l.hk = null; });
   if (from < 2) {
-    d.tensors.forEach(t => { if (t.label && t.label.size === 13) t.label.size = FONT_SIZE; });
+    d.tensors.forEach(t => { if (t.label && t.label.size === 13) t.label.size = 22; }); // the default then
     d.legs.forEach(l => { if (l.label && l.label.size === 12) { l.label.size = LEG_FONT_SIZE; if (l.label.off === 10) l.label.off = LEG_LABEL_OFF; } });
-    (d.texts || []).forEach(x => { if (x.size === 14) x.size = FONT_SIZE; });
+    (d.texts || []).forEach(x => { if (x.size === 14) x.size = 22; });
   }
   if (from < 3) {
     const g = c => (typeof c === 'string' && c.toLowerCase() === 'gold' ? GOLD : c);
@@ -47,7 +48,7 @@ function upgradeDoc(d, from) {
   if (from < 4) {
     d.legs.forEach(l => {
       if (!l.label) return;
-      if (l.label.size === FONT_SIZE) l.label.size = LEG_FONT_SIZE;
+      if (l.label.size === 22) l.label.size = LEG_FONT_SIZE; // the old default
       if (Math.abs(l.label.off) === 16) l.label.off = Math.sign(l.label.off) * LEG_LABEL_OFF;
     });
   }
@@ -100,11 +101,15 @@ function loadDoc(json) {
     l.label = Object.assign(newLegLabel(!l.b), l.label);
     l.color = hex(l.color, d.edge); l.label.color = hex(l.label.color, BLACK);
   }
-  for (const x of s.texts) { fill(x, { x: 0, y: 0, text: '', size: TEXT_SIZE }); x.color = hex(x.color, BLACK); }
+  for (const x of s.texts) {
+    fill(x, { x: 0, y: 0, text: '', size: TEXT_SIZE });
+    x.color = hex(x.color, BLACK);
+    if (!TEXT_ALIGNS.includes(x.align)) x.align = 'center';
+  }
   for (const w of s.lines) {
     const cut = w.kind === 'cut';
     fill(w, { kind: 'line', p0: [0, 0], p1: [LINE_LEN, 0], bend: 0, sw: cut ? CUT_SW : d.edgeW, dash: false, label: '', lt: 0.5, loff: null });
-    w.color = hex(w.color, cut ? BLACK : d.edge);
+    w.color = hex(w.color, cut || isBracket(w) ? BLACK : d.edge);
   }
   for (const b of s.boxes) { fill(b, { shape: 'round', pts: [], r: 18, sw: BOX_SW }); b.color = hex(b.color, SLATEBLUE); b.stroke = hex(b.stroke, BLACK); }
   state = s;

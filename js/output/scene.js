@@ -1,7 +1,9 @@
 'use strict';
 /* ---------- Scene: state -> display list -> SVG ----------
    path item: {kind:'path', id, role, cmds, fill, stroke, sw, dash}
-   text item: {kind:'text', id, role, x, y, size, color, runs, rot?}   (x,y = visual centre; rot in degrees about it)  */
+   text item: {kind:'text', id, role, x, y, size, color, lines, align?, rot?}   (lines: runs for each line, TEXT_LINE
+              apart, the block centred on y; align: each line starts ('left'), is centred ('center', the default) or
+              ends ('right') at x; rot in degrees about x, y)  */
 
 function legCmds(g) {
   if (g.k) return [['M', g.p0[0], g.p0[1]], ['C', g.k[0][0], g.k[0][1], g.k[1][0], g.k[1][1], g.p1[0], g.p1[1]]];
@@ -36,17 +38,6 @@ function cutDashCmds(g) {
   }
   return out;
 }
-/* the piece of a cubic between t0 and t1, as a cubic (de Casteljau) */
-function subCubic(B, t0, t1) {
-  const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-  const split = (P, t) => { // the part from t to 1
-    const a = lerp(P[0], P[1], t), b = lerp(P[1], P[2], t), c = lerp(P[2], P[3], t), d = lerp(a, b, t), e = lerp(b, c, t), f = lerp(d, e, t);
-    return [f, e, c, P[3]];
-  };
-  const tail = split(B, t0), u = t0 >= 1 ? 0 : (t1 - t0) / (1 - t0);
-  const r = split([tail[3], tail[2], tail[1], tail[0]], 1 - u); // reversed: keep the part from t0 up to t1
-  return [r[3], r[2], r[1], r[0]];
-}
 
 /* the pieces of a free line: its line first (role 'line', the one that is hit and haloed), then the arrow head or
    the white dashes and scissors of a cut (role 'linepart') */
@@ -57,6 +48,10 @@ function lineItems(w) {
     const H = 3 * w.sw + 6, hw = H * 0.42, d = geomAt(g, 1).d, n = [-d[1], d[0]], b = [g.p1[0] - d[0] * H, g.p1[1] - d[1] * H];
     path('line', legCmds(trimEnd(g, H * 0.6)), 'none', w.color, w.sw, w.dash ? [w.sw * 3, w.sw * 2.2] : null);
     path('linepart', [['M', g.p1[0], g.p1[1]], ['L', b[0] + n[0] * hw, b[1] + n[1] * hw], ['L', b[0] - n[0] * hw, b[1] - n[1] * hw], ['Z']], w.color, 'none', 0);
+    return out;
+  }
+  if (isBracket(w)) {
+    path('line', bracketCmds(w), 'none', w.color, w.sw);
     return out;
   }
   if (w.kind !== 'cut') {
@@ -86,7 +81,7 @@ function lineItems(w) {
   }
   if (w.label) { // QR / SVD, beside the middle on the reading side (above, or right of an upright cut) unless dragged
     const p = lineLabelPos(w, g);
-    out.push({ kind: 'text', id, role: 'linelabel', x: p[0], y: p[1], size: FONT_SIZE, color: w.color, runs: parseRich(w.label) });
+    out.push({ kind: 'text', id, role: 'linelabel', x: p[0], y: p[1], size: CUT_LABEL_SIZE, color: w.color, lines: [parseRich(w.label)] });
   }
   return out;
 }
@@ -117,33 +112,44 @@ function buildScene(filter, forExport) {
   for (const w of state.lines) if (inc('lines', w.id)) items.push(...lineItems(w));
   for (const t of state.tensors) {
     if (!inc('tensors', t.id) || !t.label || !t.label.text) continue;
-    items.push({ kind: 'text', id: t.id, role: 'tlabel', x: t.x, y: t.y, size: t.label.size, color: t.label.color, runs: parseRich(t.label.text) });
+    items.push({ kind: 'text', id: t.id, role: 'tlabel', x: t.x, y: t.y, size: t.label.size, color: t.label.color, lines: [parseRich(t.label.text)] });
   }
   for (const l of state.legs) {
     if (!inc('legs', l.id) || !l.label || !l.label.text) continue;
     const g = legGeom(l);
     if (!g) continue;
     const p = legLabelPos(l, g);
-    items.push({ kind: 'text', id: l.id, role: 'llabel', x: p[0], y: p[1], size: l.label.size, color: l.label.color, runs: parseRich(l.label.text) });
+    items.push({ kind: 'text', id: l.id, role: 'llabel', x: p[0], y: p[1], size: l.label.size, color: l.label.color, lines: [parseRich(l.label.text)] });
   }
   for (const x of state.texts) {
     if (!inc('texts', x.id)) continue;
-    items.push({ kind: 'text', id: x.id, role: 'text', x: x.x, y: x.y, size: x.size, color: x.color, runs: parseRich(x.text), rot: x.rot || 0 });
+    items.push(textItem(x));
   }
   return items;
 }
+/* a free text's display item: a line of runs for each line of its text */
+const textItem = x => ({ kind: 'text', id: x.id, role: 'text', x: x.x, y: x.y, size: x.size, color: x.color, lines: String(x.text).split('\n').map(parseRich), align: x.align, rot: x.rot || 0 });
+/* the baseline of line i of a text item (with no sub- or superscript) */
+const lineBase = (it, i) => it.y + it.size * 0.36 + (i - (it.lines.length - 1) / 2) * TEXT_LINE * it.size;
 
 function textSVG(it, attrs = '') {
-  // baseline so that the base-size glyphs are visually centred on y
-  const base = it.y + it.size * 0.36;
-  let prev = 0, inner = '';
-  for (const r of it.runs) {
-    const shift = RUN_SHIFT[r.mode], sz = it.size * RUN_SCALE[r.mode];
-    const dy = (shift - prev) * it.size;
-    prev = shift;
-    inner += `<tspan${dy ? ` dy="${r2(dy)}"` : ''}${r.mode ? ` font-size="${r2(sz)}"` : ''}>${escXML(r.text)}</tspan>`;
-  }
-  return `<text x="${r2(it.x)}" y="${r2(base)}" font-family="${FONT_STACK}" font-size="${r2(it.size)}" fill="${it.color}" text-anchor="middle"${it.rot ? ` transform="rotate(${r2(it.rot)} ${r2(it.x)} ${r2(it.y)})"` : ''}${attrs}>${inner}</text>`;
+  // baselines so that the base-size glyphs of the block are visually centred on y; every line after the first starts
+  // at x again (a new text chunk, so text-anchor lines it up on its own); a stacked script steps back (dx) to where
+  // the one before it started, and what follows forward past the wider of the two (placeRuns)
+  let inner = '';
+  const font = loadedFont(), w = r => textWidth(r.text, it.size * r.scale, font);
+  it.lines.forEach((runs, i) => {
+    const xs = runs.some(r => r.stack) ? placeRuns(runs, w).xs : null;
+    let prev = 0;
+    runs.forEach((r, j) => {
+      const shift = r.shift, dx = xs && j ? xs[j] - xs[j - 1] - w(runs[j - 1]) : 0;
+      const at = (i && !j ? ` x="${r2(it.x)}" y="${r2(lineBase(it, i) + shift * it.size)}"` : (shift - prev) ? ` dy="${r2((shift - prev) * it.size)}"` : '') + (Math.abs(dx) > 0.005 ? ` dx="${r2(dx)}"` : '');
+      prev = shift;
+      inner += `<tspan${at}${r.scale !== 1 ? ` font-size="${r2(it.size * r.scale)}"` : ''}>${escXML(r.text)}</tspan>`;
+    });
+  });
+  const anchor = { left: 'start', right: 'end' }[it.align] || 'middle';
+  return `<text x="${r2(it.x)}" y="${r2(lineBase(it, 0))}" font-family="${FONT_STACK}" font-size="${r2(it.size)}" fill="${it.color}" text-anchor="${anchor}"${it.rot ? ` transform="rotate(${r2(it.rot)} ${r2(it.x)} ${r2(it.y)})"` : ''}${attrs}>${inner}</text>`;
 }
 
 function itemSVG(it, editor) {

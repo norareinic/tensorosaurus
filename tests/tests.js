@@ -66,7 +66,7 @@
     sel.clear(); drag = null; lastPress = null; spaceDown = false;
     Object.assign(settings, APP_LINE, { snap: false, white: false, selOnly: true, newFill: SLATEBLUE, projName: '' });
     $('#projName').value = '';
-    clipboardFrag = null; lastPointer = null; addDrag.justDropped = false;
+    clipboardFrag = null; legStyleClip = null; lastPointer = null; addDrag.justDropped = false;
     closeColorPop(); closePicker();
     ['netMpsN', 'netMpoN'].forEach(id => ($('#' + id).value = 5));
     $('#netLx').value = 4; $('#netLy').value = 3; $('#netDepth').value = 3;
@@ -444,12 +444,12 @@
   /* ======================================================================
      Misc
      ====================================================================== */
-  test('Misc shows picture buttons with their name below: Text, Line, Arrow, QR / SVD, Contract box (two, stacked)', () => {
+  test('Misc shows picture buttons with their name below: Text, Line, Arrow, QR / SVD, Contract box (two, stacked), Bracket (three thin)', () => {
     const misc = $$('#left .sec').find(s => s.querySelector('h2').textContent === 'Misc');
-    eq([...misc.querySelectorAll('button')].map(b => b.getAttribute('aria-label')), ['Text', 'Line', 'Arrow', 'QR / SVD', 'Rounded rectangle contract box', 'Hand-drawn contract box']);
+    eq([...misc.querySelectorAll('button')].map(b => b.getAttribute('aria-label')), ['Text', 'Line', 'Arrow', 'QR / SVD', 'Rounded rectangle contract box', 'Hand-drawn contract box', 'Round bracket', 'Square bracket', 'Curly bracket']);
     ok([...misc.querySelectorAll('button')].every(b => b.querySelector('svg') && !b.textContent.trim()), 'pictures only on the buttons');
     const tiles = [...misc.querySelectorAll('.misctile')];
-    eq(tiles.map(t => t.querySelector('.cap').innerText.replace(/\s+/g, ' ')), ['Text', 'Line', 'Arrow', 'QR / SVD', 'Contract box']);
+    eq(tiles.map(t => t.querySelector('.cap').innerText.replace(/\s+/g, ' ')), ['Text', 'Line', 'Arrow', 'QR / SVD', 'Contract box', 'Bracket']);
     ok(['#btnLine', '#btnArrow', '#btnCut', '#btnBoxRect'].every(id => Math.abs($(id).getBoundingClientRect().top - $('#btnText').getBoundingClientRect().top) < 0.5), 'all five tiles on one row');
     eq(tiles[4].querySelector('.cap').innerHTML, 'Contract<br>box', 'on two lines');
     const r = id => $(id).getBoundingClientRect(), cap = tiles[4].querySelector('.cap').getBoundingClientRect();
@@ -463,6 +463,12 @@
     near(r('#btnBoxHand').bottom - r('#btnBoxRect').top, tx.height, 0.5, 'the two box buttons together are as tall as Text');
     near(r('#btnBoxRect').width, tx.width, 0.5, 'and as wide: one square');
     ok($('#btnBoxHand svg rect[fill="tomato"]') && $('#btnBoxHand svg path[stroke-dasharray]'), 'a small pen drawing a dashed line');
+    // Bracket: three thin buttons side by side, one square together, each showing its bracket
+    const br = [...tiles[5].querySelectorAll('.miscbtn')].map(b => b.getBoundingClientRect());
+    eq(tiles[5].querySelectorAll('.miscbtn').length, 3, 'three bracket buttons');
+    ok(br.every(b => Math.abs(b.top - br[0].top) < 0.5 && b.width < tx.width / 3 && b.height > 2 * b.width), 'thin, side by side');
+    near(br[2].right - br[0].left, tx.width, 0.5, 'together as wide as Text'); near(br[0].height, tx.height, 0.5, 'and as tall');
+    ok([...tiles[5].querySelectorAll('.miscbtn svg')].every(s => s.querySelector('path')), 'each with its bracket');
   });
 
   test('Text adds a text box, selects it and focuses its field', () => {
@@ -470,7 +476,7 @@
     eq(state.texts.length, 1);
     ok(sel.has(state.texts[0].id), 'selected');
     eq(rightTitles(), ['Selection', 'Text']);
-    eq(document.activeElement, $('#right input.maintext'), 'text field focused');
+    eq(document.activeElement, $('#right textarea.maintext'), 'text field focused');
     document.activeElement.blur();
   });
 
@@ -643,13 +649,13 @@
   /* ======================================================================
      Colours and text
      ====================================================================== */
-  test('default font size is 22 px for tensor labels, 28 px for leg labels and free text', () => {
+  test('default font size is 28 px for tensor labels, leg labels and free text', () => {
     const t = addTensor({ x: 0, y: 0 });
-    eq(t.label.size, 22, 'tensor');
+    eq(t.label.size, 28, 'tensor');
     eq(addOpenLeg(t.id, 'n').label.size, 28, 'leg');
     eq(addText({}).size, 28, 'text');
     select(t.id);
-    eq($('#right input[data-prop="tsize"]').value, '22', 'shown in the panel');
+    eq($('#right input[data-prop="tsize"]').value, '28', 'shown in the panel');
   });
 
   test('font colour is one rounded chip, not a row of circles', () => {
@@ -1098,13 +1104,13 @@
     let ts = mk(); $('#right [data-how="left"]').click();
     const L0 = boxes(ts).map(b => b.x0); ok(L0.every(v => Math.abs(v - L0[0]) < 1e-6), 'left edges'); near(L0[0], -24, 1e-6, 'to the leftmost edge');
     ts = mk(); $('#right [data-how="right"]').click();
-    const R0 = boxes(ts).map(b => b.x1); ok(R0.every(v => Math.abs(v - R0[0]) < 1e-6), 'right edges'); near(R0[0], 150 + 38, 1e-6);
+    const R0 = boxes(ts).map(b => b.x1); ok(R0.every(v => Math.abs(v - R0[0]) < 1e-6), 'right edges'); near(R0[0], 150 + 36, 1e-6);
     ts = mk(); $('#right [data-how="hcenter"]').click();
     ok(ts.every(t => Math.abs(t.x - ts[0].x) < 1e-6), 'centres on one vertical line');
     ts = mk(); $('#right [data-how="top"]').click();
-    const T0 = boxes(ts).map(b => b.y0); ok(T0.every(v => Math.abs(v - T0[0]) < 1e-6), 'top edges'); near(T0[0], -62, 1e-6);
+    const T0 = boxes(ts).map(b => b.y0); ok(T0.every(v => Math.abs(v - T0[0]) < 1e-6), 'top edges'); near(T0[0], -64, 1e-6);
     ts = mk(); $('#right [data-how="bottom"]').click();
-    const B0 = boxes(ts).map(b => b.y1); ok(B0.every(v => Math.abs(v - B0[0]) < 1e-6), 'bottom edges'); near(B0[0], 70 + 21, 1e-6);
+    const B0 = boxes(ts).map(b => b.y1); ok(B0.every(v => Math.abs(v - B0[0]) < 1e-6), 'bottom edges'); near(B0[0], 70 + 24, 1e-6);
     ts = mk(); $('#right [data-how="vcenter"]').click();
     ok(ts.every(t => Math.abs(t.y - ts[0].y) < 1e-6), 'centres on one horizontal line');
   });
@@ -1570,7 +1576,7 @@
     eq(legById(n.id).bend, 0);
   });
 
-  test('Put tensor on link (1 tensor + 1 link): the tensor moves to the middle of the link and sits in between', () => {
+  test('Put tensor on link: tensors lying on selected legs go on them where they are (links, open legs, any number); else 1 tensor + 1 link: to its middle', () => {
     const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 192, y: 0 }), c = addTensor({ x: 96, y: 144 });
     const l = addLink(a.id, b.id, { label: { text: 'χ', t: 0.25 }, color: TOMATO, sw: 6 });
     const o = addOpenLeg(c.id, 'n');
@@ -1597,7 +1603,45 @@
     select(c.id, b.id, l.id);
     ok(!$('#right [data-action="putOnLink"]'), 'not with two tensors');
     select(c.id, o.id);
-    ok(!$('#right [data-action="putOnLink"]'), 'not for an open leg');
+    ok(!$('#right [data-action="putOnLink"]'), 'not for its own open leg');
+    ok(!$('#right [data-action="putOnLink"]', select(b.id, o.id)), 'nor an open leg it does not lie on');
+    // lying on an open leg (off its middle): on it where it is; the leg's path stays exactly
+    settings.snap = false;
+    const p = addTensor({ x: 0, y: 400 }), lo = addOpenLeg(p.id, 's', { len: 200 }), r = addTensor({ shape: 'rect', x: 20, y: 510 });
+    lo.label.text = 'i'; commit();
+    const g0 = legGeom(lo), steps = undoHistory.past.length;
+    select(r.id, lo.id);
+    eq($('#right [data-action="putOnLink"]').textContent, 'Put tensor on link', 'offered for a tensor lying on an open leg');
+    clickRight('putOnLink');
+    eq([r.x, r.y], [20, 510], 'the tensor stays where it is');
+    ok(!legById(lo.id), 'the leg is cut');
+    const pr = state.legs.find(x => x.a === p.id && x.b === r.id), ro = state.legs.find(x => x.a === r.id && !x.b);
+    ok(pr && ro, 'a link to it, and an open leg on from it');
+    const gp = legGeom(pr), go = legGeom(ro);
+    near(gp.p0[0], g0.p0[0], 0.01); near(gp.p0[1], g0.p0[1], 0.01, 'the link leaves its tensor where the leg did');
+    near(gp.p1[0], 0, 0.01); near(gp.p1[1], 510 - r.h / 2, 0.3, 'and meets the tensor where the leg went in (its top edge)');
+    near(go.p0[0], 0, 0.01); near(go.p0[1], 510 + r.h / 2, 0.3, 'the open leg leaves where the leg came out');
+    near(go.p1[0], g0.p1[0], 0.01); near(go.p1[1], g0.p1[1], 0.01, 'and ends where the leg did');
+    eq([pr.label.text, ro.label.text], ['', 'i'], 'the open leg keeps the label, the new link has none');
+    eq([...sel], [r.id], 'the tensor selected'); eq(undoHistory.past.length, steps + 1, 'one undo step');
+    // two tensors on one link: a chain, in place
+    const u = addTensor({ x: 0, y: 700 }), v = addTensor({ x: 400, y: 700 }), lk = addLink(u.id, v.id);
+    const s1 = addTensor({ x: 130, y: 700 }), s2 = addTensor({ x: 270, y: 706 });
+    commit(); select(s1.id, s2.id, lk.id);
+    eq($('#right [data-action="putOnLink"]').textContent, 'Put tensors on links', 'several: plural');
+    clickRight('putOnLink');
+    const chain = [[u, s1], [s1, s2], [s2, v]].map(([a1, b1]) => state.legs.find(x => (x.a === a1.id && x.b === b1.id) || (x.a === b1.id && x.b === a1.id)));
+    ok(chain.every(Boolean) && state.legs.filter(x => [u.id, v.id, s1.id, s2.id].includes(x.a)).length === 3, 'u → s1 → s2 → v');
+    eq([s1.x, s1.y, s2.x, s2.y], [130, 700, 270, 706], 'neither moved');
+    for (const x of chain) { const gx = legGeom(x); near(gx.p0[1], 700, 0.01); near(gx.p1[1], 700, 0.01, 'all on the old line'); }
+    // a curved link: the pieces follow its curve
+    const c1 = addTensor({ x: 0, y: 1000 }), c2 = addTensor({ x: 300, y: 1000 }), cv = addLink(c1.id, c2.id, { tan: [norm([1, -1]), norm([-1, -1])] });
+    const gc = legGeom(cv), on = geomAt(gc, 0.5).p, mid = addTensor({ x: on[0], y: on[1], w: 30, h: 30 });
+    const old = [...Array(201).keys()].map(i => geomAt(gc, i / 200).p), off = q => Math.min(...old.slice(1).map((o2, i) => segDist(q, old[i], o2)));
+    commit(); select(mid.id, cv.id); clickRight('putOnLink');
+    const pieces = state.legs.filter(x => x.a === mid.id || x.b === mid.id);
+    eq(pieces.length, 2, 'two pieces');
+    for (const x of pieces) for (const s of [0.25, 0.5, 0.75]) ok(off(geomAt(legGeom(x), s).p) < 0.5, `on the old curve (${r2(off(geomAt(legGeom(x), s).p))})`);
   });
 
   test('labels: Connect (two legs), Contract and a tensor on a link drop them; Cut puts the label on both legs', () => {
@@ -1682,11 +1726,54 @@
     ok(!tensorById(c.id) && !legById(bc.id), 'c and its (now open) leg go');
   });
 
-  test('copy and paste with the keyboard', () => {
+  test('copy and paste with the keyboard; with only legs, ⌘C / ⌘V (Copy / Paste style) give legs another leg\'s look, curve and ends', () => {
+    const cmdKey = k => window.dispatchEvent(new KeyboardEvent('keydown', { key: k, metaKey: true }));
     const t = addTensor({ x: 0, y: 0 }); addOpenLeg(t.id, 'n'); select(t.id);
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', metaKey: true }));
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', metaKey: true }));
+    cmdKey('c'); cmdKey('v');
     eq(state.tensors.length, 2); eq(state.legs.length, 2);
+    // the leg to copy: pinned off the centre line on a circle and on a square's side, curved by hand, restyled
+    const pair = (x, y, opts = {}) => [addTensor({ x, y }), addTensor({ shape: 'square', x: x + 192, y, ...opts })];
+    const [a, b] = pair(0, 1000), s = addLink(a.id, b.id);
+    const pin = edgePoint(a, [Math.cos(-Math.PI / 6), Math.sin(-Math.PI / 6)]); s.aoA = [pin[0] - a.x, pin[1] - a.y]; s.aoB = [-24, -8]; // as dragging puts them
+    setLegHandle(s, 'a', [60, 940]); setLegHandle(s, 'b', [122, 1040]);
+    Object.assign(s, { color: TOMATO, sw: 6, dash: true }); Object.assign(s.label, { text: 'i', size: 20, color: OLIVE, t: 0.3, off: -30 });
+    const pts = l => { const g = legGeom(l); return [0, 0.25, 0.5, 0.75, 1].map(u => geomAt(g, u).p); };
+    const same = (P, Q, d, msg) => P.forEach((p, i) => { near(p[0], Q[i][0] + d[0], 0.01, msg); near(p[1], Q[i][1] + d[1], 0.01, msg); });
+    const P0 = pts(s);
+    applyLegStyle(s, legStyle(s)); same(pts(s), P0, [0, 0], 'pasted onto itself: nothing changes');
+    // the buttons: Copy style with only legs selected, Paste style once something is copied
+    const btn = act => $(`#right [data-action="${act}"]`);
+    select(a.id, s.id); ok(!btn('copyLegStyle'), 'no Copy style with a tensor selected');
+    select(s.id); ok(btn('copyLegStyle') && !btn('pasteLegStyle'), 'Copy style, nothing to paste yet');
+    eq(btn('copyLegStyle').dataset.key, MOD_KEY + 'C', 'its shortcut shown');
+    cmdKey('c');
+    ok(legStyleClip && toasts.includes('Leg style copied') && btn('pasteLegStyle'), '⌘C copies the style: Paste style shows');
+    eq(btn('pasteLegStyle').dataset.key, MOD_KEY + 'V', 'its shortcut shown');
+    // the same pair elsewhere: drawn the same; a link running the other way round: matched end to end
+    const [c, d] = pair(0, 1300), t1 = addLink(c.id, d.id), [e, f] = pair(0, 1600), t2 = addLink(f.id, e.id);
+    commit(); select(t1.id, t2.id); cmdKey('v');
+    eq(toasts.pop(), 'Leg style pasted onto 2 legs');
+    same(pts(t1), P0, [0, 300], 'same shape, same ends');
+    same(pts(t2).reverse(), P0, [0, 600], 'the other way round: the same too');
+    eq([t1.color, t1.sw, t1.dash, t1.label.size, t1.label.color, t1.label.t, t1.label.off, t1.label.text], [TOMATO, 6, true, 20, OLIVE, 0.3, -30, ''], 'the look, not the label text');
+    undo(); ok(!legById(t1.id).tan && legById(t1.id).color !== TOMATO, 'one undo step');
+    // turned and longer: the same relative to the leg (ends against their centre lines, the curve against its length)
+    const [g, h] = pair(600, 1000, { rot: 90, y: 1384 }), t3 = addLink(g.id, h.id);
+    h.x = 600; applyLegStyle(t3, legStyleClip);
+    const rel = st => JSON.stringify({ ...st, u: null }, (k, v) => typeof v === 'number' ? Math.round(v * 1000) / 1000 : v);
+    eq(rel(legStyle(t3)), rel(legStyleClip), 'turned 90° and twice as long: the same style');
+    ok(Math.abs(legGeom(t3).p1[1] - (h.y - 24)) < 0.01, 'the end on the square\'s side facing the circle');
+    // an open leg keeps its direction and length; a loop takes the look only
+    const k = addTensor({ x: 900, y: 1000 }), o = addOpenLeg(k.id, 'e'), end0 = o.end.slice();
+    applyLegStyle(o, legStyleClip);
+    near(angleOf(o.end), angleOf(end0), 0.01, 'open leg: same direction'); near(Math.hypot(...o.end), Math.hypot(...end0), 0.01, 'and length');
+    eq(o.color, TOMATO, 'and the look');
+    const m = addTensor({ x: 1200, y: 1000 }), loop = contractTogether(addOpenLeg(m.id, 'n').id, addOpenLeg(m.id, 'e').id), L0 = pts(loop);
+    applyLegStyle(loop, legStyleClip);
+    ok(isLoop(loop) && loop.color === TOMATO, 'a loop takes the look'); same(pts(loop), L0, [0, 0], 'but keeps its shape');
+    // ⌘C with anything else copies objects again, and ⌘V pastes them
+    select(k.id); cmdKey('c'); ok(!legStyleClip, 'copying objects: no leg style any more');
+    const n = state.tensors.length; cmdKey('v'); eq(state.tensors.length, n + 1, 'objects pasted');
   });
 
   test('undo and redo', () => {
@@ -1855,9 +1942,49 @@
     ok(legById(l.id).dash, 'dashed');
   });
 
-  test('rich text: sub/superscripts and LaTeX names', () => {
-    eq(parseRich('A_i^{\\dagger}').map(r => [r.text, r.mode]), [['A', 0], ['i', -1], ['†', 1]]);
+  test('rich text: sub/superscripts, nested as deep as they go, and LaTeX names', () => {
+    const k = SCRIPT_SCALE, up = SCRIPT_SHIFT['^'], dn = SCRIPT_SHIFT._;
+    const runs = s => parseRich(s).map(r => [r.text, r2(r.scale), r2(r.shift)]);
+    eq(runs('A_i^{\\dagger}'), [['A', 1, 0], ['i', r2(k), r2(dn)], ['†', r2(k), r2(up)]]);
     eq(parseRich('\\chi').map(r => r.text).join(''), 'χ');
+    // a script on a script: smaller again, shifted from where its own text sits
+    eq(runs('\\rho^{T_{N/2}}'), [['ρ', 1, 0], ['T', r2(k), r2(up)], ['N/2', r2(k * k), r2(up + k * dn)]], 'ρ^{T_{N/2}}');
+    eq(runs('e^{x^{2}}+1'), [['e', 1, 0], ['x', r2(k), r2(up)], ['2', r2(k * k), r2(up + k * up)], ['+1', 1, 0]], 'a double exponent, then back to the line');
+    eq(runs('e^{x^2_i}'), [['e', 1, 0], ['x', r2(k), r2(up)], ['2', r2(k * k), r2(up + k * up)], ['i', r2(k * k), r2(up + k * dn)]], 'single letters nest too');
+    eq(runs('A_{a{b}c}d'), [['A', 1, 0], ['a{b}c', r2(k), r2(dn)], ['d', 1, 0]], 'braces inside a group are matched, and kept');
+    eq(runs('A_{i^{j'), [['A', 1, 0], ['i', r2(k), r2(dn)], ['j', r2(k * k), r2(dn + k * up)]], 'a group left open runs to the end');
+    eq(runs('a\\_b\\^c^'), [['a_b^c^', 1, 0]], '\\_ and \\^, and a ^ at the end, are the signs');
+    // drawn and laid out alike: the canvas (tspans) and every export (textRuns)
+    const x = addText({ x: 0, y: 0, text: 'e^{x^{2}}' }); refreshAll();
+    const ts = [...$(`#scene text[data-id="${x.id}"]`).querySelectorAll('tspan')];
+    eq(ts.map(t => [t.textContent, t.getAttribute('font-size'), t.getAttribute('dy')]),
+      [['e', null, null], ['x', String(r2(x.size * k)), String(r2(up * x.size))], ['2', String(r2(x.size * k * k)), String(r2(k * up * x.size))]], 'tspans: sizes and steps up');
+    const rs = textRuns(textItem(x), loadedFont());
+    near(rs[2].size, x.size * k * k, 0.01, 'the export: its size'); near(rs[2].y - rs[0].y, (up + k * up) * x.size, 0.01, 'and its height');
+    const b1 = $(`#scene text[data-id="${x.id}"] tspan:last-child`).getBoundingClientRect(), b0 = $(`#scene text[data-id="${x.id}"] tspan:nth-child(2)`).getBoundingClientRect();
+    ok(b1.top < b0.top && b1.height < b0.height, 'on the canvas: the 2 above the x, and smaller');
+    // a subscript and a superscript right after each other stack, as in LaTeX; what follows goes on after the wider
+    const marks = s => parseRich(s).map(r => [r.text, r.stack || 0, !!r.stackEnd]);
+    eq(marks('A_{ij}^\\dagger B'), [['A', 0, false], ['ij', 0, false], ['†', 1, true], [' B', 0, false]], 'A_{ij}^† B');
+    eq(marks('A^{x_1}_k'), [['A', 0, false], ['x', 0, false], ['1', 0, false], ['k', 2, true]], 'either order, over all runs of the first');
+    eq(marks('A_i B^j').map(m => m[1]), [0, 0, 0, 0], 'not with anything between');
+    eq(marks('A_i_j^k').map(m => m[1]), [0, 0, 0, 1], 'two subscripts follow each other; the superscript stacks on the last');
+    eq(marks('x_{a_i^j}').map(m => m[1]), [0, 0, 0, 1], 'inside a script too');
+    const sh = s => parseRich(s).map(r => r2(r.shift));
+    eq(sh('A_i^\\dagger'), [0, r2(dn), r2(up)], 'room enough: where they would be alone');
+    const far = parseRich('\\rho^{T_{N/2}}_{AB}'), lowSup = far[2].shift, capSub = far[3].shift - CAP_HEIGHT * far[3].scale;
+    near(capSub - lowSup, SCRIPT_GAP, 0.001, 'too near (N/2 over AB): pushed apart to SCRIPT_GAP');
+    near(far[3].shift - dn, up + k * dn - lowSup, 0.001, 'half each way');
+    x.text = 'A_{ij}^\\dagger B'; refreshAll();
+    const font = loadedFont(), pr = textRuns(textItem(x), font);
+    near(pr[2].x, pr[1].x, 0.01, 'the export: † starts where ij does');
+    near(pr[3].x, pr[1].x + pr[1].width, 0.01, 'and B goes on after ij, the wider');
+    const tsp = [...$(`#scene text[data-id="${x.id}"]`).querySelectorAll('tspan')].map(t => t.getBoundingClientRect());
+    ok(Math.abs(tsp[2].left - tsp[1].left) < 1.5, `on the canvas: † over ij (${r2(tsp[2].left)} vs ${r2(tsp[1].left)})`);
+    ok(Math.abs(tsp[3].left - tsp[1].right) < 1.5, `B after ij (${r2(tsp[3].left)} vs ${r2(tsp[1].right)})`);
+    const el = $(`#scene text[data-id="${x.id}"]`).getBBox();
+    near(el.width, pr[3].x + pr[3].width - pr[0].x, 2, 'the drawn text as wide as the export lays it out');
+    near(el.x + el.width / 2, x.x, 1.5, 'and centred on its point');
   });
 
   test('leg labels slide along the leg', () => {
@@ -1931,7 +2058,7 @@
     const bb = svg.firstChild.getBBox(), mine = sceneBBox(items);
     svg.remove();
     near(mine.x, bb.x, 0.05, 'left'); near(mine.y, bb.y, 0.05, 'top'); near(mine.w, bb.width, 0.05, 'width'); near(mine.h, bb.height, 0.05, 'height');
-    const text = rot => sceneBBox([{ kind: 'text', x: 0, y: 0, size: 20, runs: parseRich('abc'), rot }]);
+    const text = rot => sceneBBox([{ kind: 'text', x: 0, y: 0, size: 20, lines: [parseRich('abc')], rot }]);
     near(text(90).w, text(0).h, 0.01, 'a turned text turns its box'); near(text(90).h, text(0).w, 0.01, 'both ways');
     for (const c of [...Object.keys(CSS_COLORS), '#ABC', '#7b68ee']) eq(colorToHex(c), cssHex(c), c);
     eq(['rgb(123, 104, 238)', 'nonsense', '#12', 'red" onclick="x', null].map(colorToHex), [null, null, null, null, null], 'anything else: null');
@@ -2509,7 +2636,7 @@
     near(t.w, w0 + 24, 0.05); near(t.h, h0, 0.05); eq(t.rot, 30);
   });
 
-  test('resizing several objects spreads them out and stretches the legs with them', () => {
+  test('resizing several objects spreads them out and stretches the legs with them; ', () => {
     const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 });
     const l = addLink(a.id, b.id), o = addOpenLeg(a.id, 'n');
     const x = addText({ x: 48, y: 96, text: 'hi' });
@@ -2525,6 +2652,7 @@
     near(freeEnd(o)[1], endY, 0.5, 'selected open leg keeps its free end height');
     near(x.x, -24 + 2 * 72, 0.5, 'text moves with the box');
     near(x.size, size0 * 2, 0.2, 'text grows along');
+    eq([a.label.size, o.label.size], [FONT_SIZE, LEG_FONT_SIZE], 'tensor and leg labels keep their size');
   });
 
   test('dragging past a corner rotates; Shift snaps to 15° steps', () => {
@@ -2597,9 +2725,16 @@
     refreshAll();
     let g = legGeom(l);
     near(g.p0[0], 24, 0.3); near(g.p0[1], 0, 0.01, 'leaves the circle at its edge');
-    near(g.p1[0], 144 - 22, 0.3, 'arrives at the square edge');
+    near(g.p1[0], 144 - 24, 0.3, 'arrives at the square edge');
     const go = legGeom(o);
     near(go.p0[1], -24, 0.3, 'open leg leaves from the top edge'); near(go.p1[1], -(24 + LEG_OUT), 0.01, 'free end unchanged');
+    // default sizes: a shape centred on a snap point has its edges, and its new legs' free ends, on snap points too
+    for (const k of ['circle', 'square', 'rect', 'triangle']) {
+      const s = getShapeDef(k);
+      ok(s.w / 2 % SNAP === 0 && s.h / 2 % SNAP === 0, `${k}: ${s.w} × ${s.h}`);
+      const q = addTensor({ shape: k, x: 480, y: 480 }), e = legGeom(addOpenLeg(q.id, 's')).p1;
+      near(e[1], snapV(e[1]), 0.01, `${k}: a new leg ends on a snap point`);
+    }
     const d = $(`#scene path[data-id="${l.id}"]`).getAttribute('d');
     near(+d.match(/^M([-\d.]+)/)[1], 24, 0.3, 'drawn from the edge');
     b.x = 0; b.y = 144;
@@ -2611,7 +2746,7 @@
     near(outlineDepth(c, gc.p1), 0, 0.3, 'and reaches the turned rectangle at its edge');
   });
 
-  test('a selected leg shows three handles: both edge ends and the middle', () => {
+  test('a selected leg shows three handles: both edge ends and the middle; 2+ legs also get a box that reshapes them all', () => {
     const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 144, y: 0 }), p = addTensor({ shape: 'point', x: 0, y: 144 });
     const l = addLink(a.id, b.id), o = addOpenLeg(a.id, 'n'), lp = addLink(a.id, p.id);
     select(l.id);
@@ -2626,6 +2761,48 @@
     eq($$('#overlay .leghandle').map(e => e.dataset.lh).sort(), ['a', 'end', 'mid'], 'open leg: edge, middle, free end');
     select(lp.id);
     eq($$('#overlay .leghandle').map(e => e.dataset.lh).sort(), ['a', 'mid'], 'no edge handle on an anchor point');
+    ok(!handle('s'), 'one leg: no box');
+    // legs alone, 2+: a box round them, their own handles kept (drawn over it)
+    settings.snap = false;
+    const ts = [0, 96, 192].map(x => addTensor({ x, y: -240 })), os = ts.map(t => addOpenLeg(t.id, 's')), k = addLink(ts[0].id, ts[1].id);
+    commit(); select(...os.map(q => q.id));
+    eq($$('#overlay .handle').length, 8, 'a box with eight resize handles'); eq($$('#overlay .rotzone').length, 4, 'and four rotate corners');
+    eq($$('#overlay .leghandle').length, 9, 'each leg keeps its three handles');
+    eq(document.elementFromPoint(...center(legHandle(os[0], 'end'))), legHandle(os[0], 'end'), 'a free end away from the box handles is still its own handle');
+    const all = $$('#overlay > *'), lastLeg = all.indexOf(legHandle(os[2], 'end'));
+    ok($$('#overlay .handle, #overlay .rotzone').every(e => all.indexOf(e) > lastLeg), 'the box handles are drawn over the legs\' handles');
+    eq(document.elementFromPoint(...center(handle('s'))), handle('s'), 'where they meet, the box handle is on top');
+    const at = os.map(q => legGeom(q)), steps = undoHistory.past.length;
+    // stretched down: the ends on the tensors stay, the free ends go down together, the legs stay straight
+    dragHandle('s', [0, 24]);
+    os.forEach((q, i) => {
+      const q2 = legGeom(q);
+      near(q2.p0[0], at[i].p0[0], 0.01); near(q2.p0[1], at[i].p0[1], 0.01, 'end on the tensor stays');
+      near(q2.p1[0], at[i].p1[0], 0.01, 'free end straight down');
+      ok(q2.p1[1] > at[i].p1[1] + 15, `longer (${r2(at[i].p1[1])} → ${r2(q2.p1[1])})`);
+      near(q2.p1[1], legGeom(os[0]).p1[1], 0.01, 'all alike');
+      for (const c of legHandlePoints(q2)) near(c[0], q2.p0[0], 0.01, 'still straight');
+    });
+    eq(undoHistory.past.length, steps + 1, 'one undo step');
+    undo(); os.forEach((q, i) => near(legGeom(legById(q.id)).p1[1], at[i].p1[1], 0.01, 'undone'));
+    // turned: the free ends swing about the box's middle, the ends on the tensors stay
+    os.forEach((q, i) => { os[i] = legById(q.id); }); select(...os.map(q => q.id));
+    const F = selectionFrame();
+    ok(F.legsOnly, 'the box is a legs box');
+    dragTurn('se', F.c, 20);
+    os.forEach((q, i) => {
+      const q2 = legGeom(q), v = rotVec([at[i].p1[0] - F.c[0], at[i].p1[1] - F.c[1]], 20);
+      near(q2.p0[0], at[i].p0[0], 0.01); near(q2.p0[1], at[i].p0[1], 0.01, 'end on the tensor stays');
+      near(q2.p1[0], F.c[0] + v[0], 0.5); near(q2.p1[1], F.c[1] + v[1], 0.5, 'free end turned about the box');
+    });
+    // a link with them: its ends stay on its tensors, its curve takes the box's stretch
+    undo(); select(os[0].id, k.id);
+    const kg = legGeom(legById(k.id));
+    dragHandle('n', [0, -24]);
+    const kn = legGeom(legById(k.id));
+    near(kn.p0[0], kg.p0[0], 0.01); near(kn.p1[0], kg.p1[0], 0.01, 'link ends stay');
+    near(kn.p0[1], kg.p0[1], 0.01, 'on their tensors');
+    ok(kn.k && legHandlePoints(kn).every(c => c[1] < kg.p0[1] - 5), 'its curve handles go up with the box: it bulges up');
   });
 
   test('dragging an edge handle slides the leg around the tensor edge', () => {
@@ -3216,7 +3393,7 @@
     eq(new Set(sel), new Set([t.id, u.id, l.id]));
   });
 
-  test('double-click: a tensor selects its network (even though the first click redraws it), empty canvas adds a circle', () => {
+  test('double-click: a tensor selects its network (even though the first click redraws it), empty canvas adds a circle, a text or label is typed in place', () => {
     settings.snap = true;
     const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 }), l = addLink(a.id, b.id), o = addOpenLeg(b.id, 'n'), lone = addTensor({ x: 0, y: 200 });
     commit(); refreshAll();
@@ -3239,6 +3416,51 @@
     ptr('pointerdown', svgEl, toClient([300, 400]), { shiftKey: true }); ptr('pointerup', svgEl, toClient([300, 400]));
     eq(state.tensors.length, n, 'a shift-click is not a double-click');
     select(); ok($('#right').textContent.includes('or empty canvas to add a circle'), 'the hint says so');
+    // a free text: a box right on it, the caret where it was clicked; typing changes the text (and the sidebar's box)
+    settings.snap = false;
+    const x = addText({ x: 400, y: 0, text: 'Hello' }); commit(); refreshAll();
+    const ed = () => $('#stage textarea.inplace'), drawn = id => $(`#scene text[data-id="${id}"]`);
+    const keyIn = (k, mods = {}) => { const ev = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...mods }); ed().dispatchEvent(ev); return ev.defaultPrevented; };
+    const typeIn = v => { ed().value = v; ed().dispatchEvent(new Event('input', { bubbles: true })); };
+    measureCtx.font = `${x.size}px ${FONT_STACK}`;
+    const W = measureCtx.measureText('Hello').width, at = [x.x - W / 2 + measureCtx.measureText('He').width, x.y];
+    dblAt(() => drawn(x.id), toClient(at));
+    ok(ed() && document.activeElement === ed(), 'a box to type in, focused');
+    eq([ed().value, ed().selectionStart, ed().selectionEnd, [...sel]], ['Hello', 2, 2, [x.id]], 'its text, the caret where it was clicked, selected');
+    eq(drawn(x.id).style.visibility, 'hidden', 'the drawn text hidden meanwhile');
+    const box = ed().getBoundingClientRect(), tb = drawn(x.id).getBoundingClientRect();
+    ok(Math.abs((box.left + box.right) / 2 - (tb.left + tb.right) / 2) < 2 && Math.abs(box.width - tb.width) < 6, `on the drawn text across (${r2(box.left)}–${r2(box.right)} vs ${r2(tb.left)}–${r2(tb.right)})`);
+    ok(Math.abs((box.top + box.bottom) / 2 - (tb.top + tb.bottom) / 2) < 3, `and up and down (${r2(box.top)}–${r2(box.bottom)} vs ${r2(tb.top)}–${r2(tb.bottom)})`);
+    eq(css(ed(), 'font-size'), r2(x.size * view.k) + 'px', 'its size at this zoom');
+    typeIn('Hello there');
+    eq([x.text, $('#right .maintext').value], ['Hello there', 'Hello there'], 'typed: the text and the sidebar box');
+    ok(!keyIn('Enter', { shiftKey: true }), '⇧Enter: a new line');
+    const v0 = { ...view };
+    zoomAt(2, 100, 100); eq(css(ed(), 'font-size'), r2(x.size * view.k) + 'px', 'zooming: the box follows');
+    Object.assign(view, v0); applyView(); // the view as it was, for the tests after this one
+    const steps = undoHistory.past.length;
+    ok(keyIn('Enter'), 'Enter: done');
+    ok(!ed() && x.text === 'Hello there' && drawn(x.id).style.visibility !== 'hidden', 'kept, drawn again');
+    eq(undoHistory.past.length, steps + 1, 'one undo step');
+    // Esc puts it back; turned with the text
+    x.rot = 30; commit(); refreshAll();
+    const steps2 = undoHistory.past.length;
+    dblAt(() => drawn(x.id), toClient([x.x, x.y]));
+    ok(/rotate\(30deg\)/.test(ed().style.transform), 'turned with the text');
+    typeIn('nope'); keyIn('Escape');
+    ok(!ed() && x.text === 'Hello there' && undoHistory.past.length === steps2, 'Esc: as it was, no undo step');
+    // a leg label: one line; a tensor label: its letters edit it, the rest of the tensor still selects the network
+    const p = addTensor({ x: 400, y: 200, label: { text: 'A', size: 22, color: BLACK } }), q = addTensor({ x: 600, y: 200 }), ln = addLink(p.id, q.id);
+    ln.label.text = 'i'; commit(); refreshAll();
+    dblAt(() => $(`#scene text[data-id="${ln.id}"][data-role="llabel"]`), toClient(legLabelPos(ln)));
+    typeIn('j\nk'); eq([ln.label.text, ed().value], ['jk', 'jk'], 'a leg label stays one line');
+    ed().blur(); ok(!ed() && ln.label.text === 'jk', 'a click elsewhere keeps it');
+    dblAt(() => $(`#scene text[data-id="${p.id}"][data-role="tlabel"]`), toClient([p.x, p.y]));
+    ok(ed() && ed().value === 'A' && sel.size === 1 && sel.has(p.id), 'a tensor label: typed in place, not its network');
+    typeIn('B'); ok(keyIn('Enter', { shiftKey: true }) && !ed(), 'in a label ⇧Enter is done too: no new line');
+    eq(p.label.text, 'B', 'the tensor label');
+    dblAt(tensorEl(p.id), toClient([p.x + 20, p.y + 14]));
+    ok(!ed() && sel.has(q.id) && sel.has(ln.id), 'beside its letters: the network');
   });
 
   test('double-click a leg: a circle tensor where it was clicked (a link: kept off its ends; an open leg: carrying on)', () => {
@@ -3378,17 +3600,53 @@
     ok($('#right input[data-prop="sw"]'), 'edge width still there');
   });
 
-  test('free text takes LaTeX like labels: its box says e.g. \\alpha', () => {
+  test('free text takes LaTeX like labels (its box says e.g. \\alpha) and several lines (⇧Enter), lined up left, centred or right', () => {
     $('#btnText').click();
-    const x = state.texts[0], box = $('#right input.maintext');
+    const x = state.texts[0], box = $('#right textarea.maintext');
     eq(box.placeholder, 'e.g. \\alpha', 'the hint');
     ok(/LaTeX/.test(box.title), 'and the tooltip');
     box.value = '\\alpha_i^{\\dagger}'; box.dispatchEvent(new Event('change', { bubbles: true }));
     eq(x.text, '\\alpha_i^{\\dagger}');
     const it = buildScene(null, true).find(q => q.id === x.id);
-    eq(it.runs, [{ text: 'α', mode: 0 }, { text: 'i', mode: -1 }, { text: '†', mode: 1 }], 'a Greek letter with a sub- and superscript');
+    eq(it.lines, [[{ text: 'α', scale: 1, shift: 0 }, { text: 'i', scale: SCRIPT_SCALE, shift: SCRIPT_SHIFT._ }, { text: '†', scale: SCRIPT_SCALE, shift: SCRIPT_SHIFT['^'], stack: 1, stackEnd: true }]], 'a Greek letter with a sub- and superscript, stacked');
     const el = $(`#scene text[data-id="${x.id}"]`);
     eq(el.textContent, 'αi†', 'drawn that way'); eq(el.querySelectorAll('tspan').length, 3);
+    // several lines: ⇧Enter is a new line in the box (a row each), Enter is done
+    const one = textBox(x), keyIn = mods => { const e = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...mods }); $('#right textarea.maintext').dispatchEvent(e); return e.defaultPrevented; };
+    ok(!keyIn({ shiftKey: true }) && keyIn({}), '⇧Enter types a new line, Enter does not');
+    const area = $('#right textarea.maintext');
+    eq(area.rows, 1, 'one row');
+    area.value = 'ab\nA_i\nlonger line'; area.dispatchEvent(new Event('input', { bubbles: true }));
+    eq([x.text, area.rows], ['ab\nA_i\nlonger line', 3], 'three lines, three rows');
+    area.dispatchEvent(new Event('change', { bubbles: true }));
+    const runs = () => textRuns(buildScene(null, true).find(q => q.id === x.id), loadedFont());
+    const ys = [...new Set(runs().filter(r => r.size === x.size).map(r => r.y))];
+    eq(ys.length, 3, 'drawn on three lines');
+    near(ys[1] - ys[0], TEXT_LINE * x.size, 0.01, 'TEXT_LINE apart'); near((ys[0] + ys[2]) / 2, x.y + x.size * 0.36, 0.01, 'the block centred on its point');
+    eq($$(`#scene text[data-id="${x.id}"] tspan[x]`).length, 2, 'each line after the first starts again at the point');
+    ok(2 * textBox(x).hh > 2 * TEXT_LINE * x.size + x.size && textBox(x).hh > one.hh, 'its box (selection, Align) holds all the lines');
+    // left / centred / right: the lines start, are centred or end at the point; the text stays where it is
+    const how = () => $$('#right [data-action="textAlign"]').map(b => [b.dataset.how, b.classList.contains('on')]);
+    eq(how(), [['left', false], ['center', true], ['right', false]], 'three buttons, centred by default');
+    const mid = r => r.top + r.height / 2, sz = $('#right input[data-prop="xsize"]').getBoundingClientRect(), R = $('#right').getBoundingClientRect();
+    ok($$('#right [data-action="textAlign"]').map(b => b.getBoundingClientRect()).every(r => Math.abs(mid(r) - mid(sz)) < 1 && r.right <= R.right && r.left > sz.right), 'on the size row, after the colour, inside the sidebar');
+    const lineEnds = () => { // [start, end] of each line (sub- and superscripts sit at most 0.4 em off its baseline)
+      const byLine = {};
+      for (const q of runs()) { const i = Math.round((q.y - x.y - 0.36 * x.size) / (TEXT_LINE * x.size)); (byLine[i] = byLine[i] || []).push(q); }
+      return Object.values(byLine).map(q => [q[0].x, q[q.length - 1].x + q[q.length - 1].width]);
+    };
+    const box0 = textWorldBox(x);
+    $('#right [data-action="textAlign"][data-how="left"]').click();
+    eq([x.align, how()[0][1]], ['left', true], 'left picked');
+    lineEnds().forEach(([s]) => near(s, x.x, 0.01, 'every line starts at the point'));
+    ['x0', 'x1', 'y0', 'y1'].forEach(k => near(textWorldBox(x)[k], box0[k], 1, `the text stays put (${k})`));
+    $('#right [data-action="textAlign"][data-how="right"]').click();
+    lineEnds().forEach(([, e]) => near(e, x.x, 0.01, 'every line ends at the point'));
+    ['x0', 'x1'].forEach(k => near(textWorldBox(x)[k], box0[k], 1, `still in place (${k})`));
+    ok(/text-anchor="end"/.test(prepareExport().body), 'exported lined up on the right');
+    undo(); eq(textById(x.id).align, 'left', 'undo: one step each');
+    loadDoc({ tensors: [], legs: [], texts: [{ id: 'x1', text: 'a' }, { id: 'x2', text: 'b', align: 'middle' }, { id: 'x3', text: 'c', align: 'right' }] });
+    eq(state.texts.map(t => t.align), ['center', 'center', 'right'], 'files: centred unless left or right');
   });
 
   test('text options: "Text" and the box on one row, font size and colour below it, without words', () => {
@@ -3396,7 +3654,7 @@
     const x = addText({ x: 0, y: 200, text: 'hi' });
     for (const [id, size, chip] of [[a.id, 'tsize', 'tlabel'], [l.id, 'lsize', 'llabel'], [x.id, 'xsize', 'textColor']]) {
       select(id);
-      const box = $('#right input.maintext'), tr = box.closest('.row');
+      const box = $('#right .maintext'), tr = box.closest('.row');
       eq(tr.querySelector('.lbl').textContent, 'Text', `${size}: "Text" before the box`);
       const sz = $(`#right input[data-prop="${size}"]`), ch = $(`#right [data-colorpop="${chip}"]`);
       eq(sz.closest('.row'), ch.closest('.row'), `${size}: size and colour on one row`);
@@ -4104,7 +4362,7 @@
 
   /* ---------- free lines (Misc): line, arrow, SVD / QR cut ---------- */
   const lineHandle = (w, wh) => $(`#overlay .leghandle[data-wid="${w.id}"][data-wh="${wh}"]`);
-  test('Misc Line, Arrow and QR / SVD add a free line in the middle of the view, selected', () => {
+  test('Misc Line, Arrow, QR / SVD and Bracket add a free line in the middle of the view, selected; a bracket has only Width and Turn', () => {
     const c = viewCenterWorld(), at = settings.snap ? [snapV(c[0]), snapV(c[1])] : c;
     $('#btnLine').click();
     let w = state.lines[0];
@@ -4148,6 +4406,41 @@
     ok(Math.abs(ib.height - ib.width) < ib.width * 0.2, 'at -45° as well');
     eq(rightTitles()[1], 'QR / SVD');
     ok(buildScene(null, true).findIndex(it => it.id === w.id) > buildScene(null, true).findIndex(it => it.role === 'tensor') || !state.tensors.length, 'drawn over tensors');
+    // brackets: upright, opening to the right like ( [ {, black, their back BRACKET_DEPTH to the left
+    const paths = {};
+    for (const kind of BRACKET_KINDS) {
+      $(`#left .miscbtn[data-misc="${kind}"]`).click();
+      const b = state.lines[state.lines.length - 1];
+      eq([b.kind, [...sel], b.p0, b.p1, b.color], [kind, [b.id], [at[0], at[1] - LINE_LEN / 2], [at[0], at[1] + LINE_LEN / 2], BLACK], `${kind}: upright in the middle of the view, selected, black`);
+      const its = buildScene(null, true).filter(it => it.id === b.id), xs = flattenCmds(its[0].cmds).flat().map(p => p[0]);
+      eq(its.length, 1, `${kind}: one path`); near(Math.min(...xs), at[0] - BRACKET_DEPTH, 0.01, `${kind}: its back to the left`); near(Math.max(...xs), at[0], 0.01, `${kind}: its ends on the right`);
+      near(geomAt(lineGeom(b), 0.5).p[0], at[0] - BRACKET_DEPTH, 0.01, `${kind}: the middle handle on its back`);
+      paths[kind] = its[0].cmds.map(cm => cm[0]).join('');
+    }
+    eq(paths, { round: 'MC', square: 'MLLL', curly: 'MCLCCLC' }, 'a curve; out, along, in; hooks and a tip');
+    eq($('#left .miscbtn[data-misc="curly"] svg path').getAttribute('d').replace(/[^MLC]/g, ''), 'MCLCCLC', 'its tile shows it');
+    eq(rightTitles()[1], 'Bracket');
+    const sec = $$('#right .sec').find(s => s.querySelector('h2').textContent === 'Bracket'), b = state.lines[state.lines.length - 1];
+    eq([...sec.querySelectorAll('.row > .lbl')].map(l => l.textContent), ['Width', 'Turn'], 'only Width and Turn: no colour, dashes, text or Straighten');
+    const f = sec.querySelector('input[data-prop="bsw"]');
+    f.value = '2'; f.dispatchEvent(new Event('change', { bubbles: true }));
+    eq(b.sw, 2, 'thinner');
+    clickRight('bracketRotR'); eq([b.p0, b.p1], [[at[0] + LINE_LEN / 2, at[1]], [at[0] - LINE_LEN / 2, at[1]]], 'turned a quarter: across');
+    clickRight('bracketFlipV'); eq(b.bend, -BRACKET_DEPTH, 'reflected: opening the other way');
+    ok(selectionFrame().turnOnly && selectionFrame().h >= BRACKET_DEPTH, 'a box to turn it by, round its depth');
+    const turnedBy = a0 => (((angleOf([b.p1[0] - b.p0[0], b.p1[1] - b.p0[1]]) - a0) % 360) + 360) % 360, ba = angleOf([b.p1[0] - b.p0[0], b.p1[1] - b.p0[1]]);
+    settings.snap = true; dragTurn('ne', selectionFrame().c, 37);
+    near(turnedBy(ba), 30, 0.01, 'snapping to the grid: turned in whole 15° steps, without ⇧');
+    settings.snap = false; dragTurn('ne', selectionFrame().c, 20);
+    near(turnedBy(ba), 50, 0.5, 'not snapping: any angle');
+    select(...state.lines.filter(isBracket).map(q => q.id), state.lines[0].id);
+    eq($('.summary').textContent, '1 line · 1 round bracket · 1 square bracket · 1 curly bracket', 'named in the summary');
+    eq(rightTitles().slice(-2), ['Line', 'Brackets (3)'], 'a line and brackets: each its own section');
+    const ww = $('#right input[data-prop="wsw"]');
+    ww.value = '7'; ww.dispatchEvent(new Event('change', { bubbles: true }));
+    ok(state.lines[0].sw === 7 && state.lines.filter(isBracket).every(q => q.sw !== 7), 'the width of the line leaves the brackets alone');
+    loadDoc({ tensors: [], legs: [], lines: [{ kind: 'square', p0: [0, 0], p1: [0, 96], bend: 12 }] });
+    eq(state.lines[0].color, BLACK, 'from a file: black');
   });
 
   test('a free line has three handles: drag the ends, bend it from the middle, move it, restyle it', () => {
@@ -4192,7 +4485,7 @@
     ok(lab('SVD').classList.contains('on') && !lab('QR').classList.contains('on'), 'SVD picked');
     eq(getComputedStyle(lab('SVD')).backgroundColor, 'rgb(255, 196, 0)', 'palette yellow');
     const t = buildScene(null, true).find(it => it.id === c.id && it.role === 'linelabel');
-    ok(t && t.runs.map(q => q.text).join('') === 'SVD', 'written beside the line');
+    ok(t && t.lines.length === 1 && t.lines[0].map(q => q.text).join('') === 'SVD', 'written beside the line');
     const d = Math.abs((t.x - 48) - (t.y - 48)) / Math.SQRT2;
     ok(d > CUT_SW / 2 + 4 && d < 60, 'beside the middle: ' + d.toFixed(1));
     ok($$('#halo circle').length >= 1, 'the label has a halo too');
@@ -4257,7 +4550,7 @@
     const w = lineById(c.id);
     eq([...sel], [c.id], 'the cut is selected');
     ok(w.lt > 0.6 && w.lt < 0.9, 'moved along: ' + w.lt);
-    near(w.loff, CUT_SW / 2 + FONT_SIZE * 0.75 + 10, 1.5, 'and further off');
+    near(w.loff, CUT_SW / 2 + CUT_LABEL_SIZE * 0.75 + 10, 1.5, 'and further off');
     const p1 = lineLabelPos(w);
     near(p1[0], to[0], 1.5); near(p1[1], to[1], 1.5, 'it went where it was dragged');
     ok(Math.abs(w.p0[0]) < 1e-9 && Math.abs(w.p1[0] - 96) < 1e-9, 'the cut itself stays');
@@ -4312,7 +4605,8 @@
   });
 
   test('free lines: area select, selected like legs, turn, reflect and resize with a group, copy, export, delete', async () => {
-    const t = addTensor({ x: 0, y: 0 }), w = addLine({ kind: 'arrow', p0: [48, 0], p1: [144, 0], bend: 12 });
+    const t = addTensor({ x: 0, y: 0 });
+    let w = addLine({ kind: 'arrow', p0: [48, 0], p1: [144, 0], bend: 12 });
     // area: picked when an end or the middle is inside
     const r = svgEl.getBoundingClientRect();
     const a1 = toClient([120, -40]), a2 = toClient([160, 40]);
@@ -4324,10 +4618,21 @@
     eq(w.bend, -12, 'reflected: bends the other way');
     turnSelection(90);
     ok(Math.abs(w.p0[0] - w.p1[0]) < 1e-6, 'turned upright with the group');
-    // alone it is selected like a leg: its halo and three handles, no selection box
+    // alone it is selected like a leg (its halo and three handles), with a box along it only to turn it by
     select(w.id);
-    ok(!$('#overlay .selbox') && !$('#overlay .handle') && !$('#overlay .rotzone'), 'no selection box for a line alone');
-    ok(lineHandle(w, 'p0') && lineHandle(w, 'mid') && lineHandle(w, 'p1') && $('#halo .leghalo'), 'just its halo and handles');
+    ok(lineHandle(w, 'p0') && lineHandle(w, 'mid') && lineHandle(w, 'p1') && $('#halo .leghalo'), 'its halo and handles');
+    const dir = v => angleOf([v.p1[0] - v.p0[0], v.p1[1] - v.p0[1]]), turned = v => (((dir(v) - a0) % 360) + 360) % 360;
+    const F = selectionFrame(), a0 = dir(w), L1 = Math.hypot(w.p1[0] - w.p0[0], w.p1[1] - w.p0[1]);
+    ok($('#overlay .selbox') && $$('#overlay .rotzone').length === 4 && !$('#overlay .handle'), 'a box with rotate corners, no resize handles');
+    near(F.ang, a0, 0.01, 'the box lies along the line');
+    ok(F.h > 12 + w.sw && F.w >= L1 + w.sw - 0.01, 'round the whole drawn arrow (bend, head and stroke)');
+    dragTurn('ne', F.c, 37, { shiftKey: true });
+    near(turned(w), 30, 0.01, '⇧: turned in whole 15° steps');
+    near(Math.hypot(w.p1[0] - w.p0[0], w.p1[1] - w.p0[1]), L1, 0.01, 'same length');
+    near(selectionFrame().ang, dir(w), 0.01, 'the box turns with it');
+    dragTurn('ne', selectionFrame().c, 20);
+    near(turned(w), 50, 0.5, 'any angle without ⇧');
+    undo(); w = lineById(w.id); near(turned(w), 30, 0.01, 'one undo step a turn');
     // with a tensor it goes with the selection box
     select(t.id, w.id);
     ok($('#overlay .selbox'), 'a box round a tensor and a line');

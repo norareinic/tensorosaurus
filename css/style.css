@@ -120,6 +120,12 @@ main { flex: 1; display: flex; min-height: 0; }
 #left, #right { background: var(--cream); font-size: 13px; --fs: 13px; --muted: var(--ink); }
 #stage { flex: 1; position: relative; min-width: 0; background: #fff; }
 #canvas { width: 100%; height: 100%; display: block; cursor: default; touch-action: none; }
+/* a text typed in place (double-click): over the canvas where the text is, in its own font, size and colour (set by
+   placeInplace), nothing of a field around it */
+#stage textarea.inplace {
+  position: absolute; z-index: 5; margin: 0; padding: 0; border: 0; border-radius: 0; outline: none;
+  background: transparent; resize: none; overflow: hidden; white-space: pre; box-sizing: content-box;
+}
 #canvas.panready, #canvas.panning { cursor: grab; }
 #canvas.panning { cursor: grabbing; }
 
@@ -152,14 +158,14 @@ main { flex: 1; display: flex; min-height: 0; }
 .row input[type=number] { width: 62px; }
 .row input[type=text] { flex: 1; min-width: 0; }
 .row .x, .unit { color: var(--muted); }
-input[type=number], input[type=text] {
+input[type=number], input[type=text], textarea {
   height: 26px;
   border: 1px solid #d9d1bf;
   border-radius: 5px;
   background: #fff;
   padding: 0 6px;
 }
-input:focus { outline: 2px solid rgba(123, 104, 238, 0.35); border-color: var(--msb); }
+input:focus, textarea:focus { outline: 2px solid rgba(123, 104, 238, 0.35); border-color: var(--msb); }
 .tick { display: flex; align-items: center; gap: 6px; margin: 8px 0; cursor: pointer; }
 .tick.small { margin: 0 0 0 6px; font-size: 12px; color: var(--muted); }
 
@@ -211,6 +217,9 @@ input:focus { outline: 2px solid rgba(123, 104, 238, 0.35); border-color: var(--
 }
 .miscpair { display: flex; flex-direction: column; gap: 4px; width: 100%; aspect-ratio: 1; }
 .miscpair .miscbtn { flex: 1; aspect-ratio: auto; min-height: 0; }
+/* the Bracket tile: three thin buttons side by side, one square together */
+.miscthree { display: flex; gap: 3px; width: 100%; aspect-ratio: 1; }
+.miscthree .miscbtn { flex: 1; aspect-ratio: auto; min-width: 0; }
 .miscbtn:hover, .miscbtn.on { box-shadow: inset 0 0 0 1.5px var(--msb); }
 .misctile .cap { font-size: 13px; line-height: 1.2; text-align: center; color: var(--ink); }
 
@@ -363,6 +372,14 @@ body.adding, body.adding * { cursor: grabbing !important; }
 .row:has(> .aligngrid) > .lbl { line-height: var(--rabtn); }
 .fontrow .chip { flex: none; }
 .textfield input { flex: 1; height: 30px; font-size: 14px; }
+/* a free text's box: a row for each line (⇧Enter), as tall as the one-line box when it has one line */
+.textfield textarea { flex: 1; min-width: 0; height: auto; padding: 4px 6px; font: 14px/20px var(--ui); color: var(--ink); resize: none; overflow: hidden; }
+.row:has(> .textfield textarea) { align-items: flex-start; }
+.row:has(> .textfield textarea) > .lbl { line-height: 30px; }
+/* the text's lines: left, centred, right; the one picked ringed */
+.fontrow .textalign { gap: 3px; margin-left: 6px; flex-wrap: nowrap; }
+.row.fontrow:has(> .iconrow) { align-items: center; }
+.ibtn.on { box-shadow: inset 0 0 0 1.5px var(--msb); color: var(--msb); }
 
 /* ---------- keys ---------- */
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; margin: 0; font-size: 12px; }

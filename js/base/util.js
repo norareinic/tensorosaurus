@@ -11,8 +11,10 @@ const EDGE_SWATCHES = [BLACK, WHITE, ...PALETTE]; // edges and lines: black and 
 const LIGHT_SWATCHES = [BEIGE, WHITE]; // these keep an outline so they show on white and beige
 const COLOR_NAMES = { [SLATEBLUE]: 'mediumslateblue', [TOMATO]: 'tomato', [OLIVE]: 'olive', [GOLD]: 'gold', [BEIGE]: 'beige', [BLACK]: 'black', [WHITE]: 'white' };
 const FONT_STACK = "'DejaVu Sans', 'DejaVu Sans Web', Verdana, sans-serif";
-const FONT_SIZE = 22; // default size of tensor labels
+const FONT_SIZE = 28; // default size of tensor labels
 const TEXT_SIZE = 28; // default size of a free text (Misc Text)
+const TEXT_LINE = 1.2; // a free text's lines are this many times its size apart (⇧Enter starts a new one)
+const TEXT_ALIGNS = ['left', 'center', 'right']; // how a free text's lines line up: on its point's left, middle or right
 const LEG_FONT_SIZE = 28; // default size of leg labels
 const GRID = 24; // dot grid spacing = half a circle tensor
 const SNAP = GRID / 2; // snapping uses the dots and the points halfway between them
@@ -95,36 +97,55 @@ const LATEX = {
   dots: '…', ldots: '…', prime: '′', approx: '≈', leq: '≤', geq: '≥', to: '→', leftrightarrow: '↔'
 };
 
-/* Rich text: supports x_i, x^2, x_{ij}, x^{\dagger}, \alpha … ; returns runs {text, mode:-1|0|1} */
+/* Rich text: supports x_i, x^2, x_{ij}, x^{\dagger}, \alpha …, scripts in scripts as deep as they go (\rho^{T_{N/2}},
+   e^{x^{2}}; braces matched, a group without its } runs to the end) and \_ \^ for the signs themselves; returns
+   runs {text, scale, shift}: the size, of the text's, and the baseline, in em of the text's size (+ = down).
+   A subscript and a superscript right after each other (A_i^j, A^j_i) stack as in LaTeX: the second starts where the
+   first did (its first run has stack: the number of runs of the first, its last stackEnd), and what follows goes on
+   after the wider of the two; when the superscript's lowest baseline comes nearer the subscript's capitals than
+   SCRIPT_GAP, both move apart by half of what is missing (as TeX does; \rho^{T_{N/2}}_{AB}) */
+const SCRIPT_SCALE = 0.68; // a sub- or superscript's size, of the text it is on
+const SCRIPT_SHIFT = { _: 0.26, '^': -0.4 }; // its baseline, in em of the text it is on
+const SCRIPT_GAP = 0.12, CAP_HEIGHT = 0.73; // stacked scripts: room between them, in em of the text they are on; DejaVu Sans's capitals
 function parseRich(str) {
   str = String(str || '').replace(/\\([A-Za-z]+)/g, (m, n) => (LATEX[n] !== undefined ? LATEX[n] : m));
-  const runs = [];
-  let buf = '';
-  const push = (text, mode) => { if (text) runs.push({ text, mode }); };
-  let i = 0;
-  while (i < str.length) {
-    const ch = str[i];
-    if (ch === '\\' && (str[i + 1] === '_' || str[i + 1] === '^')) { buf += str[i + 1]; i += 2; continue; }
-    if ((ch === '_' || ch === '^') && i + 1 < str.length) {
-      push(buf, 0); buf = '';
-      let arg;
-      if (str[i + 1] === '{') {
-        const j = str.indexOf('}', i + 2);
-        if (j < 0) { arg = str.slice(i + 2); i = str.length; } else { arg = str.slice(i + 2, j); i = j + 1; }
-      } else {
-        arg = String.fromCodePoint(str.codePointAt(i + 1));
-        i += 1 + arg.length;
+  const runs = [], push = (text, scale, shift) => { if (text) runs.push({ text, scale, shift }); };
+  // str from i up to end at this size and baseline
+  const read = (i, end, scale, shift) => {
+    let buf = '', last = null; // the script just read, nothing after it yet: {ch, from, to} (its runs)
+    while (i < end) {
+      const ch = str[i];
+      if (ch === '\\' && (str[i + 1] === '_' || str[i + 1] === '^')) { buf += str[i + 1]; i += 2; last = null; continue; }
+      if ((ch === '_' || ch === '^') && i + 1 < end) {
+        push(buf, scale, shift); buf = '';
+        const s = scale * SCRIPT_SCALE, sh = shift + scale * SCRIPT_SHIFT[ch], from = runs.length;
+        if (str[i + 1] === '{') {
+          let j = i + 2, depth = 1;
+          for (; j < end; j++) if (str[j] === '{') depth++; else if (str[j] === '}' && !--depth) break;
+          read(i + 2, j, s, sh);
+          i = Math.min(j + 1, end);
+        } else {
+          const arg = String.fromCodePoint(str.codePointAt(i + 1));
+          push(arg, s, sh);
+          i += 1 + arg.length;
+        }
+        if (last && last.ch !== ch && last.to > last.from && runs.length > from) { // the other script right after: stacked
+          runs[from].stack = last.to - last.from;
+          runs[runs.length - 1].stackEnd = true;
+          const a = runs.slice(last.from, last.to), b = runs.slice(from), [sup, sb] = ch === '^' ? [b, a] : [a, b];
+          const miss = Math.max(...sup.map(r => r.shift)) + SCRIPT_GAP * scale - Math.min(...sb.map(r => r.shift - CAP_HEIGHT * r.scale));
+          if (miss > 0) { sup.forEach(r => { r.shift -= miss / 2; }); sb.forEach(r => { r.shift += miss / 2; }); }
+          last = null;
+        } else last = { ch, from, to: runs.length };
+        continue;
       }
-      push(arg, ch === '_' ? -1 : 1);
-      continue;
+      buf += ch; i++; last = null;
     }
-    buf += ch; i++;
-  }
-  push(buf, 0);
+    push(buf, scale, shift);
+  };
+  read(0, str.length, 1, 0);
   return runs;
 }
-const RUN_SCALE = { '-1': 0.68, '0': 1, '1': 0.68 };
-const RUN_SHIFT = { '-1': 0.26, '0': 0, '1': -0.4 }; // in em of base size, +y = down
 
 /* ---------- geometry ---------- */
 function rotVec(v, deg) {
@@ -154,6 +175,17 @@ function cubicExtremes(a, b, c, d) {
 function cubicTan(p0, c1, c2, p1, t) {
   const u = 1 - t, a = 3 * u * u, b = 6 * u * t, c = 3 * t * t;
   return [a * (c1[0] - p0[0]) + b * (c2[0] - c1[0]) + c * (p1[0] - c2[0]), a * (c1[1] - p0[1]) + b * (c2[1] - c1[1]) + c * (p1[1] - c2[1])];
+}
+/* the piece of a cubic between t0 and t1, as a cubic (de Casteljau) */
+function subCubic(B, t0, t1) {
+  const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  const split = (P, t) => { // the part from t to 1
+    const a = lerp(P[0], P[1], t), b = lerp(P[1], P[2], t), c = lerp(P[2], P[3], t), d = lerp(a, b, t), e = lerp(b, c, t), f = lerp(d, e, t);
+    return [f, e, c, P[3]];
+  };
+  const tail = split(B, t0), u = t0 >= 1 ? 0 : (t1 - t0) / (1 - t0);
+  const r = split([tail[3], tail[2], tail[1], tail[0]], 1 - u); // reversed: keep the part from t0 up to t1
+  return [r[3], r[2], r[1], r[0]];
 }
 /* path commands (M / L / C / Z) → one polygon per subpath, curves cut into `steps` straight pieces */
 function flattenCmds(cmds, steps = 8) {

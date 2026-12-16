@@ -44,8 +44,7 @@ function alignSelection(how) {
     ...selTensors().map(t => ({ box: tensorBox(t), move: (dx, dy) => { t.x += dx; t.y += dy; } })),
     ...selTexts().map(x => ({ box: textWorldBox(x), move: (dx, dy) => { x.x += dx; x.y += dy; } })),
     ...selLines().map(w => {
-      const g = lineGeom(w), ps = [];
-      for (let i = 0; i <= 24; i++) ps.push(geomAt(g, i / 24).p);
+      const ps = linePoints(w);
       return { box: ptsBox(ps), move: (dx, dy) => { w.p0 = shift(w.p0, dx, dy); w.p1 = shift(w.p1, dx, dy); } };
     })
   ];

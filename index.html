@@ -121,6 +121,14 @@ if (looksLikePhone()) document.documentElement.classList.add('phone');
           </div>
           <span class="cap">Contract<br>box</span>
         </div>
+        <div class="misctile">
+          <div class="miscthree">
+          <button class="miscbtn" data-misc="round" aria-label="Round bracket" title="Add a round bracket: click for the middle of the view, or drag it onto the canvas"></button>
+          <button class="miscbtn" data-misc="square" aria-label="Square bracket" title="Add a square bracket: click for the middle of the view, or drag it onto the canvas"></button>
+          <button class="miscbtn" data-misc="curly" aria-label="Curly bracket" title="Add a curly bracket: click for the middle of the view, or drag it onto the canvas"></button>
+          </div>
+          <span class="cap">Bracket</span>
+        </div>
       </div>
     </div>
 
@@ -132,7 +140,7 @@ if (looksLikePhone()) document.documentElement.classList.add('phone');
         <dt>Drag empty</dt><dd>select area</dd>
         <dt>Right-click tensor</dt><dd>new leg; click to drop it</dd>
         <dt>Right-click leg</dt><dd>end: pick it up; click to drop it · middle: cut the link</dd>
-        <dt>Double-click</dt><dd>tensor: select network · leg: add a circle there · text: edit · empty: add a circle</dd>
+        <dt>Double-click</dt><dd>tensor: select network · leg: add a circle there · text or label: type it there · empty: add a circle</dd>
         <dt>Drag a leg</dt><dd>slide it, keeping its shape</dd>
         <dt>Drag leg end</dt><dd>move it; drop on a tensor to contract</dd>
         <dt>Hand-drawn box</dt><dd>drag a loop on the canvas (Esc cancels)</dd>
@@ -144,7 +152,7 @@ if (looksLikePhone()) document.documentElement.classList.add('phone');
         <dt>Pinch / ⌘ Scroll</dt><dd>zoom</dd>
         <dt>⌫</dt><dd>delete</dd>
         <dt>⌘Z / ⇧⌘Z</dt><dd>undo / redo</dd>
-        <dt>⌘C ⌘V ⌘D</dt><dd>copy, paste, duplicate</dd>
+        <dt>⌘C ⌘V ⌘D</dt><dd>copy, paste, duplicate; with only legs: copy / paste a leg's style</dd>
         <dt>⇧⌘C</dt><dd>copy picture</dd>
         <dt>⌘S / ⌘O</dt><dd>save / open project</dd>
         <dt>Arrows</dt><dd>nudge (⇧ ×10)</dd>

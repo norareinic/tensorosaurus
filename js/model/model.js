@@ -89,7 +89,7 @@ function addOpenLeg(tid, dir, props = {}) {
   return l;
 }
 function addText(props = {}) {
-  const x = Object.assign({ id: uid('x'), x: 0, y: 0, text: 'text', size: TEXT_SIZE, color: BLACK }, props);
+  const x = Object.assign({ id: uid('x'), x: 0, y: 0, text: 'text', size: TEXT_SIZE, color: BLACK, align: 'center' }, props);
   state.texts.push(x);
   return x;
 }
@@ -205,6 +205,73 @@ function putOnLink(tid, lid) {
   t.x = m[0]; t.y = m[1];
   insertOnLink(l, t, false);
   return t;
+}
+
+/* ---------- tensors put on the legs they lie on, where they are (Put tensor on link with an overlap) ---------- */
+/* how leg l runs through tensor t (not one of its own): its curve B (p0, c1, c2, p1, as drawn), where it goes in
+   (tin) and out (tout, null when an open leg ends inside); null when it does not, starts inside, or is a link whose
+   other tensor sits in t */
+const THROUGH_STEPS = 200;
+function legThrough(l, t) {
+  if (!l || !t || isLoop(l) || isAnchor(t) || l.a === t.id || l.b === t.id) return null;
+  const g = legGeom(l);
+  if (!g) return null;
+  // inside by the outline the edge points come from (so a cut end pinned there is exactly on the leg)
+  const k = legHandlePoints(g), B = [g.p0, k[0], k[1], g.p1], inside = s => outlineDepth(t, cubicAt(...B, s)) > 0;
+  const edge = (lo, hi) => { const want = inside(hi); for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (inside(m) === want) hi = m; else lo = m; } return (lo + hi) / 2; };
+  if (inside(0)) return null;
+  let tin = null, tout = null;
+  for (let i = 1; i <= THROUGH_STEPS; i++) {
+    const s = i / THROUGH_STEPS;
+    if (tin === null) { if (inside(s)) tin = edge((i - 1) / THROUGH_STEPS, s); } else if (!inside(s)) { tout = edge((i - 1) / THROUGH_STEPS, s); break; }
+  }
+  if (tin === null || (tout === null && l.b)) return null;
+  return { B, tin, tout, straight: !g.k && !g.c };
+}
+/* the selected tensors that lie on selected legs: [tensor, leg] pairs */
+function legsThrough(tids, lids) {
+  const out = [];
+  for (const lid of lids) for (const tid of tids) if (legThrough(legById(lid), tensorById(tid))) out.push([tid, lid]);
+  return out;
+}
+/* put the tensors on the legs they lie on, where they are: each leg is cut where it goes into and out of the
+   tensor, the pieces keeping its path exactly (ends pinned on the edges there; a curve's pieces as hand-set handles)
+   and its style. A link gives two links without labels (two new indices, as putOnLink); an open leg a link to the
+   tensor and, unless it ends inside, an open leg on from the tensor to its free end with its label. Pieces running
+   through another of the tensors are cut again. Returns the tensors put on legs */
+function putOnLegsHere(tids, lids) {
+  const ts = tids.map(tensorById).filter(Boolean), legs = new Set(lids), used = new Set();
+  for (let n = 0; n < 1000; n++) {
+    let hit = null;
+    for (const lid of legs) {
+      for (const t of ts) { const r = legThrough(legById(lid), t); if (r) { hit = [legById(lid), t, r]; break; } }
+      if (hit) break;
+    }
+    if (!hit) break;
+    const [l, t, r] = hit;
+    legs.delete(l.id); used.add(t.id);
+    for (const q of cutThrough(l, t, r)) legs.add(q.id);
+  }
+  return [...used].map(tensorById);
+}
+function cutThrough(l, t, { B, tin, tout, straight }) {
+  const A = tensorById(l.a), Bt = l.b && tensorById(l.b), style = { color: l.color, sw: l.sw, dash: l.dash };
+  // an end on a tensor's edge at p: pinned there (an anchor point: as it was); a piece of a curve: hand-set handles
+  const pin = (T, p, ao) => isAnchor(T) ? ao.slice() : [p[0] - T.x, p[1] - T.y];
+  const shape = q => straight ? { tan: null, hk: null, bend: 0 } : handlesOf(...q);
+  const out = [], q1 = subCubic(B, 0, tin);
+  out.push(addLink(A.id, t.id, Object.assign({ aoA: pin(A, q1[0], l.aoA), aoB: pin(t, q1[3], [0, 0]) }, style, shape(q1))));
+  if (tout !== null) {
+    const q2 = subCubic(B, tout, 1), aoT = pin(t, q2[0], [0, 0]);
+    if (l.b) out.push(addLink(t.id, Bt.id, Object.assign({ aoA: aoT, aoB: pin(Bt, q2[3], l.aoB) }, style, shape(q2))));
+    else {
+      const o = addOpenLeg(t.id, [1, 0], Object.assign({ aoA: aoT, end: [q2[3][0] - t.x - aoT[0], q2[3][1] - t.y - aoT[1]] }, style, shape(q2)));
+      o.label = deepClone(l.label);
+      out.push(o);
+    }
+  }
+  state.legs = state.legs.filter(x => x.id !== l.id);
+  return out;
 }
 
 /* replace link l by two links through tensor t, with l's style; a kept label goes to the half it was on

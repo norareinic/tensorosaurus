@@ -21,17 +21,39 @@ let _font = null; // _fontBytes, parsed
 const loadedFont = () => (!_fontBytes ? null : _font && _font.bytes === _fontBytes ? _font : (_font = parseTTF(_fontBytes)));
 
 /* ---------- common preparation ---------- */
-/* a text item laid out as Export draws it: runs side by side, centred on it.x, each {size, cps, gids, width, x, y}
-   (y = its baseline); widths from DejaVu Sans when it is loaded, else about 0.6 em a letter */
-function textRuns(it, font) {
-  const runs = it.runs.map(r => {
-    const size = it.size * RUN_SCALE[r.mode], cps = [...r.text].map(ch => ch.codePointAt(0)), gids = font ? cps.map(font.gid) : null;
-    const width = font ? gids.reduce((s, g) => s + font.adv(g), 0) * size / font.upem : cps.length * size * 0.6;
-    return { size, cps, gids, width, y: it.y + it.size * 0.36 + RUN_SHIFT[r.mode] * it.size };
+/* how wide text is at a size: from DejaVu Sans when it is loaded here, else as the page measures it (canvas.js sets
+   measureTextHook), else about 0.6 em a letter */
+let measureTextHook = null;
+function textWidth(text, size, font) {
+  if (font) return [...text].reduce((s, ch) => s + font.adv(font.gid(ch.codePointAt(0))), 0) * size / font.upem;
+  return measureTextHook ? measureTextHook(text, size) : [...text].length * size * 0.6;
+}
+/* the runs of one line from x 0, stacked scripts (parseRich) over each other: their x, and the line's width; w(r) is
+   a run's width */
+function placeRuns(runs, w) {
+  const xs = [];
+  let x = 0, right = 0, resume = 0;
+  runs.forEach((r, j) => {
+    if (r.stack) { resume = x; x = xs[j - r.stack]; }
+    xs.push(x); x += w(r);
+    if (r.stackEnd) x = Math.max(x, resume);
+    right = Math.max(right, x);
   });
-  let x = it.x - runs.reduce((s, r) => s + r.width, 0) / 2;
-  for (const r of runs) { r.x = x; x += r.width; }
-  return runs;
+  return { xs, width: right };
+}
+/* a text item laid out as Export draws it: each line's runs side by side (stacked scripts over each other), lined up
+   on it.x as it.align says, the lines TEXT_LINE apart; all runs of all lines, each {size, cps, gids, width, x, y}
+   (y = its baseline); widths by textWidth */
+function textRuns(it, font) {
+  return it.lines.flatMap((line, i) => {
+    const runs = line.map(r => {
+      const size = it.size * r.scale, cps = [...r.text].map(ch => ch.codePointAt(0)), gids = font ? cps.map(font.gid) : null;
+      return { size, cps, gids, width: textWidth(r.text, size, font), y: lineBase(it, i) + r.shift * it.size, stack: r.stack, stackEnd: r.stackEnd };
+    });
+    const p = placeRuns(runs, r => r.width), x0 = it.x - (it.align === 'left' ? 0 : it.align === 'right' ? p.width : p.width / 2);
+    runs.forEach((r, j) => { r.x = x0 + p.xs[j]; });
+    return runs;
+  });
 }
 /* the box round a scene's items, as getBBox gives it (without the stroke widths): paths by the extremes of their
    curves, texts by their runs from the font's ascent to its descent (turned with the text) */

@@ -41,9 +41,9 @@ const scalePts = (pts, w, h) => pts.map(p => [p[0] * w, p[1] * h]);
 
 const SHAPES = {
   circle:   { name: 'Circle', w: 48, h: 48, ellipse: true, cmds: (w, h) => ellipseCmds(w / 2, h / 2) },
-  square:   { name: 'Square', w: 44, h: 44, cmds: (w, h) => roundedPolyCmds(scalePts([[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]], w, h), Math.min(w, h) * 0.16) },
-  rect:     { name: 'Rectangle', w: 76, h: 42, cmds: (w, h) => roundedPolyCmds(scalePts([[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]], w, h), Math.min(w, h) * 0.22) },
-  triangle: { name: 'Isometry (triangle)', w: 46, h: 54, cmds: (w, h) => roundedPolyCmds(scalePts([[-.5, -.5], [.5, 0], [-.5, .5]], w, h), 1.2) },
+  square:   { name: 'Square', w: 48, h: 48, cmds: (w, h) => roundedPolyCmds(scalePts([[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]], w, h), Math.min(w, h) * 0.16) },
+  rect:     { name: 'Rectangle', w: 72, h: 48, cmds: (w, h) => roundedPolyCmds(scalePts([[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]], w, h), Math.min(w, h) * 0.22) },
+  triangle: { name: 'Isometry (triangle)', w: 48, h: 48, cmds: (w, h) => roundedPolyCmds(scalePts([[-.5, -.5], [.5, 0], [-.5, .5]], w, h), 1.2) },
   dot:      { name: 'Singular values (dot)', w: 16, h: 16, ellipse: true, cmds: (w, h) => ellipseCmds(w / 2, h / 2) },
   point:    { name: 'Anchor point', w: 0, h: 0, anchor: true, cmds: () => [] }
 };

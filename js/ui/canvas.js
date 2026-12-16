@@ -71,6 +71,7 @@ function applyView() {
   worldEl.setAttribute('transform', `translate(${r2(view.x)} ${r2(view.y)}) scale(${view.k})`);
   document.getElementById('zoomPct').textContent = Math.round(view.k / DEFAULT_ZOOM * 100) + '%';
   if (overlayK !== null && overlayK !== view.k) renderOverlay();
+  if (inplace) placeInplace();
   updateScrollbars();
   saveViewSoon();
 }
@@ -221,6 +222,11 @@ function renderCanvas() {
   if (JSON.stringify(contentBB && [contentBB.x, contentBB.y, contentBB.width, contentBB.height]) !== prevBB) scrollHold.x = scrollHold.y = null;
   updateScrollbars();
   renderOverlay();
+  if (inplace) {
+    const t = sceneEl.querySelector(`text[data-id="${inplace.id}"][data-role="${inplace.role}"]`);
+    if (t) t.style.visibility = 'hidden';
+    placeInplace();
+  }
 }
 /* selection is shown as a pale mediumslateblue halo behind the objects (#halo);
    handles that must stay on top (open leg ends) go in #overlay */
@@ -253,7 +259,7 @@ function renderOverlay() {
     h += `<rect x="${r2(x.x + b.cx - b.hw - HALO)}" y="${r2(x.y + b.cy - b.hh - HALO)}" width="${r2(2 * b.hw + 2 * HALO)}" height="${r2(2 * b.hh + 2 * HALO)}" rx="${HALO + 2}"${rot}/>`;
   }
   const F = drag && drag.mode === 'rotate' ? turnFrame(drag.frame, drag.delta) : selectionFrame();
-  if (F && Math.max(F.w, F.h) >= 1) o = boxSVG(F) + o;
+  if (F && Math.max(F.w, F.h) >= 1) o += boxSVG(F); // its handles over the legs' own where they meet
   haloEl.innerHTML = h;
   boxHaloEl.innerHTML = bh;
   patchInner(overlayEl, o);
@@ -445,7 +451,16 @@ function textBox(x) {
       if (b.width > 0) return { cx: b.x + b.width / 2 - x.x, cy: b.y + b.height / 2 - x.y, hw: b.width / 2, hh: b.height / 2 };
     } catch (_) { /* not laid out */ }
   }
-  return { cx: 0, cy: 0, hw: Math.max(10, x.text.length * x.size * 0.275), hh: x.size * 0.6 };
+  const b = sceneBBox([{ ...textItem(x), rot: 0 }]); // not drawn (yet): as the exports measure it
+  return b.w >= 0 ? { cx: b.x + b.w / 2 - x.x, cy: b.y + b.h / 2 - x.y, hw: b.w / 2, hh: b.h / 2 } : { cx: 0, cy: 0, hw: 10, hh: x.size * 0.6 };
+}
+/* line up a free text's lines another way ('left' | 'center' | 'right'), the text staying where it is: its point
+   moves (along the text, turn included) to the block's left edge, middle or right edge */
+function setTextAlign(x, how) {
+  if ((x.align || 'center') === how || !TEXT_ALIGNS.includes(how)) return;
+  const b = textBox(x), v = rotVec([b.cx + { left: -1, center: 0, right: 1 }[how] * b.hw, 0], x.rot || 0);
+  x.x = Math.round((x.x + v[0]) * 100) / 100; x.y = Math.round((x.y + v[1]) * 100) / 100;
+  x.align = how;
 }
 /* what a resize / rotation changes: selected tensors and texts, and selected open legs (their free ends) */
 function transformTargets() {
@@ -462,11 +477,15 @@ function frameOf(pts, ang) {
   const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2;
   return { c: [e1[0] * cu + e2[0] * cv, e1[1] * cu + e2[1] * cv], w: u1 - u0, h: v1 - v0, ang, e1, e2 };
 }
-/* the box around the selection: turned with the object when one tensor or one text is selected
+/* the box around the selection: turned with the object when one tensor, one text or one free line is selected
    (forceAng: always use this angle, e.g. 0 for the box along the page axes) */
 function selectionFrame(forceAng) {
   const { ts, xs, bs, ws, legs } = transformTargets();
-  if (!ts.length && !xs.length && !bs.length) return null; // legs and free lines alone: just their own handles
+  if (!ts.length && !xs.length && !bs.length) {
+    if (ws.length) return linesFrame(ws, legs, forceAng);
+    const ls = selLegs();
+    return ls.length > 1 ? legsFrame(ls, forceAng) : null; // one leg alone: just its own handles
+  }
   const ang = forceAng != null ? forceAng : bs.length || ws.length ? 0 : ts.length === 1 && !xs.length ? (ts[0].rot || 0) : xs.length === 1 && !ts.length ? (xs[0].rot || 0) : 0;
   const pts = [];
   for (const t of ts) {
@@ -482,8 +501,28 @@ function selectionFrame(forceAng) {
   }
   for (const l of legs) { const g = legGeom(l); if (g) pts.push(g.p1); }
   for (const b of bs) pts.push(...b.pts);
-  for (const w of ws) { const g = lineGeom(w); for (let i = 0; i <= 8; i++) pts.push(geomAt(g, i / 8).p); }
+  for (const w of ws) pts.push(...linePoints(w, 8));
   return frameOf(pts, ang);
+}
+/* free lines (and open legs) without tensors, texts or boxes: a box round what they draw (arrow heads and scissors
+   too, the stroke included), along the line when there is one, only to turn them by (no resize handles: the lines'
+   own handles stay free) */
+function linesFrame(ws, legs, forceAng) {
+  const ang = forceAng != null ? forceAng : ws.length === 1 && !legs.length ? angleOf([ws[0].p1[0] - ws[0].p0[0], ws[0].p1[1] - ws[0].p0[1]]) : 0;
+  const pts = [];
+  for (const w of ws) for (const it of lineItems(w)) if (it.kind === 'path') for (const poly of flattenCmds(it.cmds)) pts.push(...poly);
+  for (const l of legs) { const g = legGeom(l); if (g) pts.push(g.p1); }
+  const F = frameOf(pts, ang), pad = Math.max(...ws.map(w => w.sw));
+  return Object.assign(F, { w: F.w + pad, h: F.h + pad, turnOnly: true });
+}
+/* 2+ legs and nothing else: a box round the legs as drawn, a little bigger than their lines (so its handles, drawn
+   over the legs' own, mostly stay clear of them); resizing and turning it reshapes them (reshapeLegs) */
+function legsFrame(ls, forceAng) {
+  const pts = [];
+  for (const l of ls) { const g = legGeom(l); if (g) for (const poly of flattenCmds(legCmds(g))) pts.push(...poly); }
+  if (!pts.length) return null;
+  const F = frameOf(pts, forceAng != null ? forceAng : 0), pad = Math.max(...ls.map(l => l.sw)) + 8;
+  return Object.assign(F, { w: F.w + pad, h: F.h + pad, legsOnly: true });
 }
 function turnFrame(F, deg) {
   const ang = F.ang + deg, a = ang * Math.PI / 180;
@@ -518,7 +557,7 @@ function boxSVG(F) {
     s += `<rect class="rotzone" data-xf="rotate" data-h="${name}" x="${r2(p[0] - z / 2)}" y="${r2(p[1] - z / 2)}" width="${r2(z)}" height="${r2(z)}" transform="${rot} ${r2(p[0])} ${r2(p[1])})" style="cursor: ${rotateCursor(dirAngle(F, hx, hy))}"/>`;
   }
   for (const [name, [hx, hy]] of Object.entries(HANDLES)) {
-    if ((!hx && F.w < 1) || (!hy && F.h < 1)) continue;
+    if (F.turnOnly || (!hx && F.w < 1) || (!hy && F.h < 1)) continue;
     const p = frameWorld(F, hx * F.w / 2, hy * F.h / 2);
     s += `<rect class="handle" data-xf="scale" data-h="${name}" x="${r2(p[0] - hs / 2)}" y="${r2(p[1] - hs / 2)}" width="${r2(hs)}" height="${r2(hs)}" transform="${rot} ${r2(p[0])} ${r2(p[1])})" style="cursor: ${resizeCursor(dirAngle(F, hx, hy))}"/>`;
   }
@@ -534,7 +573,21 @@ function transformStart(frame) {
   // open legs going with a resized tensor (not selected themselves) keep their visible length, outside its edge
   const lens = new Map();
   for (const l of touched) if (!l.b && !free.has(l.id)) { const g = legGeom(l); if (g) lens.set(l.id, Math.hypot(g.p1[0] - g.p0[0], g.p1[1] - g.p0[1])); }
-  return { frame, tset, orig: { tensors: ts.map(deepClone), texts: xs.map(deepClone), legs: touched.map(deepClone), boxes: bs.map(deepClone), lines: ws.map(deepClone) }, free, lens };
+  // a box round legs alone: each leg's ends and curve handles at the start (reshapeLegs moves the free end and handles)
+  const shapes = new Map();
+  if (frame.legsOnly) for (const l of selLegs()) { const g = legGeom(l); if (g) shapes.set(l.id, { p0: g.p0, p1: g.p1, k: legHandlePoints(g) }); }
+  return { frame, tset, orig: { tensors: ts.map(deepClone), texts: xs.map(deepClone), legs: touched.map(deepClone), boxes: bs.map(deepClone), lines: ws.map(deepClone) }, free, lens, shapes };
+}
+/* legs reshaped by their box (f: the box's map, world to world): ends on tensors stay where they are (pinned on the
+   edge), an open leg's free end and both curve handles of every leg go through f */
+function reshapeLegs(d, f) {
+  for (const [id, s] of d.shapes) {
+    const l = legById(id);
+    pinLegEnds(l);
+    const p1 = l.b ? s.p1 : f(s.p1);
+    if (!l.b) { const A = tensorById(l.a); l.end = [p1[0] - A.x - l.aoA[0], p1[1] - A.y - l.aoA[1]]; }
+    Object.assign(l, handlesOf(s.p0, f(s.k[0]), f(s.k[1]), p1));
+  }
 }
 function startTransform(el, m, screen) {
   const frame = selectionFrame();
@@ -576,6 +629,7 @@ function applyScale(d, k) {
   restoreTransform(d);
   const F = d.frame, { sx, sy, A } = k;
   const f = p => { const l = frameLocal(F, p); return frameWorld(F, A[0] + sx * (l[0] - A[0]), A[1] + sy * (l[1] - A[1])); };
+  if (F.legsOnly) { reshapeLegs(d, f); return; }
   const g = Math.sqrt(sx * sy);
   const maps = new Map(); // tensor id -> how its attach points stretch
   for (const o of d.orig.tensors) {
@@ -620,6 +674,7 @@ function applyScale(d, k) {
 function applyRotate(d, deg) {
   restoreTransform(d);
   const c = d.frame.c, turn = p => { const v = rotVec([p[0] - c[0], p[1] - c[1]], deg); return [c[0] + v[0], c[1] + v[1]]; };
+  if (d.frame.legsOnly) { reshapeLegs(d, turn); return; }
   for (const o of d.orig.tensors) {
     const t = tensorById(o.id);
     [t.x, t.y] = turn([o.x, o.y]);
@@ -990,7 +1045,9 @@ function onMove(e) {
       const c = drag.frame.c, ang = p => Math.atan2(p[1] - c[1], p[0] - c[0]) * 180 / Math.PI;
       let deg = ang(m) - ang(drag.start);
       deg = ((deg + 540) % 360) - 180;
-      if (e.shiftKey) deg = Math.round((drag.frame.ang + deg) / 15) * 15 - drag.frame.ang; // whole 15° steps
+      // whole 15° steps: with ⇧, or for brackets alone while snapping to the grid
+      const brackets = drag.frame.turnOnly && drag.orig.lines.every(isBracket) && !drag.free.size;
+      if (e.shiftKey || (settings.snap && brackets)) deg = Math.round((drag.frame.ang + deg) / 15) * 15 - drag.frame.ang;
       deg = Math.round(deg * 100) / 100;
       drag.delta = deg;
       applyRotate(drag, deg);
@@ -1121,8 +1178,10 @@ function hitAt(e) {
 function onDbl(e) {
   const hit = hitAt(e);
   if (!hit) { addShapeAt('circle', ...toWorld(e)); return; } // empty canvas: a new circle tensor there
+  // a free text, a leg label or a tensor label: typed right there
+  if (hit.role === 'text' || hit.role === 'llabel' || hit.role === 'tlabel') { startInplace(hit.id, hit.role, toWorld(e)); return; }
   // a tensor: its whole network (with its legs and contract boxes)
-  if (hit.role === 'tensor' || hit.role === 'tlabel') { selectNetwork([hit.id]); refreshAll(); return; }
+  if (hit.role === 'tensor') { selectNetwork([hit.id]); refreshAll(); return; }
   // a leg: a new circle tensor where it was double-clicked (a loop is just selected)
   if (hit.role === 'leg') {
     const l = legById(hit.id), m = toWorld(e);
@@ -1132,11 +1191,90 @@ function onDbl(e) {
     refreshAll();
     return;
   }
-  // a leg label or text: select it alone and type its text
-  if (hit.role === 'llabel' || hit.role === 'text') {
-    sel.clear(); sel.add(hit.id); refreshAll();
-    focusTextField();
+}
+
+/* ---------- typing a text, leg label or tensor label in place (double-click it) ----------
+   A text box over the canvas, in the text's own font, size, colour, alignment and turn, its lines where the drawn
+   lines are; it shows what is typed (LaTeX as written), the drawn text hidden meanwhile. Every key changes the text
+   (the sidebar's box too); Enter or a click elsewhere keeps it as one undo step, Esc puts the text back. Free texts
+   take ⇧Enter for a new line, labels stay one line */
+let inplace = null; // {id, role, el, before}
+const measureCtx = document.createElement('canvas').getContext('2d');
+// text widths for the layout (textWidth) as the page sets DejaVu Sans, while its file is not loaded here
+measureTextHook = (text, size) => { measureCtx.font = `${size}px ${FONT_STACK}`; return measureCtx.measureText(text).width; };
+function inplaceObj(d) {
+  if (d.role === 'text') return textById(d.id);
+  const o = d.role === 'llabel' ? legById(d.id) : tensorById(d.id);
+  return o ? o.label : null;
+}
+/* where the text sits and how it is set (as the scene draws it; also while it is empty) */
+function inplaceItem(d) {
+  if (d.role === 'text') return textItem(textById(d.id));
+  const o = inplaceObj(d), p = d.role === 'llabel' ? legLabelPos(legById(d.id)) : [tensorById(d.id).x, tensorById(d.id).y];
+  return { x: p[0], y: p[1], size: o.size, color: o.color, rot: 0 };
+}
+function startInplace(id, role, m) {
+  finishInplace(true);
+  const d = { id, role }, o = inplaceObj(d);
+  if (!o) return;
+  sel.clear(); sel.add(id); refreshAll();
+  const el = document.createElement('textarea');
+  el.className = 'inplace'; el.spellcheck = false; el.wrap = 'off'; el.value = o.text;
+  document.getElementById('stage').appendChild(el);
+  inplace = Object.assign(d, { el, before: o.text });
+  renderCanvas(); // hides the drawn text, places the box
+  el.focus();
+  const i = inplaceCaret(m);
+  el.setSelectionRange(i, i);
+  el.addEventListener('input', () => {
+    if (role !== 'text' && el.value.includes('\n')) el.value = el.value.replace(/\n/g, ''); // a label is one line
+    o.text = el.value;
+    refreshAll();
+  });
+  el.addEventListener('keydown', e => {
+    e.stopPropagation(); // no shortcuts while typing here
+    if (e.key === 'Escape') { e.preventDefault(); finishInplace(false); }
+    else if (e.key === 'Enter' && (!e.shiftKey || role !== 'text')) { e.preventDefault(); finishInplace(true); }
+  });
+  el.addEventListener('blur', () => finishInplace(true));
+}
+/* done typing in place: keep what was typed (one undo step) or put the text back */
+function finishInplace(keep) {
+  const d = inplace;
+  if (!d) return;
+  inplace = null;
+  const o = inplaceObj(d);
+  if (o && !keep) o.text = d.before;
+  d.el.remove();
+  commit(); refreshAll();
+}
+/* the box over the text: its lines' baselines on the drawn ones (DejaVu Sans line boxes: half the leading, then the
+   ascent), lined up on the text's point as it is, turned about it */
+function placeInplace() {
+  const d = inplace, it = inplaceItem(d), k = view.k, S = it.size * k, lh = TEXT_LINE * S, lines = d.el.value.split('\n'), n = lines.length;
+  const f = loadedFont(), asc = f ? f.ascent / f.upem : 0.928, desc = f ? -f.descent / f.upem : 0.236;
+  const W = Math.max(1, ...lines.map(s => textWidth(s, S))) + 2; // room for the caret
+  const ax = view.x + it.x * k, ay = view.y + it.y * k;
+  const top = view.y + lineBase({ ...it, lines }, 0) * k - ((TEXT_LINE - asc - desc) / 2 + asc) * S;
+  const left = it.align === 'left' ? ax : it.align === 'right' ? ax - W : ax - W / 2;
+  Object.assign(d.el.style, {
+    left: left + 'px', top: top + 'px', width: W + 'px', height: n * lh + 'px', fontFamily: FONT_STACK, fontSize: S + 'px',
+    lineHeight: lh + 'px', color: it.color, textAlign: it.align || 'center',
+    transformOrigin: `${ax - left}px ${ay - top}px`, transform: it.rot ? `rotate(${it.rot}deg)` : ''
+  });
+}
+/* the place in the text nearest world point m (where it was double-clicked): its line, then the letter gap */
+function inplaceCaret(m) {
+  const d = inplace, it = inplaceItem(d), lines = d.el.value.split('\n'), n = lines.length;
+  const v = rotVec([m[0] - it.x, m[1] - it.y], -(it.rot || 0));
+  const i = clamp(Math.round(v[1] / (TEXT_LINE * it.size) + (n - 1) / 2), 0, n - 1), s = lines[i];
+  const W = textWidth(s, it.size), x0 = it.align === 'left' ? 0 : it.align === 'right' ? -W : -W / 2;
+  let best = 0, bd = Infinity;
+  for (let j = 0; j <= s.length; j++) {
+    const dx = Math.abs(x0 + textWidth(s.slice(0, j), it.size) - v[0]);
+    if (dx < bd) { bd = dx; best = j; }
   }
+  return lines.slice(0, i).reduce((a, q) => a + q.length + 1, 0) + best;
 }
 
 function onWheel(e) {
