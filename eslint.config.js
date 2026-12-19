@@ -23,6 +23,8 @@ function topNames(src) {
 const declared = Object.fromEntries(APP.map(f => [f, topNames(fs.readFileSync(path.join(__dirname, f), 'utf8'))]));
 // index.html's own inline script (looksLikePhone, for the phone notice)
 const inline = topNames([...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n'));
+// the tests' shared helpers; a test file sees these and its own names, not another test file's
+const HELPERS = topNames(fs.readFileSync(path.join(__dirname, 'tests/helpers.js'), 'utf8'));
 const others = file => Object.assign({}, inline, ...APP.filter(f => f !== file).map(f => declared[f]));
 
 /* window properties a top-level name must not hide (history did); locals may use them */
@@ -32,7 +34,7 @@ const BROWSER = ['window', 'document', 'navigator', 'console', 'localStorage', '
   'requestAnimationFrame', 'setTimeout', 'clearTimeout', 'Blob', 'File', 'FileReader', 'URL', 'Image', 'Event',
   'PointerEvent', 'MouseEvent', 'KeyboardEvent', 'WheelEvent', 'DOMParser', 'XMLSerializer', 'ClipboardItem',
   'CompressionStream', 'Response', 'TextEncoder', 'TextDecoder', 'fetch', 'btoa', 'atob', 'globalThis', 'ResizeObserver',
-  'Node', 'DataTransfer', 'createImageBitmap', 'FontFace', 'innerWidth', 'innerHeight'];
+  'Node', 'DataTransfer', 'URLSearchParams', 'createImageBitmap', 'FontFace', 'innerWidth', 'innerHeight'];
 const NODE = ['require', 'module', 'process', '__dirname', 'console', 'globalThis', 'Blob'];
 const asGlobals = (names, kind = 'readonly') => Object.fromEntries(names.map(n => [n, kind]));
 
@@ -51,11 +53,11 @@ module.exports = [
     languageOptions: { sourceType: 'script', globals: { ...asGlobals(BROWSER), ...asGlobals(WINDOW_NAMES, 'writable'), ...others(f) } },
     rules: RULES
   })),
-  {
-    files: ['tests/tests.js'],
-    languageOptions: { sourceType: 'script', globals: { ...asGlobals(BROWSER), ...others(null) } },
+  ...[[['tests/**/*.js'], ['tests/helpers.js'], HELPERS], [['tests/helpers.js'], [], {}]].map(([files, ignores, shared]) => ({
+    files, ignores,
+    languageOptions: { sourceType: 'script', globals: { ...asGlobals(BROWSER), ...asGlobals(WINDOW_NAMES, 'writable'), ...others(null), ...shared } },
     rules: RULES
-  },
+  })),
   {
     files: ['rendering/render.js', 'eslint.config.js'],
     languageOptions: { sourceType: 'commonjs', globals: asGlobals(NODE) },

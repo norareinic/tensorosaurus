@@ -56,7 +56,8 @@
      connectChain(tids)   links in that order; contractTogether(l1id, l2id)   two open legs → a link (one tensor: a loop)
      contractViaLeg(lid, tid); cutLinks(ids); splitLink(lid, shape, at); mergeTensors(tids, keepId) (Contract)
      rotateTensors(tids, deg); flipTensors(tids, 'h'|'v'); resizeTensor(t, w, h); deleteIds(ids)
-     selection-based ones: sel.clear(); ids.forEach(id => sel.add(id)); then alignSelection('left'|'hcenter'|…|'dh'|'dv')
+     selection-based ones: sel.clear(); ids.forEach(id => sel.add(id)); then alignSelection('left'|'hcenter'|…|'dh'|'dv'),
+       turnSelection(deg), flipSelection('h'|'v') (about the middle of the tensors); selectNetwork(tids) selects whole networks
    Looking things up: state.tensors / legs / texts / lines / boxes, tensorById(id), legById(id), legGeom(l) ({p0, p1,
      …}: where the leg is drawn), geomAt(legGeom(l), 0.5).p (its middle), linksBetween(a, b) */
 const fs = require('fs'), path = require('path'), vm = require('vm');

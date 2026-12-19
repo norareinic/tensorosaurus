@@ -111,6 +111,15 @@ function networkOf(ids) {
   return state.tensors.filter(t => roots.has(comp.get(t.id))).map(t => t.id);
 }
 
+/* select the whole network(s) of the given tensors, with all their legs and their contract boxes */
+function selectNetwork(ids) {
+  const net = networkOf(ids);
+  sel.clear();
+  net.forEach(id => sel.add(id));
+  state.legs.forEach(l => { if (sel.has(l.a)) sel.add(l.id); });
+  networkBoxes(net).forEach(b => sel.add(b.id));
+}
+
 /* ---------- operations ---------- */
 /* delete: links from a deleted tensor to one that stays (and not deleted themselves) stay, as open legs of the
    other tensor, ending where they met the deleted one; its open legs and loops go with it */
