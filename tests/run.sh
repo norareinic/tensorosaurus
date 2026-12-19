@@ -24,7 +24,7 @@ print(html.unescape(m.group(1)) if m else "No test report found (the page did no
 echo "$REPORT"
 if [ -n "$PART" ]; then echo "$REPORT" | grep -q "^PASSED all"; exit; fi
 # render.js (no browser): a small drawing to PNG, SVG and PDF, and the example figure script to a project file and a PNG;
-# skipped without Node
+# skipped without Node. LC_ALL=C: in UTF-8, grep does not find the signature of a PNG (its first byte is not UTF-8)
 NODE_OK=1
 if command -v node >/dev/null 2>&1; then
   printf '%s' '{"tensors":[{"id":"t1"},{"id":"t2","x":96}],"legs":[{"a":"t1","b":"t2"},{"a":"t1","dash":true}]}' > "$PROFILE/d.json"
@@ -33,7 +33,7 @@ if command -v node >/dev/null 2>&1; then
     case $1 in script) IN="$ROOT/rendering/examples/contraction.js"; OUT="$PROFILE/s.$2" ;; *) IN="$PROFILE/$1"; OUT="$PROFILE/d.$2" ;; esac
     case $2 in png) SIG="PNG" ;; svg) SIG="<?xml" ;; pdf) SIG="%PDF-" ;; json) SIG='{"v":' ;; esac
     NAME="$2"; [ "$1" = script ] && NAME="script → $2"
-    if node "$ROOT/rendering/render.js" "$IN" "$OUT" >/dev/null 2>"$PROFILE/err" && head -c 8 "$OUT" | grep -aqF "$SIG"; then
+    if node "$ROOT/rendering/render.js" "$IN" "$OUT" >/dev/null 2>"$PROFILE/err" && head -c 8 "$OUT" | LC_ALL=C grep -aqF "$SIG"; then
       echo "ok   render.js: $NAME"
     else
       echo "FAIL render.js: $NAME"; sed 's/^/       /' "$PROFILE/err"; NODE_OK=0

@@ -83,13 +83,15 @@ const MOD_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 const LEG_KEYS = { n: 'W', w: 'A', s: 'S', e: 'D' };
 
 /* ---------- small builders ---------- */
-/* opts: none adds that choice first; edge uses the edge and line colours (black, white, palette) */
+/* the palette without its light colours (beige): for edges, lines and the pale box fills */
+const strongColors = () => settings.palette.filter(c => !isLight(c));
+/* opts: none adds that choice first; edge uses the edge and line colours (black, white, strong ones) */
 function colorRow(field, current, opts = {}) {
-  const list = opts.edge ? EDGE_SWATCHES : SWATCHES;
+  const list = [...new Set(opts.edge ? [BLACK, WHITE, ...strongColors()] : [...settings.palette, BLACK, WHITE])];
   let h = '<div class="swatches">';
   if (opts.none) h += `<button class="sw none${current === 'none' ? ' on' : ''}" data-field="${field}" data-color="none" title="None"></button>`;
   for (const c of list) {
-    h += `<button class="sw${LIGHT_SWATCHES.includes(c) ? ' light' : ''}${c === current ? ' on' : ''}" style="background:${c}" data-field="${field}" data-color="${c}" title="${colorName(c)}"></button>`;
+    h += `<button class="sw${isLight(c) ? ' light' : ''}${c === current ? ' on' : ''}" style="background:${c}" data-field="${field}" data-color="${c}" title="${colorName(c)}"></button>`;
   }
   const isCustom = current && current !== 'none' && !list.includes(current);
   h += pickSwatch(field, isCustom ? current : null, current && current !== 'none' ? current : '#888888');
@@ -101,7 +103,7 @@ function pickSwatch(field, shown, value, bg = shown) {
 }
 /* one rounded colour chip; clicking it opens the colour menu (#colorPop) */
 function colorChip(field, current) {
-  return `<button class="chip${LIGHT_SWATCHES.includes(current) ? ' light' : ''}" data-colorpop="${field}" data-current="${escXML(current)}" title="${escXML(colorName(current))} — click to change" style="background:${current}"></button>`;
+  return `<button class="chip${isLight(current) ? ' light' : ''}" data-colorpop="${field}" data-current="${escXML(current)}" title="${escXML(colorName(current))} — click to change" style="background:${current}"></button>`;
 }
 /* multi: a box for several lines (free texts: ⇧Enter starts a new line, Enter is done), one row a line */
 function textField(prop, value, placeholder, multi = false) {
@@ -115,7 +117,18 @@ const textRows = (field, chip, size, o, what) => optionRow('Text', field, ' text
 const TEXT_FONTS = [['cm', 'Computer Modern'], ['sans', 'DejaVu Sans']];
 /* the selected texts or labels a Text section's italic and font buttons change */
 const TEXT_STYLE_OF = { tlabel: () => selTensors().map(t => t.label), llabel: () => selLegs().map(l => l.label), text: () => selTexts() };
-const num = (prop, value, attrs = '') => `<input type="number" data-prop="${prop}" value="${r2(value)}" ${attrs}>`;
+/* a number field with its up / down arrows, always there (the browser's own only show on hovering) */
+const stepper = input => `<span class="stepper">${input}<span class="steps"><button type="button" data-step="1" tabindex="-1" title="More">▲</button><button type="button" data-step="-1" tabindex="-1" title="Less">▼</button></span></span>`;
+function stepField(e) {
+  const b = e.target.closest('[data-step]');
+  if (!b) return;
+  const f = b.closest('.stepper').querySelector('input');
+  if (+b.dataset.step > 0) f.stepUp(); else f.stepDown();
+  f.dispatchEvent(new Event('change', { bubbles: true }));
+}
+const unitOf = unit => (unit ? `<span class="unit">${unit}</span>` : '');
+/* sizes and widths are in pt, as in the exports */
+const num = (prop, value, attrs = '', unit = 'pt') => stepper(`<input type="number" data-prop="${prop}" value="${r2(value)}" ${attrs}>`) + unitOf(unit);
 /* the align options (6 + 2 in a named row), for `action`; spread: with the two spreads */
 const alignGrid = (action, what, spread = true) => `<div class="aligngrid">${ALIGN_BUTTONS.filter(([how]) => spread || !how.startsWith('d')).map(([how, title]) => `<button class="ibtn" data-action="${action}" data-how="${how}" title="${title}${what}">${ALIGN_ICONS[how]}</button>`).join('')}</div>`;
 /* every option on the right of its name; the names in one column, so all options start at one left edge */
@@ -255,10 +268,10 @@ function renderPanel() {
   if (real.length) {
     const t = real[0];
     let x = optionRow('Shape', shapeGrid(t.shape, 'setShape'));
-    if (real.length === 1) x += optionRow('Size', `${num('w', t.w, 'min="0" step="2" title="Width"')}<span class="x">×</span>${num('h', t.h, 'min="0" step="2" title="Height"')}`);
+    if (real.length === 1) x += optionRow('Size', `${num('w', t.w, 'min="0" step="2" title="Width"', '')}<span class="x">×</span>${num('h', t.h, 'min="0" step="2" title="Height"')}`);
     x += optionRow('Color', colorRow('fill', t.fill)) + optionRow('Edge', colorRow('stroke', t.stroke, { none: true, edge: true }));
     x += optionRow('Width', num('sw', t.sw, 'min="0" step="0.2"'));
-    x += optionRow('Turn', `<div class="iconrow">${iconBtn('rotL', 'rotL', 'Rotate left 90° (⇧R)')}${iconBtn('rotR', 'rotR', 'Rotate right 90° (R)')}${iconBtn('flipV', 'flipV', 'Reflect vertically')}${iconBtn('flipH', 'flipH', 'Reflect horizontally')}${num('rot', t.rot || 0, 'step="15" class="angle" title="Angle in degrees"')}<span class="unit">°</span></div>`);
+    x += optionRow('Turn', `<div class="iconrow">${iconBtn('rotL', 'rotL', 'Rotate left 90° (⇧R)')}${iconBtn('rotR', 'rotR', 'Rotate right 90° (R)')}${iconBtn('flipV', 'flipV', 'Reflect vertically')}${iconBtn('flipH', 'flipH', 'Reflect horizontally')}${num('rot', t.rot || 0, 'step="15" class="angle" title="Angle in degrees"', '°')}</div>`);
     x += textRows(textField('tlabel', t.label.text, 'e.g. U^\\dagger'), colorChip('tlabel', t.label.color), num('tsize', t.label.size, 'min="4" step="1" title="Font size"'), t.label, 'tlabel');
     h += section(real.length > 1 ? `Tensors (${real.length})` : 'Tensor', x);
   }
@@ -283,8 +296,9 @@ function renderPanel() {
     const b = bs[0];
     // no fill, then pale fills, each with a dashed edge like a little contract box
     let pale = `<div class="swatches"><button class="sw none${b.color === 'none' ? ' on' : ''}" data-field="boxColor" data-color="none" title="None"></button>`;
-    for (const c of PALETTE) pale += `<button class="sw pale${c === b.color ? ' on' : ''}" style="background:${paleOf(c)};--c:${c}" data-field="boxColor" data-color="${c}" title="pale ${colorName(c)}"></button>`;
-    const custom = b.color !== 'none' && !PALETTE.includes(b.color);
+    const fills = [...new Set(strongColors())];
+    for (const c of fills) pale += `<button class="sw pale${c === b.color ? ' on' : ''}" style="background:${paleOf(c)};--c:${c}" data-field="boxColor" data-color="${c}" title="pale ${colorName(c)}"></button>`;
+    const custom = b.color !== 'none' && !fills.includes(b.color);
     pale += pickSwatch('boxColor', custom ? b.color : null, b.color === 'none' ? '#888888' : b.color, custom ? paleOf(b.color) : null) + '</div>';
     const x = optionRow('Color', pale) + optionRow('Edge', colorRow('boxStroke', b.stroke, { edge: true })) + optionRow('Width', num('boxsw', b.sw, 'min="0.5" step="0.5"'));
     h += section(bs.length > 1 ? `Contract box (${bs.length})` : 'Contract box', x);
@@ -322,7 +336,7 @@ function renderPanel() {
     const lineUp = TEXT_ALIGNS.map(how => `<button class="ibtn${(t.align || 'center') === how ? ' on' : ''}" data-action="textAlign" data-how="${how}" title="Lines ${how === 'center' ? 'centred' : `on the ${how}`}">${ICONS['text' + how]}</button>`).join('');
     let x = textRows(textField('text', t.text, 'e.g. \\alpha', true), colorChip('textColor', t.color), num('xsize', t.size, 'min="4" step="1" title="Font size"'), t, 'text');
     x += optionRow('', `<div class="iconrow textalign">${lineUp}</div>`, ' textrow');
-    x += optionRow('Turn', `<div class="iconrow">${iconBtn('textRotL', 'rotL', 'Rotate left 90°')}${iconBtn('textRotR', 'rotR', 'Rotate right 90°')}${num('xrot', t.rot || 0, 'step="15" class="angle" title="Angle in degrees"')}<span class="unit">°</span></div>`);
+    x += optionRow('Turn', `<div class="iconrow">${iconBtn('textRotL', 'rotL', 'Rotate left 90°')}${iconBtn('textRotR', 'rotR', 'Rotate right 90°')}${num('xrot', t.rot || 0, 'step="15" class="angle" title="Angle in degrees"', '°')}</div>`);
     if (xs.length >= 2 && !ts.length && !ws.length) x += optionRow('Align', alignGrid('alignText', ''));
     h += section(xs.length > 1 ? `Texts (${xs.length})` : 'Text', x);
   }
@@ -341,7 +355,9 @@ const COLOR_FIELDS = {
   boxColor: c => selBoxes().forEach(b => (b.color = c)),
   boxStroke: c => selBoxes().forEach(b => (b.stroke = c)),
   lineColor: c => selLines().filter(w => lineGroup(w) === 'line').forEach(w => (w.color = c)),
-  newFill: c => { settings.newFill = c; saveSettings(); renderLeft(); }
+  newFill: c => { settings.newFill = c; saveSettings(); renderLeft(); },
+  // Customize defaults: palette0, palette1, …
+  ...Object.fromEntries(PALETTE.map((_, i) => ['palette' + i, c => setDefaults({ palette: settings.palette.map((q, j) => (j === i ? c : q)) })]))
 };
 
 const PROPS = {
@@ -356,9 +372,9 @@ const PROPS = {
     if (Math.abs(deg) > 1e-9) turnSelection(deg);
   },
   tlabel: v => selTensors().filter(t => !isAnchor(t)).forEach(t => (t.label.text = v)),
-  tsize: v => selTensors().forEach(t => (t.label.size = Math.max(4, +v || FONT_SIZE))),
+  tsize: v => selTensors().forEach(t => (t.label.size = Math.max(4, +v || settings.textSize))),
   llabel: v => selLegs().forEach(l => (l.label.text = v)),
-  lsize: v => selLegs().forEach(l => (l.label.size = Math.max(4, +v || LEG_FONT_SIZE))),
+  lsize: v => selLegs().forEach(l => (l.label.size = Math.max(4, +v || settings.textSize))),
   lw: v => selLegs().forEach(l => (l.sw = Math.max(0.2, +v))),
   dash: (v, el) => selLegs().forEach(l => (l.dash = el.checked)),
   wsw: v => selLines().filter(w => lineGroup(w) === 'line').forEach(w => (w.sw = Math.max(0.5, +v || 1))),
@@ -367,7 +383,7 @@ const PROPS = {
   boxsw: v => selBoxes().forEach(b => (b.sw = Math.max(0.5, +v || BOX_SW))),
   llen: v => selLegs().filter(l => !l.b).forEach(l => { const d = norm(l.end); l.end = [d[0] * Math.max(4, +v), d[1] * Math.max(4, +v)]; }),
   text: v => selTexts().forEach(x => (x.text = v)),
-  xsize: v => selTexts().forEach(x => (x.size = Math.max(4, +v || TEXT_SIZE))),
+  xsize: v => selTexts().forEach(x => (x.size = Math.max(4, +v || settings.textSize))),
   xrot: v => selTexts().forEach(x => (x.rot = ((((+v || 0) % 360) + 540) % 360) - 180))
 };
 
@@ -551,13 +567,26 @@ function placePop(pop, anchor) {
   pop.style.top = Math.max(8, below ? r.bottom + 6 : r.top - ph - 6) + 'px';
 }
 
+/* at the bottom of both: the browser's eyedropper, any colour on the screen (Chrome and Edge have one; elsewhere no button) */
+const EYEDROP_ICON = '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M8.5 5 2.8 10.7 2 14l3.3-.8L11 7.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="m7.3 3.8 4.9 4.9M9.8 6.2l2.4-2.4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
+const eyedropBtn = () => (window.EyeDropper ? `<button class="btn eyedrop" data-eyedrop aria-label="Pick from screen" title="Pick any colour on the screen (Esc cancels)">${EYEDROP_ICON}</button>` : '');
+async function eyedrop() {
+  const field = picker ? picker.field : colorPopField;
+  let hex = null;
+  try { hex = parseHex((await new window.EyeDropper().open()).sRGBHex); } catch (e) { /* cancelled */ }
+  if (!hex) return;
+  if (picker) { [picker.h, picker.s, picker.v] = hexToHsv(hex); drawPicker(true); }
+  COLOR_FIELDS[field](hex);
+  closeColorPop(); commit(); refreshAll();
+}
+
 /* the colour menu of a colour chip (text colours): the palette in a pop-up */
 let colorPopField = null;
 function openColorPop(chip) {
   const pop = document.getElementById('colorPop');
   if (!pop.classList.contains('hidden') && colorPopField === chip.dataset.colorpop) { closeColorPop(); return; }
   colorPopField = chip.dataset.colorpop;
-  pop.innerHTML = colorRow(colorPopField, chip.dataset.current);
+  pop.innerHTML = colorRow(colorPopField, chip.dataset.current) + eyedropBtn();
   pop.classList.remove('hidden');
   placePop(pop, chip);
 }
@@ -576,8 +605,93 @@ function initColorPop() {
   initPicker();
 }
 
+/* Customize defaults (banner): a menu with DEFAULTS (model.js), a row each with its Reset, and Reset all. They are for
+   new objects (what is drawn stays as it is) and remembered between visits; each change is an undo step */
+const defaultsOpen = () => !document.getElementById('defaultsPop').classList.contains('hidden');
+/* shows the values in use, without making the menu anew: a click or typing under way goes on */
+function renderDefaults() {
+  const pop = document.getElementById('defaultsPop'), own = k => JSON.stringify(settings[k]) === JSON.stringify(DEFAULTS[k]);
+  pop.querySelectorAll('.sw').forEach((b, i) => {
+    const c = settings.palette[i];
+    b.style.background = b.dataset.value = c;
+    b.title = colorName(c) + ' — click to change';
+    b.classList.toggle('light', isLight(c));
+  });
+  pop.querySelectorAll('input').forEach(f => { if (f !== document.activeElement) f.value = settings[f.dataset.default]; });
+  pop.querySelectorAll('[data-font]').forEach(b => b.classList.toggle('on', settings[b.dataset.default] === b.dataset.font));
+  pop.querySelectorAll('[data-reset]').forEach(b => { b.disabled = b.dataset.reset === 'all' ? Object.keys(DEFAULTS).every(own) : own(b.dataset.reset); });
+  renderSaved();
+}
+/* Saved palettes: a second menu beside it, a row a palette (click: use it; cross: remove it), the one in use ringed;
+   the app's own is always there, first and without a cross */
+const palettes = () => [PALETTE, ...settings.savedPalettes];
+const savedOpen = () => !document.getElementById('savedPop').classList.contains('hidden');
+let _savedKey = '';
+function renderSaved() {
+  // only made anew when something shown there changed, as the left sidebar
+  const now = settings.palette.join(), key = JSON.stringify([settings.savedPalettes, now]);
+  if (key === _savedKey) return;
+  _savedKey = key;
+  const rows = palettes().map((p, i) => `<div class="row"><button class="savedpal${p.join() === now ? ' on' : ''}" data-use="${i}" title="${i ? 'Use this palette' : 'Use Tensorosaurus\'s own palette'}">${p.map(c => `<span class="sw${isLight(c) ? ' light' : ''}" style="background:${c}"></span>`).join('')}</button>`
+    + (i ? `<button class="btn" data-forget="${i}" data-danger aria-label="Remove" title="Remove this palette">${DELETE_ICON}</button>` : '') + '</div>').join('');
+  const kept = palettes().some(p => p.join() === now);
+  document.getElementById('savedPop').innerHTML = section('Saved palettes', `<div class="savedlist">${rows}</div>`
+    + `<div class="actions"><button class="btn" id="btnSavePalette" title="${kept ? 'The palette in use is saved' : 'Keep the palette in use'}"${kept ? ' disabled' : ''}>Save current palette</button></div>`);
+}
+function closeSaved() { document.getElementById('savedPop').classList.add('hidden'); }
+function closeDefaults() {
+  if (!defaultsOpen()) return;
+  closeSaved();
+  document.getElementById('defaultsPop').classList.add('hidden');
+  commit(); // a number typed but not entered yet is kept
+}
+/* live, while picking or typing: commit() makes it an undo step */
+function setDefaults(values) { useDefaults(values); saveSettings(); renderDefaults(); renderLeft(); renderPanel(); }
+function initDefaults() {
+  const pop = document.getElementById('defaultsPop'), btn = document.getElementById('btnDefaults'), savedPop = document.getElementById('savedPop');
+  const number = (k, step, title) => stepper(`<input type="number" data-default="${k}" min="${DEFAULT_RANGE[k][0]}" max="${DEFAULT_RANGE[k][1]}" step="${step}" title="${title}">`) + unitOf('pt');
+  const fonts = k => `<div class="iconrow textstyle">${TEXT_FONTS.map(([font, name]) => `<button class="ibtn font-${font}" data-default="${k}" data-font="${font}" title="${name}">Aa</button>`).join('')}</div>`;
+  const row = (k, name, inner, cls) => optionRow(name, `${inner}<button class="btn" data-reset="${k}" title="${name}: back to Tensorosaurus's own">Reset</button>`, cls);
+  pop.innerHTML = section('Customize defaults', row('palette', 'Palette', `<div class="swatches">${PALETTE.map((_, i) => `<button class="sw" data-pick="palette${i}"></button>`).join('')}</div>`)
+    + optionRow('', '<button class="btn" id="btnSaved" title="Palettes you keep to switch between">Saved palettes</button>')
+    + row('edgeW', 'Line width', number('edgeW', 0.5, 'New tensor edges, legs, lines, arrows and brackets'))
+    + row('textSize', 'Text size', number('textSize', 1, 'New tensor labels, leg labels and free texts'))
+    + row('labelFont', 'Label font', fonts('labelFont'), ' fontrow') + row('textFont', 'Free text font', fonts('textFont'), ' fontrow')
+    + '<div class="actions"><button class="btn" data-reset="all" title="Everything here back to Tensorosaurus\'s own">Reset all</button></div>');
+  btn.onclick = () => {
+    if (defaultsOpen()) { closeDefaults(); return; }
+    pop.classList.remove('hidden');
+    placePop(pop, btn);
+  };
+  pop.addEventListener('click', e => {
+    const font = e.target.closest('[data-font]'), k = (e.target.closest('[data-reset]') || { dataset: {} }).dataset.reset;
+    if (!font && !k) return;
+    setDefaults(font ? { [font.dataset.default]: font.dataset.font } : k === 'all' ? DEFAULTS : { [k]: DEFAULTS[k] });
+    commit();
+  });
+  document.getElementById('btnSaved').onclick = () => {
+    if (savedOpen()) { closeSaved(); return; }
+    savedPop.classList.remove('hidden');
+    const r = pop.getBoundingClientRect(); // on its left, level with it: both stay in sight
+    savedPop.style.left = Math.max(8, r.left - savedPop.offsetWidth - 6) + 'px';
+    savedPop.style.top = r.top + 'px';
+  };
+  savedPop.addEventListener('click', e => {
+    const b = e.target.closest('[data-use], [data-forget], #btnSavePalette'), saved = settings.savedPalettes;
+    if (!b) return;
+    if (b.dataset.use) setDefaults({ palette: palettes()[b.dataset.use] });
+    else setDefaults({ savedPalettes: b.dataset.forget ? saved.filter((_, i) => i + 1 !== +b.dataset.forget) : [...saved, settings.palette] });
+    commit();
+  });
+  const typed = f => setDefaults({ [f.dataset.default]: cleanDefault(f.dataset.default, f.value) });
+  pop.addEventListener('input', e => typed(e.target));
+  pop.addEventListener('change', e => { typed(e.target); e.target.value = settings[e.target.dataset.default]; commit(); });
+  pop.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) e.target.blur(); });
+  document.addEventListener('mousedown', e => { if (!e.target.closest('#defaultsPop, #savedPop, #pickPop, #btnDefaults')) closeDefaults(); });
+}
+
 /* the picker for any colour: saturation / brightness square, hue bar and ONE hex field (#rrggbb), used by every
-   "Pick any colour" swatch (tensors, edges, lines, boxes, new tensors, the colour menu of chips); the browser's own
+   "Pick any colour" swatch (tensors, edges, lines, boxes, new tensors, the colour menu of chips) and the palette in Customize defaults; the browser's own
    colour input is not used: its R / G / B fields cannot be turned into a single hex field */
 let picker = null; // { field, h, s, v }
 function openPicker(btn) {
@@ -587,14 +701,18 @@ function openPicker(btn) {
   const [h, s, v] = hexToHsv(parseHex(btn.dataset.value) || '#888888');
   picker = { field: btn.dataset.pick, h, s, v };
   pop.innerHTML = '<div class="pick-sv"><span class="pick-dot"></span></div><div class="pick-hue"><span class="pick-dot"></span></div>'
-    + '<div class="pick-row"><span class="pick-now"></span><input type="text" class="pick-hex" maxlength="7" spellcheck="false" aria-label="Hex colour" title="Hex colour, e.g. #7b68ee"></div>';
+    + '<div class="pick-row"><span class="pick-now"></span><input type="text" class="pick-hex" maxlength="7" spellcheck="false" aria-label="Hex colour" title="Hex colour, e.g. #7b68ee">' + eyedropBtn() + '</div>';
   pop.classList.remove('hidden');
   placePop(pop, btn);
   drawPicker(true);
   const hx = pop.querySelector('.pick-hex');
   hx.focus(); hx.select();
 }
-function closePicker() { document.getElementById('pickPop').classList.add('hidden'); picker = null; }
+/* however it is closed, a colour typed but not entered yet is kept as an undo step */
+function closePicker() {
+  document.getElementById('pickPop').classList.add('hidden');
+  if (picker) { picker = null; commit(); }
+}
 const pickerHex = () => hsvToHex(picker.h, picker.s, picker.v);
 function drawPicker(withField) {
   const pop = document.getElementById('pickPop'), hex = pickerHex();
@@ -612,7 +730,7 @@ function applyPicked(hex, done) {
 }
 function initPicker() {
   const pop = document.getElementById('pickPop');
-  document.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b) openPicker(b); });
+  document.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b) openPicker(b); else if (e.target.closest('[data-eyedrop]')) eyedrop(); });
   document.addEventListener('mousedown', e => {
     if (picker && !e.target.closest('#pickPop') && !e.target.closest('[data-pick]')) closePicker();
   });
@@ -660,19 +778,19 @@ function initPicker() {
 }
 
 /* ---------- left sidebar ---------- */
-const NET_COLORS = { mps: SLATEBLUE, mpo: TOMATO, peps: OLIVE, ttn: GOLD };
+const NET_COLORS = { mps: 0, mpo: 1, peps: 2, ttn: 3 }; // places in the palette
 
 /* options for a network from the sidebar fields; `sample` overrides the sizes (used for the icons) */
 function netOptions(type, sample = {}) {
   const val = (id, lo, hi, def) => clamp(Math.round(+document.getElementById(id).value || def), lo, hi);
   return Object.assign({
-    type, fill: NET_COLORS[type],
+    type, fill: settings.palette[NET_COLORS[type]],
     n: val(type === 'mpo' ? 'netMpoN' : 'netMpsN', 2, 40, 5),
     lx: val('netLx', 1, 20, 4), ly: val('netLy', 1, 20, 3),
-    depth: val('netDepth', 1, 6, 3)
+    depth: val('netDepth', 1, 5, 2)
   }, sample);
 }
-const NET_ICON_SAMPLE = { mps: { n: 3 }, mpo: { n: 3 }, peps: { lx: 3, ly: 2 }, ttn: { depth: 3 } };
+const NET_ICON_SAMPLE = { mps: { n: 3 }, mpo: { n: 3 }, peps: { lx: 3, ly: 2 }, ttn: { depth: 2 } };
 
 /* builds something in a scratch drawing and returns its display items and bounding box */
 function buildPreview(build) {
@@ -699,10 +817,14 @@ const previewSVG = (p, W, H, attrs = '') =>
   `<svg width="${r2(W)}" height="${r2(H)}" viewBox="${[p.x0, p.y0, p.w, p.h].map(r2).join(' ')}"${attrs}>${p.items.map(it => itemSVG(it, false)).join('')}</svg>`;
 
 /* the icon is the real network, built off-screen and scaled down, so proportions match the canvas;
-   tensor edges and legs are drawn NET_ICON_EDGE × thicker so they still read at that small size */
+   tensor edges and legs are the app's own width (whatever Customize defaults says), drawn NET_ICON_EDGE × thicker so
+   they still read at that small size */
 const NET_ICON_EDGE = 1.5;
 function netIconSVG(type, W = 84, H = 38) {
-  const p = buildPreview(() => addPreset(netOptions(type, Object.assign({ at: [0, 0] }, NET_ICON_SAMPLE[type]))));
+  const p = buildPreview(() => {
+    addPreset(netOptions(type, Object.assign({ at: [0, 0] }, NET_ICON_SAMPLE[type])));
+    for (const o of [...state.tensors, ...state.legs]) o.sw = DEFAULTS.edgeW;
+  });
   p.items = p.items.map(it => it.role === 'tensor' || it.role === 'leg' ? Object.assign({}, it, { sw: it.sw * NET_ICON_EDGE }) : it);
   return previewSVG(p, W, H, ` data-aspect="${r2(p.w / p.h)}" overflow="visible"`);
 }
@@ -792,12 +914,13 @@ function initAddDrag() {
 let _leftKey = '';
 function renderLeft() {
   // only rebuild when something shown there changed (keeps drags & focus intact)
-  const key = settings.newFill;
+  const key = [settings.newFill, ...settings.palette].join();
   if (key === _leftKey) return;
   _leftKey = key;
   const lib = document.getElementById('shapeLib');
   lib.innerHTML = LIB_SHAPES.map(k => `<button class="shapebtn" data-shape="${k}" title="${escXML(getShapeDef(k).name)} — click or drag onto the canvas">${shapeIconSVG(k, settings.newFill, 30)}</button>`).join('');
   document.getElementById('newColor').innerHTML = colorRow('newFill', settings.newFill);
+  document.querySelectorAll('#left .neticon').forEach(b => { b.innerHTML = netIconSVG(b.dataset.net); });
 }
 
 function initLeftPanel() {
@@ -809,7 +932,7 @@ function initLeftPanel() {
     const c = viewCenterWorld();
     let x = settings.snap ? snapV(c[0]) : c[0], y = settings.snap ? snapV(c[1]) : c[1];
     // avoid stacking on top of an existing tensor
-    for (let i = 0; i < 40 && state.tensors.some(t => Math.hypot(t.x - x, t.y - y) < 40); i++) x += 80;
+    for (let i = 0; i < 40 && state.tensors.some(t => Math.hypot(t.x - x, t.y - y) < 40); i++) x += NET_STEP;
     addShapeAt(b.dataset.shape, x, y);
   });
   initAddDrag();
@@ -821,26 +944,13 @@ function initLeftPanel() {
     if (e.key === 'Enter' && e.target.matches('.netfields input')) e.target.closest('.netrow').querySelector('.neticon').click();
   });
 
-  // up/down arrows next to each network number field
-  left.querySelectorAll('.netfields input[type=number]').forEach(inp => {
-    const wrap = document.createElement('span');
-    wrap.className = 'stepper';
-    inp.replaceWith(wrap);
-    wrap.innerHTML = '<span class="steps"><button type="button" data-step="1" tabindex="-1" title="More">▲</button><button type="button" data-step="-1" tabindex="-1" title="Fewer">▼</button></span>';
-    wrap.prepend(inp);
-  });
-  left.addEventListener('click', e => {
-    const b = e.target.closest('[data-step]');
-    if (!b) return;
-    const inp = b.closest('.stepper').querySelector('input');
-    if (+b.dataset.step > 0) inp.stepUp(); else inp.stepDown();
-    inp.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+  left.querySelectorAll('.netfields input[type=number]').forEach(f => { f.outerHTML = stepper(f.outerHTML); });
+  document.addEventListener('click', stepField);
+  // pressing an arrow leaves the cursor where it is: leaving a field just typed in can make the sidebar, and the arrow, anew
+  document.addEventListener('mousedown', e => { if (e.target.closest('[data-step]')) e.preventDefault(); });
 
   left.querySelectorAll('.neticon').forEach(b => {
-    const type = b.dataset.net;
-    b.innerHTML = netIconSVG(type);
-    b.onclick = () => { if (!addDrag.justDropped) addNetworkAt(type); };
+    b.onclick = () => { if (!addDrag.justDropped) addNetworkAt(b.dataset.net); };
   });
 
   const centre = () => { const c = viewCenterWorld(); return settings.snap ? [snapV(c[0]), snapV(c[1])] : c; };
@@ -855,7 +965,7 @@ function initLeftPanel() {
     b.onclick = () => { if (!addDrag.justDropped) addMiscAt(kind, centre()); };
   }
   for (const b of document.querySelectorAll('#left .miscthree .miscbtn')) { // Bracket: ( [ {
-    b.innerHTML = tileIconSVG(() => addLineAt(b.dataset.misc, [0, 0]), 30, 1.5);
+    b.innerHTML = tileIconSVG(() => { addLineAt(b.dataset.misc, [0, 0]).sw = DEFAULTS.edgeW; }, 30, 1.5);
     b.onclick = () => { if (!addDrag.justDropped) addMiscAt(b.dataset.misc, centre()); };
   }
   document.getElementById('btnText').onclick = () => {

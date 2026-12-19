@@ -13,7 +13,7 @@ test('our yellow is #ffc400', () => {
   const sw = $(`#newColor .sw[data-color="${GOLD}"]`);
   ok(sw, 'swatch for new tensors');
   eq(css(sw, 'background-color'), 'rgb(255, 196, 0)');
-  eq(NET_COLORS.ttn, GOLD, 'TTN uses it');
+  eq(netOptions('ttn').fill, GOLD, 'TTN uses it');
 });
 
 test('hex colours are read in any usual form, and go to hue / saturation / brightness and back', () => {

@@ -4,15 +4,33 @@
 let state = newState();
 const sel = new Set();
 
+/* what Customize defaults sets, the app's own values: the drawing colours offered (black and white always are), then for
+   new objects the width of edges, legs and lines, the size of labels and texts, the font of labels and of free texts */
+const DEFAULTS = { palette: PALETTE, edgeW: 4, textSize: TEXT_SIZE, labelFont: 'cm', textFont: 'sans' };
+const DEFAULT_RANGE = { edgeW: [0.5, 48], textSize: [4, 400] };
+/* a value typed or stored for one of them, made usable; the app's own when it is none */
+function cleanDefault(k, v) {
+  if (k === 'palette') return PALETTE.map((c, i) => colorToHex((v || [])[i]) || c);
+  if (DEFAULT_RANGE[k]) return clamp(+v || DEFAULTS[k], ...DEFAULT_RANGE[k]);
+  return v === 'cm' || v === 'sans' ? v : DEFAULTS[k];
+}
+const defaultsNow = () => Object.fromEntries(Object.keys(DEFAULTS).map(k => [k, settings[k]]));
 const defaultSettings = () => ({
   snap: true, white: false, selOnly: true,
-  newFill: SLATEBLUE,
-  edge: BLACK, edgeW: 4,
+  ...DEFAULTS,
+  savedPalettes: [], // kept by the user to switch between, beside PALETTE; Reset all leaves them
+  newFill: SLATEBLUE, edge: BLACK,
   projName: ''
 });
 const settings = defaultSettings();
-/* settings remembered between visits (styling defaults are not, so new defaults take effect) */
-const SAVED_SETTINGS = ['snap', 'white', 'selOnly', 'newFill', 'projName'];
+/* new values for some of DEFAULTS, or savedPalettes; the colour for new tensors goes along when it is one of the palette's */
+function useDefaults(values) {
+  const i = settings.palette.indexOf(settings.newFill);
+  Object.assign(settings, values);
+  if (i >= 0) settings.newFill = settings.palette[i];
+}
+/* settings remembered between visits */
+const SAVED_SETTINGS = ['snap', 'white', 'selOnly', ...Object.keys(DEFAULTS), 'savedPalettes', 'newFill', 'projName'];
 const SETTINGS_VERSION = 2; // 2: snap became on by default
 
 const uid = p => p + (state.nextId++);
@@ -55,9 +73,9 @@ function addTensor(props = {}) {
   state.tensors.push(t);
   return t;
 }
-function newTensorLabel() { return { text: '', size: FONT_SIZE, color: BLACK, italic: true, font: 'cm' }; }
+function newTensorLabel() { return { text: '', size: settings.textSize, color: BLACK, italic: true, font: settings.labelFont }; }
 function newLegLabel(open) {
-  return { text: '', t: open ? 0.78 : 0.5, off: LEG_LABEL_OFF, size: LEG_FONT_SIZE, color: BLACK, italic: true, font: 'cm' };
+  return { text: '', t: open ? 0.78 : 0.5, off: LEG_LABEL_OFF, size: settings.textSize, color: BLACK, italic: true, font: settings.labelFont };
 }
 function linksBetween(a, b) {
   return state.legs.filter(l => l.b && ((l.a === a && l.b === b) || (l.a === b && l.b === a)));
@@ -79,9 +97,8 @@ function addOpenLeg(tid, dir, props = {}) {
   const t = tensorById(tid);
   if (!t) return null;
   const d = norm(typeof dir === 'string' ? DIRS[dir] : dir);
-  const len = props.len || legLength(t, d);
   const l = {
-    id: uid('l'), a: tid, b: null, aoA: [0, 0], aoB: [0, 0], end: [d[0] * len, d[1] * len], bend: 0, tan: null, hk: null,
+    id: uid('l'), a: tid, b: null, aoA: [0, 0], aoB: [0, 0], end: props.len ? [d[0] * props.len, d[1] * props.len] : newLegEnd(t, d), bend: 0, tan: null, hk: null,
     color: settings.edge, sw: settings.edgeW, dash: false, label: newLegLabel(true)
   };
   delete props.len;
@@ -91,7 +108,7 @@ function addOpenLeg(tid, dir, props = {}) {
   return l;
 }
 function addText(props = {}) {
-  const x = Object.assign({ id: uid('x'), x: 0, y: 0, text: 'text', size: TEXT_SIZE, color: BLACK, italic: false, font: 'sans', align: 'center' }, props);
+  const x = Object.assign({ id: uid('x'), x: 0, y: 0, text: 'text', size: settings.textSize, color: BLACK, italic: false, font: settings.textFont, align: 'center' }, props);
   state.texts.push(x);
   return x;
 }
@@ -326,14 +343,18 @@ function contractTogether(l1id, l2id) {
   const l1 = legById(l1id), l2 = legById(l2id);
   if (!l1 || !l2 || l1 === l2 || l1.b || l2.b) return null;
   // the new link starts exactly where the two legs left their tensors, and leaves each one the way its leg did
-  // (a curve, tan); legs that already point at each other give a straight link
+  // (a curve, tan); only legs on one line give a straight link. A hand-set handle (hk) keeps its length too
   const g1 = legGeom(l1), g2 = legGeom(l2);
   const edge = (l, g) => { const A = tensorById(l.a); if (isAnchor(A)) return l.aoA.slice(); return [g.p0[0] - A.x, g.p0[1] - A.y]; };
   const dA = geomAt(g1, 0).d, dB = geomAt(g2, 0).d, u = norm([g2.p0[0] - g1.p0[0], g2.p0[1] - g1.p0[1]]);
-  const loop = l1.a === l2.a;
-  const facing = !loop && dA[0] * u[0] + dA[1] * u[1] > 0.97 && -(dB[0] * u[0] + dB[1] * u[1]) > 0.97; // both within ~14° of the line
-  const n = addLink(l1.a, l2.a, { aoA: edge(l1, g1), aoB: edge(l2, g2), bend: 0, tan: loop ? loopTan(l1, l2, dA, dB) : facing ? null : [dA, dB],
-    color: l1.color, sw: l1.sw, dash: l1.dash });
+  const loop = l1.a === l2.a, byHand = [l1, l2].map(l => !!l.hk);
+  const facing = !loop && !byHand.includes(true) && dA[0] * u[0] + dA[1] * u[1] > 1 - 1e-6 && -(dB[0] * u[0] + dB[1] * u[1]) > 1 - 1e-6; // both along the line (to 0.1°)
+  const tan = loop ? loopTan(l1, l2, dA, dB).map((d, i) => (byHand[i] ? [dA, dB][i] : d)) : facing ? null : [dA, dB];
+  const n = addLink(l1.a, l2.a, { aoA: edge(l1, g1), aoB: edge(l2, g2), bend: 0, tan, color: l1.color, sw: l1.sw, dash: l1.dash });
+  if (byHand.includes(true)) { // the other leg's handle: as long as it would be anyway
+    const g = legGeom(n), usual = [[g.k[0], g.p0], [g.k[1], g.p1]].map(([k, p]) => Math.hypot(k[0] - p[0], k[1] - p[1]));
+    n.hk = [l1, l2].map((l, i) => (byHand[i] ? l.hk[0] : usual[i]));
+  }
   // a new index: the new link starts without the legs' labels
   state.legs = state.legs.filter(x => x.id !== l1id && x.id !== l2id);
   return n;

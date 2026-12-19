@@ -36,7 +36,14 @@ test('PEPS: a × b grid, olive', () => {
 
 test('TTN: number of layers, gold, spread narrowly', () => {
   $('#netDepth').value = 3; addNet('ttn');
-  eq(state.tensors.length, 1 + 2 + 4); eq(links().length, 6); eq(openLegs().length, 8);
+  eq(state.tensors.length, 2 + 4 + 8); eq(links().length, 1 + 4 + 8); eq(openLegs().length, 16);
+  ok(state.tensors.every(t => state.legs.filter(l => l.a === t.id || l.b === t.id).length === 3), 'three legs on every tensor: no root with two');
+  const top = state.tensors.filter(t => t.y === Math.min(...state.tensors.map(u => u.y)));
+  eq([top.length, linksBetween(top[0].id, top[1].id).length], [2, 1], 'the two on top linked to each other');
+  const g = legGeom(linksBetween(top[0].id, top[1].id)[0]), m = geomAt(g, 0.5).p;
+  near(m[0], (top[0].x + top[1].x) / 2, 0.1, 'an even arc');
+  near(top[0].y - m[1], Math.abs(top[1].x - top[0].x) * 60 / 192, 0.1, 'its height in proportion: 60 pt for two layers');
+  near(g.p0[1], g.p1[1], 0.01, 'its ends level'); near(top[0].y - g.p0[1], 24 * Math.SQRT1_2, 0.3, 'from the upper corners');
   const bottom = state.tensors.filter(t => t.y === Math.max(...state.tensors.map(u => u.y))).map(t => t.x).sort((a, b) => a - b);
   ok(bottom[1] - bottom[0] < 112, `bottom spacing ${bottom[1] - bottom[0]}`);
   eq((bottom[1] - bottom[0]) % GRID, 0, 'on the grid');

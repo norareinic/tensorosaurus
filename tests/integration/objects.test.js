@@ -22,8 +22,9 @@ test('a contract box can be recoloured, moved, resized, copied, exported and del
   select(a.id, b.id); clickRight('boxFit');
   const box = state.boxes[0];
   const sws = $$('#right .sw.pale[data-field="boxColor"]');
-  eq(sws.map(s => s.dataset.color), PALETTE, 'pale versions of the palette');
-  eq(sws.map(s => cssHex(getComputedStyle(s).backgroundColor)), PALETTE.map(c => paleOf(c)), 'shown pale');
+  const fills = [SLATEBLUE, TOMATO, OLIVE, GOLD];
+  eq(sws.map(s => s.dataset.color), fills, 'pale versions of the palette, without beige');
+  eq(sws.map(s => cssHex(getComputedStyle(s).backgroundColor)), fills.map(c => paleOf(c)), 'shown pale');
   eq(paleOf(TOMATO), '#ffece9', 'very pale');
   $(`#right .sw.pale[data-color="${TOMATO}"]`).click();
   eq(box.color, TOMATO);

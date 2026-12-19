@@ -2,16 +2,23 @@
 /* ---------- Legs: where a leg runs (from its tensors' edges), its curve, handles, loops and label ---------- */
 const LEG_LABEL_OFF = 24; // how far a leg label sits from its leg, pt
 const LEG_LABEL_MAX_OFF = 64; // a dragged leg label goes at most this far either side
-const LEG_OUT = 36; // every new open leg is 1½ grid steps long, from the tensor edge to its free end
+const LEG_OUT = 42; // a new open leg, from the tensor edge to its free end: looks as long as the networks' links (NET_STEP), which end in edge lines
+const LOOP_OUT = 36; // a loop without handles of its own reaches this far past the edge (also in saved drawings: do not change)
 const DIRS = {
   n: [0, -1], s: [0, 1], w: [-1, 0], e: [1, 0],
   nw: [-Math.SQRT1_2, -Math.SQRT1_2], ne: [Math.SQRT1_2, -Math.SQRT1_2],
   sw: [-Math.SQRT1_2, Math.SQRT1_2], se: [Math.SQRT1_2, Math.SQRT1_2]
 };
-/* from the centre to the free end: where the leg leaves the real outline (rounded corners too), then LEG_OUT more */
-function legLength(t, d) {
-  const s = isAnchor(t) ? 0 : outlineExit(t, [t.x, t.y], d);
-  return (s == null ? shapeExtent(t, d) : s) + LEG_OUT;
+/* the `end` of a new open leg of t along the unit vector d, from its aim (aoA): where it leaves the real outline (rounded
+   corners too), then LEG_OUT more. In the eight directions of the leg pad the length is rounded, so that with t on a
+   snap point the free end is where snapEnd puts one: dragging another leg's end there, with snapping on, makes the same leg */
+function newLegEnd(t, d, aim = [0, 0]) {
+  const at = tensorSides(t).length ? aim : [0, 0]; // on a round tensor legs side by side end level, as from its middle
+  const s = isAnchor(t) ? 0 : outlineExit(t, [t.x + at[0], t.y + at[1]], d);
+  let len = (s == null ? shapeExtent(t, d) : s) + LEG_OUT;
+  const x = Math.abs(d[0]), y = Math.abs(d[1]), step = Math.min(x, y) < 1e-6 ? END_SNAP : Math.abs(x - y) < 1e-6 ? END_SNAP * Math.SQRT2 : 0;
+  if (step) { const from = aim[0] * d[0] + aim[1] * d[1]; len = Math.round((from + len) / step) * step - from; }
+  return [d[0] * len, d[1] * len];
 }
 
 /* aim points of a leg (tensor centre + offset, or the free end), its bend control point, and the points each end
@@ -143,16 +150,15 @@ function freeEndAt(l, p) {
   const A = tensorById(l.a);
   if (A && !l.b) l.end = [p[0] - A.x - l.aoA[0], p[1] - A.y - l.aoA[1]];
 }
-/* a loop reaches as far past the tensor's edge as an open leg does */
 const loopDir = (u, v) => { const s = [u[0] + v[0], u[1] + v[1]], n = Math.hypot(s[0], s[1]); return n < 1e-6 ? null : { m: [s[0] / n, s[1] / n], n }; };
 /* handle length for a loop from p0 (leaving along u) to p1 (along v) on tensor A: its tip, half-way along the
-   curve, lands LEG_OUT past A's edge in the direction the loop points */
+   curve, lands LOOP_OUT past A's edge in the direction the loop points */
 function loopReach(A, p0, p1, u, v) {
   const o = loopDir(u, v);
-  if (!o) return LEG_OUT;
+  if (!o) return LOOP_OUT;
   const e = isAnchor(A) ? 0 : (outlineExit(A, [A.x, A.y], o.m) || 0);
   const mid = ((p0[0] + p1[0]) / 2 - A.x) * o.m[0] + ((p0[1] + p1[1]) / 2 - A.y) * o.m[1];
-  return Math.max(LANE_GAP, (e + LEG_OUT - mid) / (0.75 * o.n / 2)); // the tip is mid + ¾ k (u + v) / 2
+  return Math.max(LANE_GAP, (e + LOOP_OUT - mid) / (0.75 * o.n / 2)); // the tip is mid + ¾ k (u + v) / 2
 }
 function geomAt(g, t) {
   if (g.k) return { p: cubicAt(g.p0, g.k[0], g.k[1], g.p1, t), d: norm(cubicTan(g.p0, g.k[0], g.k[1], g.p1, t)) };

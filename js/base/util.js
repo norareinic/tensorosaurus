@@ -5,17 +5,12 @@
 /* drawing colours are always '#rrggbb' (or 'none'); their names are only shown in tooltips */
 const SLATEBLUE = '#7b68ee', TOMATO = '#ff6347', OLIVE = '#808000', GOLD = '#ffc400'; // GOLD: our yellow, not CSS gold
 const BEIGE = '#fdf5e6', BLACK = '#000000', WHITE = '#ffffff'; // BEIGE: the sidebar beige
-const PALETTE = [SLATEBLUE, TOMATO, OLIVE, GOLD];
-const SWATCHES = [...PALETTE, BEIGE, BLACK, WHITE];
-const EDGE_SWATCHES = [BLACK, WHITE, ...PALETTE]; // edges and lines: black and white first, no beige
-const LIGHT_SWATCHES = [BEIGE, WHITE]; // these keep an outline so they show on white and beige
+const PALETTE = [SLATEBLUE, TOMATO, OLIVE, GOLD, BEIGE]; // the app's own drawing colours; the ones in use are settings.palette
 const COLOR_NAMES = { [SLATEBLUE]: 'mediumslateblue', [TOMATO]: 'tomato', [OLIVE]: 'olive', [GOLD]: 'gold', [BEIGE]: 'beige', [BLACK]: 'black', [WHITE]: 'white' };
 const FONT_STACK = "'DejaVu Sans', 'DejaVu Sans Web', Verdana, sans-serif";
-const FONT_SIZE = 28; // default size of tensor labels
-const TEXT_SIZE = 28; // default size of a free text (Misc Text)
+const TEXT_SIZE = 28; // the app's own size of new labels and free texts; the one in use is settings.textSize
 const TEXT_LINE = 1.2; // a free text's lines are this many times its size apart (⇧Enter starts a new one)
 const TEXT_ALIGNS = ['left', 'center', 'right']; // how a free text's lines line up: on its point's left, middle or right
-const LEG_FONT_SIZE = 28; // default size of leg labels
 const GRID = 24; // dot grid spacing = half a circle tensor
 const SNAP = GRID / 2; // snapping uses the dots and the points halfway between them
 
@@ -24,6 +19,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const r2 = n => Math.round(n * 100) / 100;
 const deepClone = o => JSON.parse(JSON.stringify(o));
 const snapV = v => Math.round(v / SNAP) * SNAP;
+const END_SNAP = SNAP / 2; // the free end of an open leg snaps twice as finely: a new leg (LEG_OUT) ends half-way between snap points
+const snapEnd = p => p.map(v => Math.round(v / END_SNAP) * END_SNAP);
 function escXML(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
@@ -61,6 +58,8 @@ function colorToHex(c) {
 }
 /* '#rrggbb' → [r, g, b], 0–1 (PDF and raster export) */
 const colorToRGB = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+/* nearly white, as beige is: its swatch needs an outline, and it is no use for edges, lines and box fills */
+const isLight = c => colorToRGB(c).reduce((sum, v, i) => sum + v * [0.299, 0.587, 0.114][i], 0) > 0.9;
 /* a pale version of a colour (mixed with white), used to fill contract boxes */
 function paleOf(c, k = 0.12) {
   const rgb = colorToRGB(c).map(v => Math.round((v * k + (1 - k)) * 255));

@@ -206,9 +206,8 @@ function levelOpenLegs(ids, sideOf = null) {
       // one already pointing out from the centre, with no other leg close to its direction, keeps its angle: just
       // straight, standard length (not when Contract places it by where it came from)
       if (Math.hypot(l.aoA[0], l.aoA[1]) < 1e-6 && Math.hypot(l.end[0], l.end[1]) > 1e-6 && !(sideOf && sideOf.has(l.id)) && alone(l)) {
-        const d = norm(l.end), s = isAnchor(t) ? 0 : (outlineExit(t, [t.x, t.y], d) || 0);
         l.bend = 0; l.tan = null; l.hk = null;
-        l.end = [d[0] * (s + LEG_OUT), d[1] * (s + LEG_OUT)];
+        l.end = newLegEnd(t, norm(l.end));
         continue;
       }
       const a = angleOf(l.end);
@@ -237,10 +236,8 @@ function levelOpenLegs(ids, sideOf = null) {
       } else lanes = pickLanes(group.map(off), fixed);
       group.forEach((l, i) => {
         const o = lanes[i], aim = Math.abs(o) < 1e-9 ? [0, 0] : [n[0] * o, n[1] * o];
-        const s = isAnchor(t) ? 0 : (outlineExit(t, [t.x + aim[0], t.y + aim[1]], d) || 0);
-        const len = s + LEG_OUT;
         l.aoA = aim; l.bend = 0; l.tan = null; l.hk = null;
-        l.end = [d[0] * len, d[1] * len];
+        l.end = newLegEnd(t, d, aim);
       });
     }
     for (const [i, group] of onSides) placeOnSide(t, sides[i], group, new Set(ls.map(l => l.id)));
@@ -269,10 +266,9 @@ function placeOnSide(t, sd, group, moving) {
         if (taken.every(o => Math.abs(o - c) >= LANE_GAP - 1e-6)) { s = c; break; }
       }
       taken.push(s);
-      const ao = sideAim(t, sd, s), q0 = [t.x + ao[0], t.y + ao[1]];
-      const len = (outlineExit(t, q0, sd.n) || 0) + LEG_OUT;
+      const ao = sideAim(t, sd, s);
       l.aoA = ao; l.bend = 0; l.tan = null; l.hk = null;
-      l.end = [sd.n[0] * len, sd.n[1] * len];
+      l.end = newLegEnd(t, sd.n, ao);
     });
 }
 function levelLegs(ids) { levelLinks(ids); levelOpenLegs(ids); }

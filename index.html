@@ -58,6 +58,7 @@ if (looksLikePhone()) document.documentElement.classList.add('phone');
     <label class="htick"><input type="checkbox" id="chkWhite"> White background</label>
     <label class="htick" title="Export only the selected objects (everything when nothing is selected)"><input type="checkbox" id="chkSelOnly" checked> Selection only</label>
   </div>
+  <button id="btnDefaults" class="hbtn" title="Change the colors offered, and the line width, text size and fonts of new objects">Customize defaults</button>
   <div class="spacer"></div>
   <div class="hgroup project">
     <label class="hname" title="Project name, used as the file name when saving">Name: <input type="text" id="projName" spellcheck="false" value=""><span class="ext">.json</span></label>
@@ -91,7 +92,7 @@ if (looksLikePhone()) document.documentElement.classList.add('phone');
       </div>
       <div class="netrow">
         <button class="neticon" data-net="ttn" title="Add a TTN"></button>
-        <div class="netfields"><span class="netname">TTN</span><input type="number" id="netDepth" value="3" min="1" max="6" title="Number of layers"><span class="unit">layers</span></div>
+        <div class="netfields"><span class="netname">TTN</span><input type="number" id="netDepth" value="2" min="1" max="5" title="Number of layers"><span class="unit">layers</span></div>
       </div>
     </div>
 
@@ -199,6 +200,8 @@ if (looksLikePhone()) document.documentElement.classList.add('phone');
   <aside id="right"></aside>
 </main>
 
+<div id="defaultsPop" class="hidden"></div>
+<div id="savedPop" class="hidden"></div>
 <div id="colorPop" class="hidden"></div>
 <div id="pickPop" class="hidden"></div>
 

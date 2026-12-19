@@ -36,7 +36,7 @@ function upgradeDoc(d, from) {
   if (from < 7) d.legs.forEach(l => { if (!('hk' in l)) l.hk = null; });
   if (from < 2) {
     d.tensors.forEach(t => { if (t.label && t.label.size === 13) t.label.size = 22; }); // the default then
-    d.legs.forEach(l => { if (l.label && l.label.size === 12) { l.label.size = LEG_FONT_SIZE; if (l.label.off === 10) l.label.off = LEG_LABEL_OFF; } });
+    d.legs.forEach(l => { if (l.label && l.label.size === 12) { l.label.size = 28; if (l.label.off === 10) l.label.off = LEG_LABEL_OFF; } });
     (d.texts || []).forEach(x => { if (x.size === 14) x.size = 22; });
   }
   if (from < 3) {
@@ -48,7 +48,7 @@ function upgradeDoc(d, from) {
   if (from < 4) {
     d.legs.forEach(l => {
       if (!l.label) return;
-      if (l.label.size === 22) l.label.size = LEG_FONT_SIZE; // the old default
+      if (l.label.size === 22) l.label.size = 28; // the old default
       if (Math.abs(l.label.off) === 16) l.label.off = Math.sign(l.label.off) * LEG_LABEL_OFF;
     });
   }
@@ -64,7 +64,7 @@ function newState() {
 }
 const DOC_KINDS = [['tensors', 't'], ['legs', 'l'], ['texts', 'x'], ['boxes', 'b'], ['lines', 'w']];
 /* The defaults of the file format: a field a file leaves out has this value (loadDoc fills it in, saveDoc leaves it
-   out). Frozen: they are numbers here, not the app's constants for new objects (FONT_SIZE, SHAPES, …), so a new default
+   out). Frozen: they are numbers here, not the app's values for new objects (DEFAULTS, SHAPES, …), so a new default
    in the app does not change files saved before. Changing one here does: it needs a DOC_VERSION bump and an upgradeDoc
    step that writes the old value into older files. The tests pin these values. An open leg's `end` has none (saveDoc
    always writes it; loadDoc points a missing one up, as long as a new leg) */
@@ -148,7 +148,7 @@ function loadDoc(json) {
     for (const c of ['fill', 'stroke', 'color']) if (c in defs) o[c] = hex(o[c], defs[c]);
     if (isPlain(o.label)) o.label.color = hex(o.label.color, BLACK);
   }
-  for (const l of s.legs) if (l.end === undefined) l.end = [0, -legLength(byId.get(l.a), [0, -1])]; // an open leg: up
+  for (const l of s.legs) if (l.end === undefined) l.end = newLegEnd(byId.get(l.a), [0, -1]); // an open leg: up
   for (const x of s.texts) if (!TEXT_ALIGNS.includes(x.align)) x.align = 'center';
   state = s;
   sel.clear();

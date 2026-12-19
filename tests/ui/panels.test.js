@@ -95,8 +95,8 @@ test('network fields have up/down arrows', async () => {
   up.click(); eq($('#netMpsN').value, '6', 'up');
   down.click(); down.click(); eq($('#netMpsN').value, '4', 'down');
   $('#netMpsN').value = 2; down.click(); eq($('#netMpsN').value, '2', 'stops at the minimum');
-  $('#netDepth').value = 6; $('#netDepth').closest('.stepper').querySelector('[data-step="1"]').click();
-  eq($('#netDepth').value, '6', 'stops at the maximum');
+  $('#netDepth').value = 5; $('#netDepth').closest('.stepper').querySelector('[data-step="1"]').click();
+  eq($('#netDepth').value, '5', 'stops at the maximum');
   eq(state.tensors.length, 0, 'arrows do not add a network');
   $('#netMpsN').value = 3; up.click(); addNet('mps');
   eq(state.tensors.length, 4, 'the network uses the new number');
@@ -796,7 +796,7 @@ test('edge and line colours: black, white, then the palette colours, without bei
   eq(colors('stroke'), want, 'tensor edge');
   eq($('#right .sw[data-field="stroke"]').dataset.color, 'none', 'no edge stays the first choice');
   ok($('#right .sw[data-field="stroke"]').closest('.swatches').querySelector('.sw.custom'), 'and any colour the last');
-  eq(colors('fill'), SWATCHES, 'tensor colour is unchanged (with beige)');
+  eq(colors('fill'), [...PALETTE, BLACK, WHITE], 'tensor colour is unchanged (with beige)');
   select(l.id);
   eq(colors('legColor'), want, 'line colour');
   select(a.id, b.id); clickRight('boxFit');
@@ -837,7 +837,7 @@ test('clicking the font colour chip opens the colour menu and applies a colour',
   ok(pop.classList.contains('hidden'), 'closed at first');
   $('#right .chip[data-colorpop="tlabel"]').click();
   ok(!pop.classList.contains('hidden'), 'opens');
-  eq(pop.querySelectorAll('.sw[data-color]').length, SWATCHES.length, 'all colours, no automatic');
+  eq([...pop.querySelectorAll('.sw[data-color]')].map(s => s.dataset.color), [...PALETTE, BLACK, WHITE], 'all colours, no automatic');
   pop.querySelector(`.sw[data-color="${TOMATO}"]`).click();
   eq(t.label.color, TOMATO);
   ok(pop.classList.contains('hidden'), 'closes after choosing');
@@ -888,6 +888,9 @@ test('colour picker: one hex field, applied as you type, one undo step, Enter cl
   ok($('#right .sw.custom[data-pick="fill"].on'), 'the picker swatch is marked');
   hx.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   ok(pop.classList.contains('hidden'), 'Enter closes it');
+  $('#right .sw.custom[data-pick="fill"]').click(); setField($('#pickPop .pick-hex'), '#112233', 'input');
+  svgEl.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  eq([pop.classList.contains('hidden'), a.fill, undoHistory.past.length], [true, '#112233', n0 + 2], 'so does a click elsewhere, keeping what was typed as a step');
 });
 
 test('colour picker: drag in the square and the hue bar, Escape closes it', () => {
@@ -914,4 +917,212 @@ test('the colour menu of a text has the picker too', () => {
   const h2 = $('#pickPop .pick-hex');
   setField(h2, '#808000', 'input'); h2.dispatchEvent(new Event('change', { bubbles: true }));
   eq(x.color, '#808000', 'text colour from hex');
+});
+
+test('every colour menu that opens ends with an eyedropper, where the browser has one', async () => {
+  const real = window.EyeDropper, dropper = open => { window.EyeDropper = class { open() { return open(); } }; };
+  try {
+    const t = addTensor({ x: 0, y: 0 }); commit(); select(t.id);
+    const steps = undoHistory.past.length, button = pop => $(`${pop} [data-eyedrop]`), iconOnly = pop => button(pop).querySelector('svg') && !button(pop).textContent;
+    // the click starts it; the colour is there once the dropper and what follows it have run
+    const drop = async pop => { button(pop).click(); await new Promise(done => setTimeout(done, 0)); };
+    dropper(() => Promise.resolve({ sRGBHex: '#2E8B57' }));
+    $('#right [data-pick="fill"]').click();
+    const hex = $('#pickPop .pick-hex').getBoundingClientRect(), b = button('#pickPop').getBoundingClientRect();
+    ok(iconOnly('#pickPop') && b.left >= hex.right && Math.abs(b.top - hex.top) < 1, 'the picker: an icon beside the hex field');
+    ok($('#pickPop .pick-hex').scrollWidth <= $('#pickPop .pick-hex').clientWidth, 'where a whole colour still fits');
+    await drop('#pickPop');
+    eq([t.fill, $('#pickPop .pick-hex').value, undoHistory.past.length], ['#2e8b57', '#2e8b57', steps + 1], 'used, shown in the picker, one undo step');
+    closePicker(); $('#right .chip[data-colorpop="tlabel"]').click();
+    ok(iconOnly('#colorPop') && $('#colorPop').lastElementChild === button('#colorPop'), 'the menu of text colours: under them');
+    await drop('#colorPop');
+    eq([t.label.color, $('#colorPop').classList.contains('hidden')], ['#2e8b57', true], 'used, and closed as after any choice');
+    $('#btnDefaults').click(); $('#defaultsPop [data-pick="palette1"]').click(); await drop('#pickPop');
+    eq(settings.palette[1], '#2e8b57', 'a colour of the palette');
+    dropper(() => Promise.reject(new Error('cancelled')));
+    const n = undoHistory.past.length; await drop('#pickPop');
+    eq([settings.palette[1], undoHistory.past.length], ['#2e8b57', n], 'cancelled: nothing changes');
+    closePicker(); window.EyeDropper = undefined;
+    $('#right [data-pick="fill"]').click(); ok(!button('#pickPop'), 'a browser without one: no button');
+  } finally { window.EyeDropper = real; }
+});
+
+test('every width and size has its unit after it and arrows that are always there', () => {
+  const t = addTensor({ x: 0, y: 0 }), l = addOpenLeg(t.id, 'n'), x = addText({ x: 0, y: 200 }), w = addLineAt('line', [0, 300]), k = addLineAt('round', [200, 300]), b = addRectBox([300, 0]);
+  commit();
+  const units = { rot: '°', xrot: '°', w: null }, seen = new Set(); // w: the unit comes after the height
+  const check = f => {
+    const name = f.dataset.prop || f.dataset.default, st = f.closest('.stepper'), next = st && st.nextElementSibling;
+    seen.add(name);
+    ok(st && [...st.querySelectorAll('[data-step]')].every(q => css(q, 'opacity') === '1' && q.offsetWidth > 10 && q.offsetHeight > 8), `${name}: arrows`);
+    if (units[name] !== null) eq(next && next.className === 'unit' && next.textContent, units[name] || 'pt', `${name}: unit`);
+    ok(f.scrollWidth <= f.clientWidth, `${name}: the number fits`);
+  };
+  for (const o of [t, l, x, w, k, b]) {
+    select(o.id); $$('#right input[type=number]').forEach(check);
+    ok($('#right').scrollWidth <= $('#right').clientWidth, 'all inside the sidebar');
+    for (const r of $$('#right .sec .row')) ok(r.scrollWidth <= r.clientWidth + 1, `"${r.textContent.trim()}" fits its row`);
+  }
+  $('#btnDefaults').click(); $$('#defaultsPop input').forEach(check);
+  eq([...seen].sort(), ['boxsw', 'bsw', 'edgeW', 'h', 'llen', 'lsize', 'lw', 'rot', 'sw', 'textSize', 'tsize', 'w', 'wsw', 'xrot', 'xsize'], 'all of them');
+  const step = (f, d) => f.closest('.stepper').querySelector(`[data-step="${d}"]`).click();
+  step(defaultField('edgeW'), 1); eq([settings.edgeW, defaultField('edgeW').value], [4.5, '4.5'], 'up');
+  select(t.id);
+  const steps = undoHistory.past.length;
+  step($('#right [data-prop="sw"]'), -1); eq([t.sw, undoHistory.past.length], [3.8, steps + 1], 'down, one undo step');
+  step($('#right [data-prop="rot"]'), 1); step($('#right [data-prop="rot"]'), 1); eq(t.rot, 30, 'again and again');
+  const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+  $('#right [data-step]').dispatchEvent(press);
+  ok(press.defaultPrevented, 'a field just typed in keeps the cursor: the sidebar is not made anew under the arrow');
+});
+
+/* ---------- Customize defaults ---------- */
+const offeredNew = () => $$('#newColor .sw[data-color]').map(s => s.dataset.color);
+const resetBtn = k => $(`#defaultsPop [data-reset="${k}"]`);
+const defaultField = k => $(`#defaultsPop input[data-default="${k}"]`);
+const pickPaletteColor = (i, hex) => {
+  $(`#defaultsPop [data-pick="palette${i}"]`).click();
+  setField($('#pickPop .pick-hex'), hex, 'input'); setField($('#pickPop .pick-hex'), hex);
+  closePicker();
+};
+test('Customize defaults: a banner button opens the menu under it; the button, a click elsewhere and Escape close it', () => {
+  const pop = $('#defaultsPop'), btn = $('#btnDefaults');
+  const down = el => el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  eq(btn.textContent, 'Customize defaults'); ok(!defaultsOpen(), 'closed at first');
+  btn.click(); ok(defaultsOpen(), 'opens');
+  const b = btn.getBoundingClientRect(), p = pop.getBoundingClientRect();
+  ok(p.top >= b.bottom && p.right <= window.innerWidth, 'below the button, inside the window');
+  btn.click(); ok(!defaultsOpen(), 'the button again');
+  btn.click(); down(svgEl); ok(!defaultsOpen(), 'a click on the canvas');
+  btn.click(); $('#defaultsPop [data-pick="palette0"]').click();
+  down($('#pickPop .pick-sv')); ok(defaultsOpen() && picker, 'a click in the picker keeps both');
+  key('Escape'); ok(defaultsOpen() && !picker, 'Escape: the picker first');
+  key('Escape'); ok(!defaultsOpen(), 'then the menu');
+});
+
+test('Customize defaults: a new palette is offered everywhere and used for new objects; the drawing keeps its colours', () => {
+  const old = addTensor({ x: 0, y: 0 }), l = addOpenLeg(old.id, 'n'), x = addText({ x: 0, y: 96 }), box = addRectBox([0, 0]); commit();
+  const steps = undoHistory.past.length, offered = s => $$(s + '[data-color]').map(q => q.dataset.color).filter(c => c !== 'none');
+  $('#btnDefaults').click();
+  eq($$('#defaultsPop .sw').map(s => s.dataset.value), PALETTE, 'the five colours; black and white are not up for change');
+  const mine = ['#112233', '#008080', '#aa3377', '#66ccee', '#225522'];
+  select(old.id);
+  mine.forEach((c, i) => pickPaletteColor(i, c));
+  eq($$('#defaultsPop .sw').map(s => cssHex(css(s, 'background-color'))), mine, 'shown in the menu');
+  eq(offeredNew(), [...mine, BLACK, WHITE], 'new tensors');
+  eq(offered('#right .sw[data-field="fill"]'), [...mine, BLACK, WHITE], 'the selected tensor, straight away');
+  eq(offered('#right .sw[data-field="stroke"]'), [BLACK, WHITE, ...mine], 'edges: the last too, now that it is not a light one');
+  select(l.id); eq(offered('#right .sw[data-field="legColor"]'), [BLACK, WHITE, ...mine], 'legs');
+  select(box.id); eq(offered('#right .sw[data-field="boxColor"]'), mine, 'box fills');
+  select(x.id); $('#right [data-colorpop]').click(); eq(offered('#colorPop .sw'), [...mine, BLACK, WHITE], 'text'); closeColorPop();
+  eq([old.fill, box.color, undoHistory.past.length], [SLATEBLUE, SLATEBLUE, steps + 5], 'the drawing is as it was; an undo step a colour');
+  eq([addTensor({}).fill, addRectBox([0, 0]).color], [mine[0], mine[0]], 'new tensors and boxes');
+  ['mps', 'mpo', 'peps', 'ttn'].forEach((net, i) => {
+    ok($(`.neticon[data-net="${net}"]`).innerHTML.includes(mine[i]), `${net} picture`);
+    state = newState(); addNet(net); ok(state.tensors.every(t => t.fill === mine[i]), `${net} colour`);
+  });
+});
+
+test('Customize defaults: undo and redo take palette changes and Reset too, in turn with the drawing', () => {
+  const now = () => [settings.palette[0], settings.newFill, state.tensors.length], mine = '#112233';
+  $('#btnDefaults').click();
+  pickPaletteColor(0, mine);
+  addTensor({}); commit();
+  resetBtn('palette').click();
+  eq(now(), [SLATEBLUE, SLATEBLUE, 1]);
+  $('#btnUndo').click(); eq(now(), [mine, mine, 1], 'Reset undone, with the colour for new tensors');
+  eq([$('#defaultsPop .sw').dataset.value, offeredNew()[0], resetBtn('palette').disabled], [mine, mine, false], 'shown in the menu and the sidebar');
+  cmdKey('z'); eq(now(), [mine, mine, 0], 'then the tensor');
+  cmdKey('z'); eq(now(), [SLATEBLUE, SLATEBLUE, 0], 'then the palette');
+  ok($('#btnUndo').disabled, 'nothing more');
+  redo(); redo(); eq(now(), [mine, mine, 1], 'and forward again'); eq(state.tensors[0].fill, mine);
+  redo(); eq(now(), [SLATEBLUE, SLATEBLUE, 1]); eq(state.tensors[0].fill, mine, 'the drawing keeps its colours');
+});
+
+test('Saved palettes: a second menu beside Customize defaults; save the palette in use, switch, remove, undo', () => {
+  const mine = ['#112233', ...PALETTE.slice(1)], list = () => $$('#savedPop [data-use]'), on = () => list().map(b => b.classList.contains('on'));
+  const save = () => $('#btnSavePalette'), steps = undoHistory.past.length;
+  $('#btnDefaults').click(); ok(!savedOpen(), 'closed at first');
+  ok($('#btnSaved').getBoundingClientRect().top >= resetBtn('palette').getBoundingClientRect().bottom, 'its button under the palette');
+  $('#btnSaved').click(); ok(savedOpen() && defaultsOpen(), 'opens, the first menu stays');
+  eq($('#btnSaved').textContent, 'Saved palettes');
+  const a = $('#savedPop').getBoundingClientRect(), b = $('#defaultsPop').getBoundingClientRect();
+  ok(a.right <= b.left && a.left >= 0, 'side by side');
+  eq([on(), $$('#savedPop [data-forget]').length, save().disabled], [[true], 0, true], 'the app’s own is always there, in use, not to be removed or saved again');
+  pickPaletteColor(0, mine[0]); eq([on(), save().disabled], [[false], false], 'another palette in use');
+  save().click(); eq([settings.savedPalettes, on(), save().disabled], [[mine], [false, true], true], 'saved, marked as in use; not twice');
+  eq([...list()[1].children].map(q => cssHex(css(q, 'background-color'))), mine, 'shown with its colours');
+  list()[0].click(); eq([settings.palette, settings.newFill, on()], [PALETTE, SLATEBLUE, [true, false]], 'a click uses it');
+  list()[1].click(); eq([settings.palette, offeredNew()[0]], [mine, mine[0]]);
+  resetBtn('all').click(); eq([settings.palette, settings.savedPalettes], [PALETTE, [mine]], 'Reset all keeps the saved ones');
+  list()[1].click(); $('#savedPop [data-forget]').click(); eq([settings.savedPalettes, settings.palette, on()], [[], mine, [false]], 'removed; the palette in use stays');
+  undo(); eq([settings.savedPalettes, list().length], [[mine], 2], 'and back with undo');
+  eq(undoHistory.past.length, steps + 6, 'a step each');
+  key('Escape'); ok(!savedOpen() && defaultsOpen(), 'Escape closes it first');
+  $('#btnSaved').click(); $('#savedPop').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); ok(savedOpen() && defaultsOpen(), 'a click in it keeps both');
+  svgEl.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); ok(!savedOpen() && !defaultsOpen(), 'a click elsewhere closes both');
+});
+
+test('Customize defaults: line width, text size and the fonts are for new objects', () => {
+  const old = addTensor({ x: 0, y: 0 }), was = JSON.stringify(old); commit();
+  const icons = $('#left').innerHTML, steps = undoHistory.past.length;
+  $('#btnDefaults').click();
+  eq([+defaultField('edgeW').value, +defaultField('textSize').value], [4, 28], 'today\u2019s values');
+  const on = k => $$(`#defaultsPop [data-default="${k}"].on`).map(b => b.dataset.font);
+  eq([on('labelFont'), on('textFont')], [['cm'], ['sans']], 'and fonts');
+  setField(defaultField('edgeW'), 2); setField(defaultField('textSize'), 20);
+  $('#defaultsPop [data-default="labelFont"][data-font="sans"]').click(); $('#defaultsPop [data-default="textFont"][data-font="cm"]').click();
+  eq([on('labelFont'), on('textFont')], [['sans'], ['cm']], 'the picked ones ringed');
+  eq(undoHistory.past.length, steps + 4, 'an undo step each');
+  eq(JSON.stringify(old), was, 'the drawing is as it was');
+  const t = addTensor({ x: 200, y: 0 }), l = addOpenLeg(t.id, 'n'), k = addLink(old.id, t.id), x = addText({});
+  eq([t, l, k, ...['line', 'arrow', 'curly'].map(kind => addLineAt(kind, [0, 0]))].map(o => o.sw), [2, 2, 2, 2, 2, 2], 'width of edges, legs, lines, arrows and brackets');
+  eq([addLineAt('cut', [0, 0]).sw, addRectBox([0, 0]).sw], [CUT_SW, BOX_SW], 'cuts and contract box edges have their own');
+  eq([t.label, l.label, k.label, x].map(o => [o.size, o.font]), [[20, 'sans'], [20, 'sans'], [20, 'sans'], [20, 'cm']], 'size and font of labels and text');
+  eq($('#left').innerHTML, icons, 'the sidebar pictures stay');
+  undo(); undo(); undo(); undo(); eq(defaultsNow(), DEFAULTS, 'all undone'); eq(+defaultField('edgeW').value, 4, 'shown');
+});
+
+test('Customize defaults: a number applies as it is typed, stays in range, and is kept when the menu closes', () => {
+  $('#btnDefaults').click();
+  const f = defaultField('textSize'), steps = undoHistory.past.length;
+  f.focus();
+  const back = resetBtn('textSize');
+  setField(f, '1', 'input'); eq([f.value, settings.textSize], ['1', 4], 'half typed: the field is left alone');
+  setField(f, '16', 'input'); eq(settings.textSize, 16);
+  ok(!back.disabled && back.isConnected, 'its Reset can be clicked straight away');
+  eq(undoHistory.past.length, steps, 'not a step yet');
+  key('Escape'); ok(!defaultsOpen()); eq([settings.textSize, undoHistory.past.length], [16, steps + 1], 'closing keeps it, as one step');
+  $('#btnDefaults').click();
+  setField(f, ''); eq([f.value, settings.textSize], ['28', 28], 'emptied: the app\u2019s own');
+  setField(defaultField('edgeW'), 900); eq(defaultField('edgeW').value, '48', 'too much: the most there is');
+});
+
+test('Customize defaults: a Reset in each row and Reset all at the bottom, greyed out when there is nothing to reset', () => {
+  const keys = Object.keys(DEFAULTS), greyed = () => [...keys, 'all'].filter(k => resetBtn(k).disabled);
+  $('#btnDefaults').click();
+  eq(greyed(), [...keys, 'all'], 'nothing changed yet');
+  const bottom = b => b.getBoundingClientRect().bottom;
+  ok(keys.every(k => resetBtn(k).closest('.row') && bottom(resetBtn(k)) < bottom(resetBtn('all'))), 'one in each row, Reset all below');
+  const changed = { palette: ['#112233', ...PALETTE.slice(1)], edgeW: 2, textSize: 20, labelFont: 'sans', textFont: 'cm' };
+  for (const k of keys) {
+    setDefaults(changed); commit();
+    eq(greyed(), [], 'all changed');
+    resetBtn(k).click();
+    eq(defaultsNow(), { ...changed, [k]: DEFAULTS[k] }, `${k}: only that`);
+    eq(greyed(), [k]);
+  }
+  const steps = undoHistory.past.length;
+  resetBtn('all').click();
+  eq(defaultsNow(), DEFAULTS, 'Reset all'); eq(greyed(), [...keys, 'all']);
+  eq(undoHistory.past.length, steps + 1, 'one undo step');
+  pickPaletteColor(0, TOMATO); pickPaletteColor(1, SLATEBLUE); // swapped
+  eq(offeredNew(), [TOMATO, SLATEBLUE, OLIVE, GOLD, BEIGE, BLACK, WHITE]);
+  resetBtn('palette').click();
+  eq([settings.palette, settings.newFill], [PALETTE, SLATEBLUE], 'palette, and the colour for new tensors with it');
+  eq(offeredNew(), [...PALETTE, BLACK, WHITE], 'shown in the sidebar');
+  ok(defaultsOpen(), 'the menu stays open');
+  COLOR_FIELDS.newFill('#123456'); pickPaletteColor(2, GOLD);
+  eq(settings.newFill, '#123456', 'a colour for new tensors that is not in the palette stays');
+  eq(offeredNew(), [SLATEBLUE, TOMATO, GOLD, BEIGE, BLACK, WHITE], 'the same colour twice is offered once');
 });

@@ -22,7 +22,7 @@ test('Level makes legs straight and puts them side by side', () => {
   eq(ls.map(l => Math.round(laneOf(l, a, b))).sort((x, y) => x - y), [-LANE_GAP, 0, LANE_GAP], 'three parallel lanes');
   for (const l of ls) { const g = legGeom(l); near(g.p0[1], g.p1[1], 1e-6, 'each lane is level'); }
   near(Math.abs(legGeom(o1).p1[0] - legGeom(o2).p1[0]), LANE_GAP, 0.01, 'two legs going up sit side by side');
-  for (const o of [o1, o2]) { const g = legGeom(o); near(g.p0[0], g.p1[0], 1e-6, 'straight up'); near(g.p1[1] - g.p0[1], -LEG_OUT, 0.3, 'usual length'); }
+  for (const o of [o1, o2]) { const g = legGeom(o); near(g.p0[0], g.p1[0], 1e-6, 'straight up'); near(g.p1[1], -(24 + LEG_OUT), 1e-6, 'as far as one from the middle'); }
   const d3 = norm(o3.end), w3 = norm([1, 0.3]);
   near(d3[0], w3[0], 1e-6); near(d3[1], w3[1], 1e-6, 'a leg from the centre with no other leg near its direction keeps its angle');
   near(legGeom(o3).p1[0] - legGeom(o3).p0[0], LEG_OUT * w3[0], 0.3, 'usual length');

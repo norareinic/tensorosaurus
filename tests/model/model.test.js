@@ -51,7 +51,9 @@ test('contract two open legs together', () => {
   near(g.p1[0], pb[0], 1e-6); near(g.p1[1], pb[1], 1e-6, 'ends where the second one did');
   a.x = -20; b.x = 120;
   near(legGeom(links()[0]).p0[1], pa[1], 1e-6, 'and stays there when tensors move');
-  eq(links()[0].tan, null, 'legs pointing at each other: a straight link');
+  eq(links()[0].tan, [[1, 0], [-1, 0]], 'the legs were not on one line: each end keeps its direction');
+  const c = addTensor({ x: 0, y: 200 }), d = addTensor({ x: 100, y: 200 });
+  eq(contractTogether(addOpenLeg(c.id, 'e').id, addOpenLeg(d.id, 'w').id).tan, null, 'on one line: a straight link');
 });
 
 test('Connect keeps the directions of the two legs: the link leaves each tensor the way its leg did', () => {
@@ -79,6 +81,27 @@ test('Connect keeps the directions of the two legs: the link leaves each tensor 
   // cutting the link gives back legs pointing up
   const [oa, ob] = cutLinks([l.id]);
   ok(geomAt(legGeom(oa), 0).d[1] < -0.9 && geomAt(legGeom(ob), 0).d[1] < -0.9, 'cut: two legs pointing up again');
+  // also when they nearly face each other, or do so side by side
+  for (const [d1, d2, y] of [[[0.985, -0.174], [-0.985, -0.174], 0], ['e', 'w', 12], ['e', [-0.995, 0.1], 0]]) {
+    state = newState();
+    const o = [addOpenLeg(addTensor({ x: 0, y: 0 }).id, d1), addOpenLeg(addTensor({ x: 240, y }).id, d2)], was = o.map(q => geomAt(legGeom(q), 0).d);
+    const n = legGeom(contractTogether(o[0].id, o[1].id)), now = [geomAt(n, 0).d, geomAt(n, 1).d.map(v => -v)];
+    was.forEach((d, i) => near(Math.hypot(d[0] - now[i][0], d[1] - now[i][1]), 0, 1e-6, `nearly facing (${d1} + ${d2}): direction ${i + 1} kept`));
+  }
+  // hand-set handles stay where they are, also on legs that nearly face each other and in a loop; the other leg's is the usual one
+  for (const [d1, d2, m1, m2] of [['e', 'w', [60, -8], [170, -6]], ['ne', 'n', [10, -90], null], ['n', 'nw', null, [200, -70]], ['n', 'e', [-30, -80], null]]) {
+    state = newState();
+    const p = addTensor({ x: 0, y: 0 }), q = d2 === 'e' ? p : addTensor({ x: 240, y: 0 }), o = [addOpenLeg(p.id, d1), addOpenLeg(q.id, d2)];
+    if (m1) setLegHandle(o[0], 'a', m1);
+    if (m2) setLegHandle(o[1], 'a', m2);
+    const before = o.map(legGeom), n = contractTogether(o[0].id, o[1].id), after = legGeom(n), what = `${d1} + ${d2}`;
+    [m1, m2].forEach((m, i) => {
+      const e = i ? after.p1 : after.p0;
+      near(Math.hypot(e[0] - before[i].p0[0], e[1] - before[i].p0[1]), 0, 1e-6, `${what}: same place on the edge`);
+      if (m) near(Math.hypot(after.k[i][0] - m[0], after.k[i][1] - m[1]), 0, 0.5, `${what}: handle kept`);
+      else ok(n.hk[i] > 30, `${what}: the other one has a usual length`);
+    });
+  }
 });
 
 test('Connect: legs at a right angle make an L; Straighten makes it a straight link', () => {
@@ -131,7 +154,7 @@ test('Connect joins two open legs of one tensor into a loop', () => {
   near(g.p1[0], pe[0], 1e-6); near(g.p1[1], pe[1], 1e-6, 'ends where the second one did');
   near(geomAt(g, 0).d[1], -1, 1e-6, 'leaves upwards'); near(geomAt(g, 1).d[0], -1, 1e-6, 'comes back in from the right');
   loopClear(l, 'top and right');
-  near(tipPast(l), LEG_OUT, 2, 'reaches as far past the edge as an open leg');
+  near(tipPast(l), LOOP_OUT, 2, 'reaches past the edge');
   ok(buildScene(null, true).some(it => it.id === l.id && it.cmds.some(c => c[0] === 'C')), 'drawn as a curve');
   // Space does it too
   const c = addTensor({ x: 300, y: 0 }), o1 = addOpenLeg(c.id, 'w'), o2 = addOpenLeg(c.id, 'sw');
@@ -160,7 +183,7 @@ test('a loop between two legs side by side is a round ear, not a thin hairpin', 
   const l = links()[0], pts = legPoly(l, 64), xs = pts.map(p => p[0]);
   loopClear(l, 'two legs up');
   ok(Math.max(...xs) - Math.min(...xs) > 2 * LANE_GAP, 'wider than the lane gap: ' + (Math.max(...xs) - Math.min(...xs)).toFixed(1));
-  ok(tipPast(l) > LEG_OUT / 2, 'and it sticks out');
+  ok(tipPast(l) > LOOP_OUT / 2, 'and it sticks out');
 });
 
 test('loops turn with their tensor, resize from their middle, keep their shape and cut into two legs', () => {
@@ -202,7 +225,7 @@ test('Contract moves the open legs onto the kept tensor', () => {
   near(g.p0[0], g.p1[0], 1e-6, 'still points straight up');
   near(outlineDepth(b, g.p0), 0, 0.3, 'starts on the new tensor’s edge');
   near(Math.abs(g.p0[0] - g2.p0[0]), LANE_GAP, 1e-6, 'beside the leg already going up, not on top of it');
-  near(g.p0[1] - g.p1[1], LEG_OUT, 0.3, 'usual length');
+  near(g.p0[1] - g.p1[1], LEG_OUT, END_SNAP, 'usual length');
 });
 
 test('Contract keeps the shape and place of the tensor selected last', () => {

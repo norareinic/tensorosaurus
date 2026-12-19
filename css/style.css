@@ -95,7 +95,7 @@ button, input { font-family: var(--ui); font-size: var(--fs); color: var(--ink);
   color: #f2f2f2;
   border-radius: 6px;
   height: 30px;
-  padding: 0 12px;
+  padding: 0 10px;
   cursor: pointer;
 }
 .hbtn:hover:not(:disabled) { border-color: var(--tomato); color: #fff; }
@@ -109,6 +109,7 @@ button, input { font-family: var(--ui); font-size: var(--fs); color: var(--ink);
 .export .hlabel { line-height: 1; }
 .htickcol { display: flex; flex-direction: column; gap: 8px; }
 .hcol { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
+#btnDefaults { width: min-content; height: 44px; line-height: 1.35; flex: none; } /* on two lines: the banner is tall, not wide */
 .spacer { flex: 1; }
 .hname { display: flex; align-items: center; gap: 6px; color: #ddd; white-space: nowrap; }
 .hname input[type=text] {
@@ -126,8 +127,8 @@ main { flex: 1; display: flex; min-height: 0; }
   overflow-y: auto;
   padding-bottom: 40px;
 }
-/* sidebar text is black (section titles keep their tomato): the muted grey becomes ink there */
-#left, #right { background: var(--cream); font-size: 13px; --fs: 13px; --muted: var(--ink); }
+/* sidebar text (and that of Customize defaults) is black (section titles keep their tomato): the muted grey becomes ink there */
+#left, #right, #defaultsPop, #savedPop { background: var(--cream); font-size: 13px; --fs: 13px; --muted: var(--ink); }
 #stage { flex: 1; position: relative; min-width: 0; background: #fff; }
 #canvas { width: 100%; height: 100%; display: block; cursor: default; touch-action: none; }
 /* a text typed in place (double-click): over the canvas where the text is, in its own font, size and colour (set by
@@ -257,12 +258,25 @@ input:focus, textarea:focus { outline: 2px solid rgba(123, 104, 238, 0.35); bord
 .chip.light { border: 1px solid rgba(0, 0, 0, 0.25); }
 .chip:hover { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--msb); }
 
-/* ---------- pop-ups: the colour menu of chips, the picker for any colour ---------- */
+/* ---------- pop-ups: the colour menu of chips, Customize defaults, the picker for any colour ---------- */
 /* the colour menu of a chip: the palette */
 #colorPop {
   position: fixed; z-index: 50; background: #fff; border-radius: 10px; padding: 8px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.06);
 }
+/* Customize defaults: a sidebar section under its banner button, each row with its Reset at the right end; beside it, Saved palettes */
+#defaultsPop, #savedPop {
+  position: fixed; z-index: 50; width: 324px; border-radius: 10px; padding-bottom: 6px; --lbl: 90px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+#defaultsPop .row { align-items: center; }
+#defaultsPop .row > .lbl { line-height: 28px; }
+#defaultsPop .row > [data-reset] { margin-left: auto; }
+#savedPop { width: 216px; }
+#savedPop .savedlist { max-height: calc(100vh - 240px); overflow-y: auto; }
+.savedpal { display: flex; gap: 4px; border: 0; border-radius: 6px; background: #fff; padding: 5px 7px; cursor: pointer; }
+.savedpal:hover, .savedpal.on { box-shadow: inset 0 0 0 1.5px var(--msb); }
+.savedpal .sw { cursor: inherit; }
 /* the picker for any colour: square (saturation → / brightness ↑), hue bar, one hex field */
 #pickPop {
   position: fixed; z-index: 60; width: 196px; background: #fff; border-radius: 10px; padding: 10px; font-size: 13px;
@@ -278,7 +292,10 @@ input:focus, textarea:focus { outline: 2px solid rgba(123, 104, 238, 0.35); bord
 .pick-hue .pick-dot { top: 50%; }
 .pick-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .pick-now { flex: none; width: 34px; height: 26px; border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
-#pickPop .pick-hex { flex: 1; min-width: 0; font-size: 14px; font-family: inherit; letter-spacing: 0.02em; }
+#pickPop .pick-hex { flex: 1; min-width: 0; font-size: 13px; font-family: inherit; letter-spacing: 0.02em; }
+/* the eyedropper, at the bottom of both: under the colours, or beside the hex field */
+.eyedrop { flex: none; display: grid; place-items: center; width: 28px; height: 26px; padding: 0; background: var(--cream); }
+#colorPop .eyedrop { margin-top: 8px; }
 #pickPop .pick-hex.bad { border-color: var(--tomato); outline-color: rgba(255, 99, 71, 0.35); }
 
 /* ---------- shapes ---------- */
@@ -316,10 +333,12 @@ body.adding, body.adding * { cursor: grabbing !important; }
 .neticon svg { display: block; }
 .netfields { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
 .netname { width: 100%; font-weight: bold; font-size: 12px; }
-.netfields input[type=number] { width: 48px; padding-right: 20px; -moz-appearance: textfield; }
-.netfields input[type=number]::-webkit-inner-spin-button,
-.netfields input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.stepper { position: relative; display: inline-flex; }
+.netfields input[type=number] { width: 48px; }
+/* number fields: our own arrows, always shown, instead of the browser's */
+.stepper { position: relative; display: inline-flex; flex: none; }
+.stepper input[type=number] { padding-right: 20px; -moz-appearance: textfield; }
+.stepper input::-webkit-inner-spin-button, .stepper input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.stepper + .unit { margin-left: -2px; }
 .steps { position: absolute; right: 1px; top: 1px; bottom: 1px; width: 17px; display: flex; flex-direction: column; border-left: 1px solid #e6dcc6; }
 .steps button {
   flex: 1; border: 0; padding: 0; background: #fff; color: var(--muted); font-size: 7px; line-height: 1;
@@ -381,6 +400,7 @@ body.adding, body.adding * { cursor: grabbing !important; }
 .row .aligngrid .ibtn svg { width: 18px; height: 18px; }
 .row:has(> .aligngrid) > .lbl { line-height: var(--rabtn); }
 .fontrow .chip { flex: none; width: 28px; }
+.row.fontrow input[type=number] { width: 50px; padding: 0 18px 0 4px; } /* room for three digits; the colour, italic and fonts fit beside it */
 .textfield input { flex: 1; height: 30px; font-size: 14px; }
 /* a free text's box: a row for each line (⇧Enter), as tall as the one-line box when it has one line */
 .textfield textarea { flex: 1; min-width: 0; height: auto; padding: 4px 6px; font: 14px/20px var(--ui); color: var(--ink); resize: none; overflow: hidden; }
@@ -475,11 +495,12 @@ html.phone #phoneNote {
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 /* ---------- narrower windows ---------- */
-@media (max-width: 1180px) {
+@media (max-width: 1279px) {
   #banner { gap: 10px; padding: 0 10px; }
   .brand { font-size: 40px; margin-right: 0; }
   .logo { width: 56px; height: 56px; }
   .hbtn { padding: 0 8px; }
+  .hname input[type=text] { width: 80px; }
 }
 @media (max-width: 980px) {
   :root { --panel-w: 228px; --dir: 32px; --abtn: 28px; }

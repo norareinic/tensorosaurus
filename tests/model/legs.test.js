@@ -1,18 +1,42 @@
 'use strict';
 /* ---------- Legs: where they run, loops, their style and label ---------- */
 
-test('every new open leg is 1½ grid steps (36 pt) long, from the tensor edge', () => {
-  eq(LEG_OUT, GRID * 1.5);
-  for (const shape of ['circle', 'square', 'rect', 'triangle', 'dot']) {
-    const t = addTensor({ shape, x: 0, y: 0 });
-    for (const d of ['n', 'e', 'sw']) near(legLen(addOpenLeg(t.id, d)), 36, 0.5, `${shape} ${d}`);
+const endSnaps = p => snapEnd(p).every((v, i) => Math.abs(v - p[i]) < 1e-6);
+test('a new open leg is 42 pt long from the tensor edge, and ends where a dragged end snaps', () => {
+  eq([LEG_OUT, END_SNAP], [42, 6]);
+  for (const shape of LIB_SHAPES) {
+    const t = addTensor({ shape, x: 480, y: 480 });
+    for (const d in DIRS) {
+      const l = addOpenLeg(t.id, d), u = norm(l.end);
+      near(legLen(l), 42, END_SNAP * Math.SQRT1_2 + 0.01, `${shape} ${d}`);
+      near(u[0], DIRS[d][0], 1e-6, 'direction'); near(u[1], DIRS[d][1], 1e-6, 'direction');
+      ok(endSnaps(freeEnd(l)), `${shape} ${d}: end snaps`);
+      const [m] = addLegsDir([t.id], d); // the pad puts it in a free lane, with Level
+      if (d.length === 1 && shape !== 'triangle') near(Math.abs(freeEnd(m)[+!DIRS[d][0]] - 480), Math.abs(l.end[+!DIRS[d][0]]), 1e-6, `${shape} ${d}: the next one beside it as long`);
+    }
   }
-  reset(); addPreset(netOptions('peps', { at: [0, 0], lx: 2, ly: 2 }));
-  for (const l of openLegs()) near(legLen(l), 36, 0.5, 'PEPS legs');
-  reset(); addPreset(netOptions('ttn', { at: [0, 0], depth: 2 }));
-  for (const l of openLegs()) near(legLen(l), 36, 0.5, 'TTN legs');
-  reset(); addPreset(netOptions('mps', { at: [0, 0], n: 3 }));
-  for (const l of openLegs()) near(legLen(l), 36, 0.5, 'MPS legs');
+  for (const shape of ['circle', 'square', 'rect']) for (const d of ['n', 'e', 's', 'w']) near(legLen(addOpenLeg(addTensor({ shape, x: 0, y: 0 }).id, d)), 42, 0.01, `${shape} ${d}: exactly`);
+  near(Math.hypot(...addOpenLeg(addTensor({ x: 0, y: 0 }).id, [0.8, 0.6]).end), 24 + 42, 0.3, 'any other direction: exactly, where it ends');
+});
+
+test('networks: tensors a multiple of the snap step apart, legs that a new one matches, also by dragging', () => {
+  settings.snap = true;
+  for (const [net, o] of [['mps', { n: 4 }], ['mpo', { n: 5 }], ['peps', { lx: 3, ly: 2 }], ['ttn', { depth: 3 }]]) {
+    state = newState(); addPreset(netOptions(net, { at: [0, 0], ...o }));
+    ok(state.tensors.every(t => t.x === snapV(t.x) && t.y === snapV(t.y)), `${net}: tensors`); ok(openLegs().every(l => endSnaps(freeEnd(l))), `${net}: free ends`);
+  }
+  // MPS and PEPS legs are those of the leg pad, also after dragging one away and back; a TTN leg is made by dragging
+  state = newState(); addPreset(netOptions('mps', { at: [0, 0], n: 2 }));
+  const m = openLegs()[0], o = addOpenLeg(addTensor({ x: 240, y: 0 }).id, 's');
+  eq(o.end.map(r2), m.end.map(r2), 'MPS');
+  select(o.id); dragLegHandle(o, 'end', [240, 120]); eq(o.end.map(r2), [0, 120], 'longer');
+  dragLegHandle(o, 'end', [241, 64]); eq(o.end.map(r2), m.end.map(r2), 'back to the usual length');
+  state = newState(); addPreset(netOptions('peps', { at: [0, 0], lx: 2, ly: 2 }));
+  const p = openLegs()[0]; near(Math.hypot(p.end[0] - addOpenLeg(p.a, 'se').end[0], p.end[1] - addOpenLeg(p.a, 'se').end[1]), 0, 1e-6, 'PEPS');
+  state = newState(); addPreset(netOptions('ttn', { at: [0, 0], depth: 1 }));
+  const [a] = openLegs(), b = addTensor({ x: 240, y: state.tensors[0].y }), l = addOpenLeg(b.id, 's');
+  select(l.id); dragLegHandle(l, 'end', [b.x + a.end[0] + 2, b.y + a.end[1] - 2]);
+  near(l.end[0], a.end[0], 1e-6); near(l.end[1], a.end[1], 1e-6, 'TTN');
 });
 
 test('legs start on the tensor edge, not in the middle', () => {
@@ -24,12 +48,12 @@ test('legs start on the tensor edge, not in the middle', () => {
   near(g.p1[0], 144 - 24, 0.3, 'arrives at the square edge');
   const go = legGeom(o);
   near(go.p0[1], -24, 0.3, 'open leg leaves from the top edge'); near(go.p1[1], -(24 + LEG_OUT), 0.01, 'free end unchanged');
-  // default sizes: a shape centred on a snap point has its edges, and its new legs' free ends, on snap points too
+  // default sizes: a shape centred on a snap point has its edges on snap points too, its new legs' free ends on the finer END_SNAP
   for (const k of ['circle', 'square', 'rect', 'triangle']) {
     const s = getShapeDef(k);
     ok(s.w / 2 % SNAP === 0 && s.h / 2 % SNAP === 0, `${k}: ${s.w} × ${s.h}`);
     const q = addTensor({ shape: k, x: 480, y: 480 }), e = legGeom(addOpenLeg(q.id, 's')).p1;
-    near(e[1], snapV(e[1]), 0.01, `${k}: a new leg ends on a snap point`);
+    near(e[1], snapEnd(e)[1], 0.01, `${k}: a new leg's end`);
   }
   const d = $(`#scene path[data-id="${l.id}"]`).getAttribute('d');
   near(+d.match(/^M([-\d.]+)/)[1], 24, 0.3, 'drawn from the edge');

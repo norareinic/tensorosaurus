@@ -153,5 +153,5 @@ test('banner fits a 1280 px wide window without cutting anything off', () => {
   if (window.innerWidth < 1280) skip('needs a window at least 1280 px wide (as tests/run.sh has)');
   const b = $('#banner');
   ok(b.scrollWidth <= b.clientWidth, `needs ${b.scrollWidth}px of ${b.clientWidth}px`);
-  for (const id of ['#chkWhite', '#chkSelOnly', '#btnPDF']) ok($(id).getBoundingClientRect().right <= b.clientWidth, `${id} visible`);
+  for (const id of ['#chkWhite', '#chkSelOnly', '#btnPDF', '#btnDefaults']) ok($(id).getBoundingClientRect().right <= b.clientWidth, `${id} visible`);
 });

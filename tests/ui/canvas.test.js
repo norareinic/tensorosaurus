@@ -326,7 +326,7 @@ test('resizing several objects spreads them out and stretches the legs with them
   near(freeEnd(o)[1], endY, 0.5, 'selected open leg keeps its free end height');
   near(x.x, -24 + 2 * 72, 0.5, 'text moves with the box');
   near(x.size, size0 * 2, 0.2, 'text grows along');
-  eq([a.label.size, o.label.size], [FONT_SIZE, LEG_FONT_SIZE], 'tensor and leg labels keep their size');
+  eq([a.label.size, o.label.size], [TEXT_SIZE, TEXT_SIZE], 'tensor and leg labels keep their size');
 });
 
 test('enlarging a tensor keeps its open legs their length, outside its edge (handles and Size)', () => {

@@ -58,6 +58,21 @@ test('Open loads a saved file and takes its name', async () => {
   eq($('#projName').value, 'grid');
 });
 
+test('Open keeps the looks of the file, whatever Customize defaults says; new objects use it', async () => {
+  addTensor({ x: 0, y: 0 }); addTensor({ x: 96, y: 0, fill: TOMATO }); addRectBox([0, 0]); addOpenLeg('t1', 'n'); addText({ x: 0, y: 99 });
+  const text = saveDoc(), mine = ['#112233', '#445566', ...PALETTE.slice(2)];
+  ok(!text.includes(SLATEBLUE), 'mediumslateblue is the format\'s default: not written out');
+  setDefaults({ palette: mine, edgeW: 2, textSize: 20, labelFont: 'sans', textFont: 'cm' });
+  await openFile(text, 'old.json');
+  eq([...state.tensors.map(t => t.fill), state.boxes[0].color], [SLATEBLUE, TOMATO, SLATEBLUE], 'as saved');
+  eq(JSON.parse(saveDoc()), JSON.parse(text), 'widths, sizes and fonts too');
+  eq(settings.palette, mine, 'the palette stays');
+  eq(addTensor({}).fill, '#112233', 'a new tensor');
+  const again = saveDoc(); setDefaults(DEFAULTS); loadDoc(again);
+  eq(state.tensors.map(t => t.fill), [SLATEBLUE, TOMATO, '#112233'], 'and the other way round');
+  const t = state.tensors[2]; eq([t.sw, t.label.size, t.label.font], [2, 20, 'sans'], 'with its width, size and font');
+});
+
 test('Open rejects a file that is not a drawing', async () => {
   addNet('mps');
   await openFile('{"hello": 1}', 'nope.json');

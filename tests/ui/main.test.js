@@ -23,12 +23,14 @@ const remembered = stored => {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(stored));
   loadSettings();
 };
-test('settings: only snap, background, selection, colour and name are remembered', () => {
-  settings.edgeW = 1.6; settings.projName = 'kept';
+test('settings: only snap, background, selection, Customize defaults, colour and name are remembered', () => {
+  settings.projName = 'kept';
   realSaveSettings();
   eq(Object.keys(JSON.parse(localStorage.getItem(SETTINGS_KEY))).sort(), [...SAVED_SETTINGS, 'sv'].sort());
-  remembered({ edgeW: 1.6, edge: 'red', snap: true, projName: 'x', sv: SETTINGS_VERSION });
-  eq([settings.edgeW, settings.edge, settings.snap, settings.projName], [APP_LINE.edgeW, APP_LINE.edge, true, 'x']);
+  remembered({ edge: 'red', snap: true, projName: 'x', sv: SETTINGS_VERSION });
+  eq([settings.edge, settings.snap, settings.projName], [BLACK, true, 'x']);
+  remembered({ edgeW: 1.6 });
+  eq(settings.edgeW, DEFAULTS.edgeW, 'a line width from before Customize defaults: forgotten');
 });
 
 test('settings: snap is on by default; off is remembered, unless stored when off was the default', () => {
@@ -45,6 +47,27 @@ test('settings: no project name by default, also for the old default name', () =
   eq(settings.projName, '', 'the old default name is dropped');
   remembered({ projName: 'my figure' });
   eq(settings.projName, 'my figure', 'a real name is kept');
+});
+
+test('settings: Customize defaults is remembered; what is no use in it becomes the app’s own', () => {
+  const mine = ['#112233', ...PALETTE.slice(1)], more = { edgeW: 2.5, textSize: 20, labelFont: 'sans', textFont: 'cm' };
+  setDefaults({ palette: mine, ...more }); realSaveSettings();
+  remembered(JSON.parse(localStorage.getItem(SETTINGS_KEY)));
+  eq([settings.palette, settings.newFill], [mine, '#112233'], 'back after a reload, with the colour for new tensors');
+  eq(defaultsNow(), { palette: mine, ...more }, 'and the others');
+  remembered({ sv: SETTINGS_VERSION, edgeW: 'wide', textSize: null, labelFont: 'Arial', textFont: 3 });
+  eq(defaultsNow(), DEFAULTS, 'nothing usable');
+  remembered({ sv: SETTINGS_VERSION, edgeW: -5, textSize: 1e9 });
+  eq([settings.edgeW, settings.textSize], [0.5, 400], 'kept in range');
+  remembered({ sv: SETTINGS_VERSION, savedPalettes: [PALETTE, mine, ['teal'], 'teal', null] });
+  eq(settings.savedPalettes, [mine, ['#008080', ...PALETTE.slice(1)]], 'saved palettes: checked the same way, the app’s own not kept twice');
+  for (const savedPalettes of [undefined, null, 'teal', {}]) { remembered({ sv: SETTINGS_VERSION, savedPalettes }); eq(settings.savedPalettes, [], 'none'); }
+  remembered({ sv: SETTINGS_VERSION, palette: ['teal', 'no colour', null] });
+  eq(settings.palette, ['#008080', ...PALETTE.slice(1)], 'names become hex, anything else the default');
+  for (const palette of [null, 'teal', 7]) {
+    remembered({ sv: SETTINGS_VERSION, palette, newFill: TOMATO });
+    eq([settings.palette, settings.newFill], [PALETTE, TOMATO], 'not a list: the default palette');
+  }
 });
 
 test('settings: remembered colour names become #rrggbb, gold our yellow', () => {

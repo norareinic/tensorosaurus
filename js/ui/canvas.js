@@ -763,7 +763,8 @@ function onMove(e) {
       let end = [drag.orig[0] + m[0] - drag.start[0], drag.orig[1] + m[1] - drag.start[1]];
       if (settings.snap) {
         const A = tensorById(l.a), base = [A.x + l.aoA[0], A.y + l.aoA[1]];
-        end = [snapV(base[0] + end[0]) - base[0], snapV(base[1] + end[1]) - base[1]];
+        const p = snapEnd([base[0] + end[0], base[1] + end[1]]);
+        end = [p[0] - base[0], p[1] - base[1]];
       }
       if (Math.hypot(end[0], end[1]) < 4) return;
       l.end = end;
@@ -785,7 +786,7 @@ function onMove(e) {
     case 'placeleg': { // after a right-click: the new leg's free end follows the pointer, no button held
       const t = tensorById(drag.tid), l = legById(drag.legId);
       if (!t || !l) { drag = null; svgEl.classList.remove('grabbing', 'dropok'); return; }
-      const p = settings.snap ? [snapV(m[0]), snapV(m[1])] : m, v = [p[0] - t.x - l.aoA[0], p[1] - t.y - l.aoA[1]];
+      const p = settings.snap ? snapEnd(m) : m, v = [p[0] - t.x - l.aoA[0], p[1] - t.y - l.aoA[1]];
       if (outlineDepth(t, m) < -4) l.end = v; // not back into its tensor
       svgEl.classList.toggle('dropok', !!tensorAt(m, t.id));
       renderCanvas();
@@ -801,7 +802,7 @@ function onMove(e) {
         const at = !tensorSides(t).length ? null : [s, drag.start].find(q => outlineDepth(t, q) >= 1);
         drag.ao = at ? [at[0] - t.x, at[1] - t.y] : [0, 0];
       }
-      const p = settings.snap ? [snapV(m[0]), snapV(m[1])] : m, v = [p[0] - t.x - drag.ao[0], p[1] - t.y - drag.ao[1]];
+      const p = settings.snap ? snapEnd(m) : m, v = [p[0] - t.x - drag.ao[0], p[1] - t.y - drag.ao[1]];
       if (!drag.legId) {
         if (outlineDepth(t, m) > -4) return; // still on (or just outside) its tensor
         const l = addOpenLeg(t.id, norm(v), { len: Math.max(4, Math.hypot(v[0], v[1])), aoA: drag.ao.slice() });

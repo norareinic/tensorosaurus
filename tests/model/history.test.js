@@ -9,4 +9,5 @@ test('undo and redo', () => {
   eq($('#btnRedo').disabled, false, 'redo button enabled');
   redo(); redo(); eq(state.tensors[0].fill, 'gold');
   eq($('#btnRedo').disabled, true, 'redo button disabled at the end');
+  realAutosave(); eq(JSON.parse(localStorage.getItem('tensorosaurus.doc')), state, 'the autosave is the drawing alone');
 });

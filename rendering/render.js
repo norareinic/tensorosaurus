@@ -35,7 +35,7 @@
      addLink(a, b, {label: {text, size, color, italic, font, t, off}, color, sw, dash})   a leg between tensors a and b (ids);
        a === b: a loop, needs tan (see contractTogether); label t: where along the leg (0…1), off: how far off it
      addOpenLeg(tid, dir, {len, label, color, sw, dash})   dir: 'n' 'ne' 'e' 'se' 's' 'sw' 'w' 'nw' or [dx, dy];
-       len from the centre (default: LEG_OUT = 36 pt past the edge)
+       len from the centre (default: LEG_OUT = 42 pt past the edge, its end on the 6 pt steps in the eight named directions)
      addText({x, y, text, size, color, italic, font, align: 'left'|'center'|'right', rot})   text: '\n' for new lines;
        LaTeX-like A_i^{\dagger}, \chi, \hat{m} (also \bar \tilde \dot \vec, over several letters too), d m^3 t^2 (a space is a space); italic (true): the whole text, as in labels;
        font: 'cm' (Computer Modern) or 'sans' (DejaVu Sans). Labels start as 'cm' italic, as in LaTeX; texts as 'sans'
