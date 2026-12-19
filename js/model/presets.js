@@ -69,8 +69,8 @@ function buildTTN(o, opt) {
         legMiddleTo(addLink(cur[0], t.id, { tan: [DIRS.ne.slice(), DIRS.nw.slice()] }), [t.x - sp / 2, t.y - sp * 5 / 16]);
       }
       if (lvl === d - 1) {
-        // as low as a leg straight down, a grid step to either side: where snapEnd puts a dragged end too
-        for (const x of [-GRID, GRID]) { const y = GRID + LEG_OUT; addOpenLeg(t.id, [x, y], { len: Math.hypot(x, y) }); }
+        // their free ends on the grid: a step to either side, three down
+        for (const x of [-GRID, GRID]) { const y = 3 * GRID; addOpenLeg(t.id, [x, y], { len: Math.hypot(x, y) }); }
       }
     }
     prev = cur;

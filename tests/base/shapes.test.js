@@ -11,6 +11,7 @@ test('shape library: circle, square, rectangle, triangle, dot, in both sidebars'
 test('default sizes: a 48 pt circle, the other shapes about as big; all lines 4 pt', () => {
   const t = addTensor({ x: 0, y: 0 }), u = addTensor({ shape: 'square', x: 100, y: 0 });
   eq([t.shape, t.w, t.h, t.sw], ['circle', 48, 48, 4]);
+  eq([SHAPES.dot.w, SHAPES.dot.h], [27, 27], 'the dot');
   for (const k of ['square', 'rect', 'triangle']) {
     const d = SHAPES[k];
     ok(Math.min(d.w, d.h) >= 38 && Math.max(d.w, d.h) <= 80, `${k} is ${d.w}×${d.h}`);

@@ -13,7 +13,7 @@
     'base/util', 'base/shapes',
     'model/doc', 'model/legs', 'model/lines', 'model/boxes', 'model/history', 'model/model', 'model/transform',
     'model/presets',
-    'layout/boxfit', 'layout/level', 'layout/align',
+    'layout/boxfit', 'layout/level', 'layout/align', 'layout/snap',
     'output/text', 'output/scene', 'output/export', 'rendering/raster',
     'ui/canvas', 'ui/panels', 'ui/main',
     'integration/files', 'integration/objects'

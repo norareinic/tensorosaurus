@@ -64,7 +64,7 @@ test('Open keeps the looks of the file, whatever Customize defaults says; new ob
   ok(!text.includes(SLATEBLUE), 'mediumslateblue is the format\'s default: not written out');
   setDefaults({ palette: mine, edgeW: 2, textSize: 20, labelFont: 'sans', textFont: 'cm' });
   await openFile(text, 'old.json');
-  eq([...state.tensors.map(t => t.fill), state.boxes[0].color], [SLATEBLUE, TOMATO, SLATEBLUE], 'as saved');
+  eq([...state.tensors.map(t => t.fill), state.boxes[0].color], [SLATEBLUE, TOMATO, paleOf(SLATEBLUE)], 'as saved');
   eq(JSON.parse(saveDoc()), JSON.parse(text), 'widths, sizes and fonts too');
   eq(settings.palette, mine, 'the palette stays');
   eq(addTensor({}).fill, '#112233', 'a new tensor');

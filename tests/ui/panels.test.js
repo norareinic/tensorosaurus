@@ -498,30 +498,30 @@ test('Size is only offered for one tensor', () => {
   ok($('#right input[data-prop="sw"]'), 'edge width still there');
 });
 
-test('Tensor: Color, Edge and Width each a row, each palette in one line on the right of its name', () => {
+test('Tensor: the colours in one line on the right of their name; Edge one row below: colour chip, then width', () => {
   const t = addTensor({ x: 0, y: 0 }); select(t.id);
-  const fill = $('#right .sw[data-field="fill"]').closest('.swatches'), edge = $('#right .sw[data-field="stroke"]').closest('.swatches');
+  const fill = $('#right .sw[data-field="fill"]').closest('.swatches'), chip = $('#right .chip[data-colorpop="stroke"]'), w = $('#right input[data-prop="sw"]');
   eq(fill.closest('.row').querySelector('.lbl').textContent, 'Color');
-  eq(edge.closest('.row').querySelector('.lbl').textContent, 'Edge');
-  ok(edge.getBoundingClientRect().top >= fill.getBoundingClientRect().bottom, 'Edge below Color');
-  near(edge.getBoundingClientRect().left, fill.getBoundingClientRect().left, 0.5, 'lined up');
-  for (const [name, pal] of [['fill', fill], ['edge', edge]]) {
-    const sws = [...pal.children];
-    eq(sws.length, 8, `${name}: 8 choices`);
-    eq(new Set(sws.map(s => Math.round(s.getBoundingClientRect().top))).size, 1, `${name}: one line`);
-  }
-  ok(edge.getBoundingClientRect().right <= $('#right .sec').getBoundingClientRect().right - parseFloat(css($('#right .sec'), 'padding-right')) + 0.5, 'fits in the sidebar');
-  const w = $('#right input[data-prop="sw"]');
-  eq(w.closest('.row').querySelector('.lbl').textContent, 'Width');
-  ok(w.getBoundingClientRect().top >= edge.getBoundingClientRect().bottom, 'below Edge');
-  $(`#right .sw[data-field="stroke"][data-color="${TOMATO}"]`).click();
-  eq(t.stroke, TOMATO, 'still sets the edge colour');
+  eq(fill.children.length, 8, '8 choices');
+  eq(new Set([...fill.children].map(s => Math.round(s.getBoundingClientRect().top))).size, 1, 'one line');
+  const row = chip.closest('.row');
+  eq([row.querySelector('.lbl').textContent, w.closest('.row') === row], ['Edge', true], 'colour and width in the Edge row');
+  ok(row.getBoundingClientRect().top >= fill.getBoundingClientRect().bottom, 'below Color');
+  near(chip.getBoundingClientRect().left, fill.getBoundingClientRect().left, 0.5, 'lined up');
+  ok(chip.getBoundingClientRect().right < w.getBoundingClientRect().left, 'the colour first');
+  const size = q => [q.offsetWidth, q.offsetHeight];
+  eq(size(chip), size($('#right .chip[data-colorpop="tlabel"]')), 'as big as the text colour');
+  ok(!$('#right .sw[data-field="stroke"]') && !$('#right input[data-prop="dash"]'), 'no palette, nothing to dash');
+  pickChip('stroke', TOMATO);
+  eq([t.stroke, cssHex(css($('#right .chip[data-colorpop="stroke"]'), 'background-color'))], [TOMATO, TOMATO], 'sets the edge colour and shows it');
+  pickChip('stroke', 'none');
+  eq(t.stroke, 'none'); ok($('#right .chip[data-colorpop="stroke"]').classList.contains('none'), 'no edge: crossed out');
 });
 
 test('line properties from the Lines panel', () => {
   const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 100, y: 0 });
   const l = addLink(a.id, b.id); select(l.id);
-  $(`#right .sw[data-field="legColor"][data-color="${TOMATO}"]`).click();
+  pickChip('legColor', TOMATO);
   eq(l.color, TOMATO);
   const d = $('#right input[data-prop="dash"]'); d.checked = true; d.dispatchEvent(new Event('change', { bubbles: true }));
   ok(legById(l.id).dash, 'dashed');
@@ -532,11 +532,14 @@ test('Lines: colour, width and length first, the text options last', () => {
   select(o.id);
   const sec = $$('#right .sec').find(s => /^Lines/.test(s.querySelector('h2').textContent));
   const y = s => sec.querySelector(s).getBoundingClientRect().top;
-  ok(y('.sw[data-field="legColor"]') < y('input[data-prop="lw"]'), 'colour, then width');
+  const line = sec.querySelector('.chip[data-colorpop="legColor"]').closest('.row'), parts = ['.chip', 'input[data-prop="lw"]', 'input[data-prop="dash"]'].map(q => line.querySelector(q).getBoundingClientRect());
+  ok(parts[0].right < parts[1].left && parts[1].right < parts[2].left, 'colour, width and dashed in one row');
+  ok(parts.every(r => Math.abs(r.top + r.height / 2 - parts[0].top - parts[0].height / 2) < 4), 'on one line');
+  ok(line.querySelector('.tick').getBoundingClientRect().right <= sec.getBoundingClientRect().right, 'it fits');
   ok(y('input[data-prop="lw"]') < y('input[data-prop="llen"]'), 'then length');
   ok(y('input[data-prop="llen"]') < y('input.maintext'), 'then the text');
   ok(y('input.maintext') < y('input[data-prop="lsize"]'), 'font size and colour at the very end');
-  eq(sec.querySelector('.sw[data-field="legColor"]').closest('.row').querySelector('.lbl').textContent, 'Color');
+  eq(line.querySelector('.lbl').textContent, 'Line');
   eq(sec.lastElementChild, sec.querySelector('input[data-prop="lsize"]').closest('.row'), 'nothing after the text options');
 });
 
@@ -695,20 +698,18 @@ test('Text section: Turn and Align on the right of their names, all lined up wit
 });
 
 /* ---------- right: contract boxes and cuts ---------- */
-test('contract box: Color, Edge and Width rows like a tensor\'s, colours with dashed edges', () => {
+test('contract box: Color and Edge rows like a tensor\'s, colours with dashed edges', () => {
   const [a, b] = row3();
   select(a.id, b.id); clickRight('boxFit');
   const sec = sectionOf('Contract box');
-  eq([...sec.querySelectorAll('.row .lbl')].map(s => s.textContent), ['Color', 'Edge', 'Width']);
-  const fill = sec.querySelector('.sw.pale').closest('.swatches'), edge = sec.querySelector('.sw[data-field="boxStroke"]').closest('.swatches');
-  for (const [name, pal, n] of [['color', fill, 6], ['edge', edge, 7]]) {
-    const sws = [...pal.children];
-    eq(sws.length, n, `${name}: ${n} choices`);
-    eq(new Set(sws.map(s => Math.round(s.getBoundingClientRect().top))).size, 1, `${name}: one line`);
-  }
-  for (const sw of sec.querySelectorAll('.sw.pale')) {
+  eq([...sec.querySelectorAll('.row .lbl')].map(s => s.textContent), ['Color', 'Edge']);
+  const sws = [...sec.querySelector('.sw.pale').closest('.swatches').children];
+  eq(sws.length, 6, '6 colours');
+  eq(new Set(sws.map(s => Math.round(s.getBoundingClientRect().top))).size, 1, 'one line');
+  eq(sec.querySelector('.chip[data-colorpop="boxStroke"]').closest('.row'), sec.querySelector('input[data-prop="boxsw"]').closest('.row'), 'edge colour and width in one row');
+  for (const [i, sw] of sec.querySelectorAll('.sw.pale').entries()) {
     eq(css(sw, 'border-top-style'), 'dashed', `${sw.dataset.color}: dashed edge`);
-    eq(cssHex(css(sw, 'border-top-color')), sw.dataset.color, 'in its own colour');
+    eq(cssHex(css(sw, 'border-top-color')), strongColors()[i], 'in the palette colour');
   }
 });
 
@@ -720,8 +721,8 @@ test('contract box: no colour, like no edge on a tensor; still picked by a click
   const none = $('#right .sw[data-field="boxColor"]');
   eq(none.dataset.color, 'none', 'first choice: none');
   ok(none.classList.contains('none'), 'the same look as no edge');
-  select(a.id); const edgeNone = $('#right .sw[data-field="stroke"][data-color="none"]');
-  eq(css(edgeNone, 'background-image'), (select(box.id), css($('#right .sw[data-field="boxColor"][data-color="none"]'), 'background-image')), 'same icon');
+  select(a.id); openChip('stroke'); const edgeNone = css($('#colorPop .sw[data-color="none"]'), 'background-image');
+  eq(edgeNone, (closeColorPop(), select(box.id), css($('#right .sw[data-field="boxColor"][data-color="none"]'), 'background-image')), 'same icon');
   $('#right .sw[data-field="boxColor"][data-color="none"]').click();
   eq(boxById(box.id).color, 'none');
   ok($('#right .sw[data-field="boxColor"][data-color="none"]').classList.contains('on'), 'shown as chosen');
@@ -790,30 +791,26 @@ test('Turn options sit on the Turn row; Straighten below, lined up with them', (
 /* ---------- colours ---------- */
 test('edge and line colours: black, white, then the palette colours, without beige', () => {
   const want = [BLACK, WHITE, SLATEBLUE, TOMATO, OLIVE, GOLD];
-  const colors = field => $$(`#right .sw[data-field="${field}"][data-color]`).map(s => s.dataset.color).filter(c => c !== 'none');
   const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 }), l = addLink(a.id, b.id);
   select(a.id);
-  eq(colors('stroke'), want, 'tensor edge');
-  eq($('#right .sw[data-field="stroke"]').dataset.color, 'none', 'no edge stays the first choice');
-  ok($('#right .sw[data-field="stroke"]').closest('.swatches').querySelector('.sw.custom'), 'and any colour the last');
-  eq(colors('fill'), [...PALETTE, BLACK, WHITE], 'tensor colour is unchanged (with beige)');
+  eq(chipColors('stroke'), ['none', ...want], 'tensor edge, no edge first');
+  ok($('#colorPop .swatches').lastElementChild.matches('.sw.custom[data-pick="stroke"]'), 'and any colour the last');
+  eq($$('#right .sw[data-field="fill"]').map(s => s.dataset.color), [...PALETTE, BLACK, WHITE], 'tensor colour is unchanged (with beige)');
   select(l.id);
-  eq(colors('legColor'), want, 'line colour');
+  eq(chipColors('legColor'), want, 'line colour');
   select(a.id, b.id); clickRight('boxFit');
-  eq(colors('boxStroke'), want, 'contract box edge');
-  select(l.id); $(`#right .sw[data-field="legColor"][data-color="${WHITE}"]`).click();
+  eq(chipColors('boxStroke'), want, 'contract box edge');
+  select(l.id); pickChip('legColor', WHITE);
   eq(l.color, WHITE, 'white can be picked for a line');
 });
 
 test('the palette marks black for what is black, not the custom colour', () => {
   const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 }), l = addLink(a.id, b.id);
-  const marked = field => $$(`#right .sw[data-field="${field}"].on`);
+  const marked = field => { openChip(field); return $$('#colorPop .sw.on'); };
   select(a.id);
   eq(marked('stroke').map(s => s.dataset.color), [BLACK], 'edge: the black swatch is marked');
-  ok(!$('#right .sw.custom[data-pick="stroke"].on'), 'the custom colour is not');
   select(l.id);
   eq(marked('legColor').map(s => s.dataset.color), [BLACK], 'leg: black marked');
-  ok(!$('#right .sw.custom.on'), 'custom not marked');
   select(a.id); $('#right [data-action="setShape"][data-shape="dot"]').click();
   eq(tensorById(a.id).fill, BLACK, 'turning a tensor into a dot makes it black');
 });
@@ -859,11 +856,12 @@ test('every palette ends with our own colour picker, not the browser’s', () =>
   ok(!$$('input[type="color"]').length, 'no browser colour inputs anywhere');
   const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 }), l = addLink(a.id, b.id); commit();
   select(a.id);
-  eq(['fill', 'stroke'].map(f => !!$(`#right .sw.custom[data-pick="${f}"]`)), [true, true], 'tensor colour and edge');
+  const onChip = f => { openChip(f); return !!$(`#colorPop .sw.custom[data-pick="${f}"]`); };
+  ok($('#right .sw.custom[data-pick="fill"]') && onChip('stroke'), 'tensor colour and edge');
   ok($('#left .sw.custom[data-pick="newFill"]'), 'colour for new tensors');
-  select(l.id); ok($('#right .sw.custom[data-pick="legColor"]'), 'line colour');
+  select(l.id); ok(onChip('legColor'), 'line colour');
   select(a.id, b.id); clickRight('boxFit');
-  ok($('#right .sw.custom[data-pick="boxColor"]') && $('#right .sw.custom[data-pick="boxStroke"]'), 'contract box colour and edge');
+  ok($('#right .sw.custom[data-pick="boxColor"]') && onChip('boxStroke'), 'contract box colour and edge');
 });
 
 test('colour picker: one hex field, applied as you type, one undo step, Enter closes it', () => {
@@ -1011,12 +1009,12 @@ test('Customize defaults: a new palette is offered everywhere and used for new o
   eq($$('#defaultsPop .sw').map(s => cssHex(css(s, 'background-color'))), mine, 'shown in the menu');
   eq(offeredNew(), [...mine, BLACK, WHITE], 'new tensors');
   eq(offered('#right .sw[data-field="fill"]'), [...mine, BLACK, WHITE], 'the selected tensor, straight away');
-  eq(offered('#right .sw[data-field="stroke"]'), [BLACK, WHITE, ...mine], 'edges: the last too, now that it is not a light one');
-  select(l.id); eq(offered('#right .sw[data-field="legColor"]'), [BLACK, WHITE, ...mine], 'legs');
-  select(box.id); eq(offered('#right .sw[data-field="boxColor"]'), mine, 'box fills');
+  eq(chipColors('stroke'), ['none', BLACK, WHITE, ...mine], 'edges: the last too, now that it is not a light one');
+  select(l.id); eq(chipColors('legColor'), [BLACK, WHITE, ...mine], 'legs');
+  select(box.id); eq(offered('#right .sw[data-field="boxColor"]'), mine.map(c => paleOf(c)), 'box fills');
   select(x.id); $('#right [data-colorpop]').click(); eq(offered('#colorPop .sw'), [...mine, BLACK, WHITE], 'text'); closeColorPop();
-  eq([old.fill, box.color, undoHistory.past.length], [SLATEBLUE, SLATEBLUE, steps + 5], 'the drawing is as it was; an undo step a colour');
-  eq([addTensor({}).fill, addRectBox([0, 0]).color], [mine[0], mine[0]], 'new tensors and boxes');
+  eq([old.fill, box.color, undoHistory.past.length], [SLATEBLUE, paleOf(SLATEBLUE), steps + 5], 'the drawing is as it was; an undo step a colour');
+  eq([addTensor({}).fill, addRectBox([0, 0]).color], [mine[0], paleOf(mine[0])], 'new tensors and boxes');
   ['mps', 'mpo', 'peps', 'ttn'].forEach((net, i) => {
     ok($(`.neticon[data-net="${net}"]`).innerHTML.includes(mine[i]), `${net} picture`);
     state = newState(); addNet(net); ok(state.tensors.every(t => t.fill === mine[i]), `${net} colour`);
@@ -1063,8 +1061,11 @@ test('Saved palettes: a second menu beside Customize defaults; save the palette 
   svgEl.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); ok(!savedOpen() && !defaultsOpen(), 'a click elsewhere closes both');
 });
 
-test('Customize defaults: line width, text size and the fonts are for new objects', () => {
-  const old = addTensor({ x: 0, y: 0 }), was = JSON.stringify(old); commit();
+test('Customize defaults: line width, text size and the fonts are for new objects, and labels still empty', () => {
+  const old = addTensor({ x: 0, y: 0, label: { text: 'A' } }), was = JSON.stringify(old);
+  const empty = addTensor({ x: 0, y: 200 }).id, leg = addOpenLeg(empty, 'n').id, byHand = addOpenLeg(empty, 's').id;
+  legById(byHand).label.size = 33; commit();
+  const labels = () => [tensorById(empty), legById(leg), legById(byHand)].map(o => [o.label.size, o.label.font]);
   const icons = $('#left').innerHTML, steps = undoHistory.past.length;
   $('#btnDefaults').click();
   eq([+defaultField('edgeW').value, +defaultField('textSize').value], [4, 28], 'today\u2019s values');
@@ -1074,13 +1075,14 @@ test('Customize defaults: line width, text size and the fonts are for new object
   $('#defaultsPop [data-default="labelFont"][data-font="sans"]').click(); $('#defaultsPop [data-default="textFont"][data-font="cm"]').click();
   eq([on('labelFont'), on('textFont')], [['sans'], ['cm']], 'the picked ones ringed');
   eq(undoHistory.past.length, steps + 4, 'an undo step each');
-  eq(JSON.stringify(old), was, 'the drawing is as it was');
+  eq(JSON.stringify(old), was, 'what is drawn is as it was');
+  eq(labels(), [[20, 'sans'], [20, 'sans'], [33, 'sans']], 'empty labels follow, but not a size set by hand');
   const t = addTensor({ x: 200, y: 0 }), l = addOpenLeg(t.id, 'n'), k = addLink(old.id, t.id), x = addText({});
   eq([t, l, k, ...['line', 'arrow', 'curly'].map(kind => addLineAt(kind, [0, 0]))].map(o => o.sw), [2, 2, 2, 2, 2, 2], 'width of edges, legs, lines, arrows and brackets');
   eq([addLineAt('cut', [0, 0]).sw, addRectBox([0, 0]).sw], [CUT_SW, BOX_SW], 'cuts and contract box edges have their own');
   eq([t.label, l.label, k.label, x].map(o => [o.size, o.font]), [[20, 'sans'], [20, 'sans'], [20, 'sans'], [20, 'cm']], 'size and font of labels and text');
   eq($('#left').innerHTML, icons, 'the sidebar pictures stay');
-  undo(); undo(); undo(); undo(); eq(defaultsNow(), DEFAULTS, 'all undone'); eq(+defaultField('edgeW').value, 4, 'shown');
+  undo(); undo(); undo(); undo(); eq(defaultsNow(), DEFAULTS, 'all undone'); eq(labels(), [[28, 'cm'], [28, 'cm'], [33, 'cm']], 'the labels too'); eq(+defaultField('edgeW').value, 4, 'shown');
 });
 
 test('Customize defaults: a number applies as it is typed, stays in range, and is kept when the menu closes', () => {

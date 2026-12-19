@@ -415,14 +415,17 @@ test('Put tensors on links: several lying on one link make a chain, in place', (
   for (const x of chain) { const gx = legGeom(x); near(gx.p0[1], 700, 0.01); near(gx.p1[1], 700, 0.01, 'all on the old line'); }
 });
 
-test('Put tensor on link: the pieces follow a curved link', () => {
-  const c1 = addTensor({ x: 0, y: 1000 }), c2 = addTensor({ x: 300, y: 1000 }), cv = addLink(c1.id, c2.id, { tan: [norm([1, -1]), norm([-1, -1])] });
-  const gc = legGeom(cv), on = geomAt(gc, 0.5).p, mid = addTensor({ x: on[0], y: on[1], w: 30, h: 30 });
-  const old = [...Array(201).keys()].map(i => geomAt(gc, i / 200).p), off = q => Math.min(...old.slice(1).map((o2, i) => segDist(q, old[i], o2)));
-  commit(); select(mid.id, cv.id); clickRight('putOnLink');
-  const pieces = state.legs.filter(x => x.a === mid.id || x.b === mid.id);
-  eq(pieces.length, 2, 'two pieces');
-  for (const x of pieces) for (const s of [0.25, 0.5, 0.75]) ok(off(geomAt(legGeom(x), s).p) < 0.5, `on the old curve (${r2(off(geomAt(legGeom(x), s).p))})`);
+test('Put tensor on link: the pieces follow a curved link, also one whose middle was kept while its handles were dragged', () => {
+  for (const [y, at] of [[1000, null], [1400, 0.3], [1800, 0.5], [2200, 0.7]]) { // where the tensor lies on it: before, on and after its middle
+    const c1 = addTensor({ x: 0, y }), c2 = addTensor({ x: 300, y }), cv = addLink(c1.id, c2.id, { tan: [norm([1, -1]), norm([-1, -1])] });
+    if (at) { setLegHandle(cv, 'a', [70, y - 120]); setLegHandle(cv, 'b', [200, y + 90]); }
+    const gc = legGeom(cv), on = geomAt(gc, at || 0.5).p, mid = addTensor({ x: on[0], y: on[1], w: 30, h: 30 });
+    const old = [...Array(401).keys()].map(i => geomAt(gc, i / 400).p), off = q => Math.min(...old.slice(1).map((o2, i) => segDist(q, old[i], o2)));
+    commit(); select(mid.id, cv.id); clickRight('putOnLink');
+    const pieces = state.legs.filter(x => x.a === mid.id || x.b === mid.id);
+    eq(pieces.length, 2, 'two pieces');
+    for (const x of pieces) for (const s of [0.1, 0.25, 0.5, 0.75, 0.9]) ok(off(geomAt(legGeom(x), s).p) < (at ? 0.1 : 0.5), `on the old curve, at ${at} (${r2(off(geomAt(legGeom(x), s).p))})`);
+  }
 });
 
 test('labels: Connect (two legs), Contract and a tensor on a link drop them; Cut puts the label on both legs', () => {

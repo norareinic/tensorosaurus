@@ -22,11 +22,13 @@ test('logo sits left of the title and is the browser tab icon', async () => {
   eq(logo.getBoundingClientRect().width, 68, '68 px');
 });
 
-test('banner: undo / redo with snap below, export and its options, Customize defaults, then name, Open and Save on the right', () => {
+test('banner: undo / redo with both snaps below, export and its options, Customize defaults, then name, Open and Save on the right', () => {
   const r = s => $(s).getBoundingClientRect(), snap = $('#chkSnap').closest('label').getBoundingClientRect();
   eq(Math.round(r('#btnUndo').top), Math.round(r('#btnRedo').top), 'undo and redo side by side');
   ok(snap.top >= r('#btnUndo').bottom && snap.left < r('#btnRedo').right && snap.right > r('#btnUndo').left, 'snap right below them');
-  ok(r('#btnCopy').left > Math.max(r('#btnRedo').right, snap.right), 'export after undo/redo/snap');
+  const objects = $('#chkSnapObjects').closest('label').getBoundingClientRect();
+  ok(objects.top >= snap.bottom && objects.left === snap.left && objects.bottom <= r('#banner').bottom, 'snap to nearby objects below it');
+  ok(r('#btnCopy').left > Math.max(r('#btnRedo').right, objects.right), 'export after undo/redo/snap');
   ok(r('#chkWhite').left > r('#btnPDF').right && r('#chkSelOnly').left > r('#btnPDF').right, 'export options right after the export buttons');
   ok(r('#btnDefaults').left > r('#chkWhite').right, 'Customize defaults after the export options');
   ok(r('#projName').left > r('#btnDefaults').right, 'name after it');

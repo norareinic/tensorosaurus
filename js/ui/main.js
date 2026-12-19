@@ -76,10 +76,12 @@ function initBanner() {
   document.getElementById('btnUndo').onclick = undo;
   document.getElementById('btnRedo').onclick = redo;
   const snap = document.getElementById('chkSnap');
+  const snapObjects = document.getElementById('chkSnapObjects');
   const white = document.getElementById('chkWhite');
   const selOnly = document.getElementById('chkSelOnly');
-  snap.checked = settings.snap; white.checked = settings.white; selOnly.checked = settings.selOnly;
+  snap.checked = settings.snap; snapObjects.checked = settings.snapObjects; white.checked = settings.white; selOnly.checked = settings.selOnly;
   snap.onchange = () => { settings.snap = snap.checked; saveSettings(); renderCanvas(); };
+  snapObjects.onchange = () => { settings.snapObjects = snapObjects.checked; saveSettings(); };
   white.onchange = () => { settings.white = white.checked; saveSettings(); };
   selOnly.onchange = () => { settings.selOnly = selOnly.checked; saveSettings(); };
   document.getElementById('btnCopy').onclick = e => copyToClipboard(e.altKey || e.shiftKey);

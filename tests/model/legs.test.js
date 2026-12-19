@@ -24,6 +24,7 @@ test('networks: tensors a multiple of the snap step apart, legs that a new one m
   for (const [net, o] of [['mps', { n: 4 }], ['mpo', { n: 5 }], ['peps', { lx: 3, ly: 2 }], ['ttn', { depth: 3 }]]) {
     state = newState(); addPreset(netOptions(net, { at: [0, 0], ...o }));
     ok(state.tensors.every(t => t.x === snapV(t.x) && t.y === snapV(t.y)), `${net}: tensors`); ok(openLegs().every(l => endSnaps(freeEnd(l))), `${net}: free ends`);
+    if (net === 'ttn') ok(openLegs().every(l => freeEnd(l).every(v => Math.abs(v / GRID - Math.round(v / GRID)) < 1e-9)), 'TTN: free ends on the dot grid');
   }
   // MPS and PEPS legs are those of the leg pad, also after dragging one away and back; a TTN leg is made by dragging
   state = newState(); addPreset(netOptions('mps', { at: [0, 0], n: 2 }));
@@ -140,7 +141,29 @@ test('a leg’s style pasted on another link: the same look, curve and ends, whi
   ok(Math.abs(legGeom(t3).p1[1] - (h.y - 24)) < 0.01, 'the end on the square\'s side facing the circle');
 });
 
-test('a leg’s style on an open leg keeps its direction and length; a loop takes the look only', () => {
+test('an open leg’s style on another open leg: the same leg, length, direction and curve too', () => {
+  const a = addTensor({ x: 0, y: 0 }), q = addTensor({ shape: 'square', x: 400, y: 0 }), big = addTensor({ x: 800, y: 0, w: 96, h: 96 }), dot = addTensor({ shape: 'point', x: 1200, y: 0 });
+  const kinds = { // straight, beside the centre, pinned on the edge, curved with both handles
+    plain: l => { l.end = [30, 80]; }, lane: l => { l.aoA = [12, 0]; l.end = [0, 90]; }, edge: l => { legEndAt(l, 'a', [24, -8]); freeEndAt(l, [90, -60]); },
+    curved: l => { l.end = [100, 20]; setLegHandle(l, 'a', [40, -60]); setLegHandle(l, 'b', [120, 70]); }
+  };
+  for (const [kind, make] of Object.entries(kinds)) {
+    const s = addOpenLeg(a.id, 'n', { color: TOMATO }); make(s);
+    const same = addOpenLeg(a.id, 'w'), st = legStyle(s), P = legPoints(s), out = l => { const g = legGeom(l); return [g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]]; };
+    applyLegStyle(same, st); samePoints(legPoints(same), P, [0, 0], `${kind}: on the same tensor, the same leg`);
+    const shape = l => [l.aoA, l.end, l.tan, l.hk, l.mid].map(v => v && v.flat().map(r2));
+    eq([shape(same), same.color], [shape(s), TOMATO], `${kind}: stored the same`);
+    if (same.mid) ok(same.mid !== s.mid && same.mid[0] !== s.mid[0], 'its own copy');
+    applyLegStyle(s, st); samePoints(legPoints(s), P, [0, 0], `${kind}: onto itself nothing changes`);
+    for (const t of [q, big, dot]) { // other shapes and sizes: as long from the edge, the same way
+      const l = addOpenLeg(t.id, 'w'); applyLegStyle(l, st);
+      near(out(l)[0], out(s)[0], 1e-6, kind); near(out(l)[1], out(s)[1], 1e-6, `${kind}: as long, the same way`);
+      if (t !== dot) near(outlineDepth(t, legGeom(l).p0), 0, 0.01, `${kind}: from the edge`);
+    }
+  }
+});
+
+test('a link’s style on an open leg keeps its direction and length; a loop takes the look only', () => {
   const st = legStyle(styledLink());
   const k = addTensor({ x: 900, y: 1000 }), o = addOpenLeg(k.id, 'e'), end0 = o.end.slice();
   applyLegStyle(o, st);

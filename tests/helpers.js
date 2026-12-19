@@ -29,7 +29,7 @@ function reset() {
   if (document.activeElement) document.activeElement.blur();
   state = newState();
   sel.clear(); drag = null; lastPress = null; spaceDown = false; svgEl.classList.remove('panready', 'dropok');
-  Object.assign(settings, defaultSettings(), { snap: false });
+  Object.assign(settings, defaultSettings(), { snap: false, snapObjects: false });
   $('#projName').value = '';
   clipboardFrag = null; legStyleClip = null; lastPointer = null; addDrag.justDropped = false;
   ['netMpsN', 'netMpoN'].forEach(id => ($('#' + id).value = 5));
@@ -58,6 +58,10 @@ const clickRight = action => {
 };
 /* fill in a field: 'change' when done, 'input' while typing */
 const setField = (el, v, type = 'change') => { el.value = v; el.dispatchEvent(new Event(type, { bubbles: true })); };
+/* a colour from the menu of a colour chip in the right sidebar: opens it; the swatches in it; picks one */
+const openChip = field => { closeColorPop(); $(`#right .chip[data-colorpop="${field}"]`).click(); };
+const chipColors = field => { openChip(field); return $$('#colorPop .sw[data-color]').map(s => s.dataset.color); };
+const pickChip = (field, c) => { openChip(field); $(`#colorPop .sw[data-color="${c}"]`).click(); };
 const addNet = type => { $(`.neticon[data-net="${type}"]`).click(); };
 
 /* ---------- the drawing ---------- */

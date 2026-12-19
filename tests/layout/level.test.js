@@ -157,6 +157,31 @@ test('Level: open legs on a straight side go straight out where they are, on the
   ok(Math.abs(ys[1] - ys[2]) >= LANE_GAP - 1e-6, 'the two close ones kept apart');
   const d = norm(legGeom(dg).p1.map((v, i) => v - legGeom(dg).p0[i]));
   near(Math.abs(d[0]), Math.SQRT1_2, 1e-6); near(Math.abs(d[1]), Math.SQRT1_2, 1e-6, 'the diagonal leg on the square stays diagonal');
+  // a new leg is centred on its side, also on a tensor off the grid; Level leaves it there, the next one goes beside it
+  const off = addTensor({ x: 0, y: 0, shape: 'square' }); off.x = 306; off.y = 203;
+  for (const [dir, i] of [['s', 0], ['n', 0], ['e', 1], ['w', 1]]) {
+    const [n] = addLegsDir([off.id], dir), at = () => legGeom(n).p0[i], c = [306, 203][i];
+    near(at(), c, 1e-6, dir + ': centred'); levelLegs([n.id]); near(at(), c, 1e-6, 'still');
+    near(Math.abs(legGeom(addLegsDir([off.id], dir)[0]).p0[i] - c), LANE_GAP, 1e-6, 'the next one beside it');
+  }
+});
+
+test('new legs never land on one that is there: LANE_GAP apart while there is room, then in the widest gap, on the face', () => {
+  settings.snap = true;
+  const add = (t, dir, i, n) => Array.from({ length: n }, () => { const g = legGeom(addLegsDir([t.id], dir)[0]); return r2(g.p1[i] - [t.x, t.y][i]); });
+  // a square with a link 6 pt below its middle (as in the screenshot): above the link, then at both ends of the side, then between
+  const sq = addTensor({ x: 0, y: 0, shape: 'square' }), r = addTensor({ x: 144, y: 0, shape: 'rect', w: 48, h: 240 }), l = addLink(sq.id, r.id);
+  l.aoA = [0, 6]; l.aoB = [0, 6];
+  eq(add(sq, 'e', 1, 4), [-6, -16.32, 16.32, 0]);
+  for (const shape of LIB_SHAPES) for (const dir of ['n', 's']) {
+    const t = addTensor({ x: 0, y: 400, shape }), xs = add(t, dir, 0, 5), sorted = xs.slice().sort((a, b) => a - b);
+    ok(sorted.every((x, i) => !i || x - sorted[i - 1] > 3), `${shape}, ${dir}: all apart: ${xs}`);
+    ok(xs.every(x => Math.abs(x) < t.w / 2), `${shape}, ${dir}: none past the side: ${xs}`);
+    if (t.w >= 48) eq(xs.slice(0, 3).map(Math.abs), [0, LANE_GAP, LANE_GAP], `${shape}, ${dir}: the first three around the middle`);
+    levelLegs(openLegs().filter(o => o.a === t.id).map(o => o.id));
+    const lev = openLegs().filter(o => o.a === t.id).map(o => freeEnd(o)[0]).sort((a, b) => a - b);
+    ok(lev.every((x, i) => Math.abs(x) < t.w / 2 && (!i || x - lev[i - 1] > 3)), `${shape}, ${dir}: so after Level: ${lev.map(r2)}`);
+  }
 });
 
 test('Connect puts a new link straight out of a side it meets; a right-drag leg runs from where it was pressed', () => {

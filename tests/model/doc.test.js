@@ -15,18 +15,18 @@ test('a short hand-written file loads: defaults filled in, missing ids given, ne
 });
 
 test('the defaults saved files leave out are frozen: changing one needs a DOC_VERSION bump and an upgradeDoc step', () => {
-  eq(DOC_VERSION, 8);
+  eq(DOC_VERSION, 9);
   const style = { italic: true, font: 'cm' }, lab = { text: '', size: 28, color: BLACK, ...style };
   eq(['circle', 'rect', 'dot'].map(shape => docDefaults('tensors', { shape })), [[48, 48], [72, 48], [16, 16]].map(([w, h], i) => ({
     x: 0, y: 0, shape: 'circle', w, h, rot: 0, fh: false, fv: false, fill: i === 2 ? BLACK : SLATEBLUE, stroke: i === 2 ? 'none' : BLACK, sw: 4, label: lab })), 'tensors');
   eq(['square', 'triangle', 'point', 'hexagon'].map(shape => docDefaults('tensors', { shape })).map(o => [o.w, o.h]), [[48, 48], [48, 48], [0, 0], [48, 48]], 'tensor sizes');
   eq([docDefaults('legs', {}), docDefaults('legs', { b: 't2' })], [null, 't2'].map(b => Object.assign(b ? { end: null } : {}, { b: null, aoA: [0, 0], aoB: [0, 0],
-    bend: 0, tan: null, hk: null, color: BLACK, sw: 4, dash: false, label: { text: '', t: b ? 0.5 : 0.78, off: 24, size: 28, color: BLACK, ...style } })), 'open legs and links');
+    bend: 0, tan: null, hk: null, mid: null, color: BLACK, sw: 4, dash: false, label: { text: '', t: b ? 0.5 : 0.78, off: 24, size: 28, color: BLACK, ...style } })), 'open legs and links');
   eq(['tensors', 'legs'].map(k => docDefaults(k, { label: { text: 'A' } }).label).map(q => [q.italic, q.font]), [[false, 'sans'], [false, 'sans']], 'labels of files from before there were two fonts: as they were');
   eq([docDefaults('texts', {}), docDefaults('lines', {}), docDefaults('lines', { kind: 'cut' }), docDefaults('boxes', {})], [
     { x: 0, y: 0, text: '', size: 28, color: BLACK, italic: false, font: 'sans', align: 'center', rot: 0 },
     ...[4, 10].map(sw => ({ kind: 'line', p0: [0, 0], p1: [96, 0], bend: 0, color: BLACK, sw, dash: false, label: '', lt: 0.5, loff: null })),
-    { shape: 'round', pts: [], r: 18, color: SLATEBLUE, stroke: BLACK, sw: 3 }], 'texts, lines, cuts, boxes');
+    { shape: 'round', pts: [], r: 18, color: '#efedfd', stroke: BLACK, sw: 3 }], 'texts, lines, cuts, boxes');
 });
 
 test('colours in files: names and #rgb become #rrggbb, \'none\' stays, anything else gets the default', () => {
@@ -91,8 +91,14 @@ test('older files: colours: near-blacks become black, gold our yellow, automatic
   eq(buildScene(null, true).find(q => q.role === 'tlabel').color, BLACK, 'automatic text: black now, also on black');
 });
 
-test('older files: legs from before curves and hand-set handles get tan and hk: null', () => {
-  for (const [v, props, field] of [[5, {}, 'tan'], [6, { tan: null }, 'hk']]) {
+test('older files: contract boxes keep their pale look; a colour in a new file is used as it is', () => {
+  const colors = v => { loadDoc({ v, tensors: [], legs: [], boxes: [{ color: TOMATO }, { color: 'tomato' }, {}, { color: 'none' }] }); return state.boxes.map(b => b.color); };
+  eq(colors(8), [paleOf(TOMATO), paleOf(TOMATO), paleOf(SLATEBLUE), 'none'], 'version 8');
+  eq(colors(DOC_VERSION), [TOMATO, TOMATO, paleOf(SLATEBLUE), 'none'], 'today');
+});
+
+test('older files: legs from before curves, hand-set handles and middles of their own get tan, hk and mid: null', () => {
+  for (const [v, props, field] of [[5, {}, 'tan'], [6, { tan: null }, 'hk'], [8, { tan: null, hk: null }, 'mid']]) {
     loadDoc({ v, tensors: [oldTensor()], legs: [oldLeg(props)], texts: [], nextId: 5 });
     eq([state.legs[0][field], state.v], [null, DOC_VERSION], `${field}, from version ${v}`);
   }

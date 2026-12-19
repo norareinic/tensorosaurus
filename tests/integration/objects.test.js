@@ -23,13 +23,18 @@ test('a contract box can be recoloured, moved, resized, copied, exported and del
   const box = state.boxes[0];
   const sws = $$('#right .sw.pale[data-field="boxColor"]');
   const fills = [SLATEBLUE, TOMATO, OLIVE, GOLD];
-  eq(sws.map(s => s.dataset.color), fills, 'pale versions of the palette, without beige');
+  eq(sws.map(s => s.dataset.color), fills.map(c => paleOf(c)), 'pale versions of the palette, without beige');
   eq(sws.map(s => cssHex(getComputedStyle(s).backgroundColor)), fills.map(c => paleOf(c)), 'shown pale');
   eq(paleOf(TOMATO), '#ffece9', 'very pale');
-  $(`#right .sw.pale[data-color="${TOMATO}"]`).click();
-  eq(box.color, TOMATO);
+  // a colour from the picker: used as it is, shown as the custom one
+  $('#right .sw.custom[data-pick="boxColor"]').click(); setField($('#pickPop input'), TOMATO, 'input'); setField($('#pickPop input'), TOMATO); closePicker();
+  eq([box.color, $(`#boxes path[data-id="${box.id}"]`).getAttribute('fill')], [TOMATO, TOMATO], 'a picked colour is not made pale');
+  eq(cssHex(css($('#right .sw.custom.on[data-pick="boxColor"]'), 'background-color')), TOMATO, 'shown so in the sidebar');
+  eq($$('#right .sw.pale.on').length, 0);
+  $(`#right .sw.pale[data-color="${paleOf(TOMATO)}"]`).click();
+  eq([box.color, $$('#right .sw.pale.on').length], [paleOf(TOMATO), 1], 'the pale one of the palette');
   eq($(`#boxes path[data-id="${box.id}"]`).getAttribute('fill'), paleOf(TOMATO));
-  $(`#right .sw[data-field="boxStroke"][data-color="${OLIVE}"]`).click();
+  pickChip('boxStroke', OLIVE);
   eq(box.stroke, OLIVE, 'edge colour can change');
   const el = $(`#boxes path[data-id="${box.id}"]`);
   eq(el.getAttribute('stroke'), OLIVE); eq(el.getAttribute('stroke-dasharray'), '9 6', 'always dashed');

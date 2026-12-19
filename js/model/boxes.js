@@ -4,7 +4,7 @@ const BOX_PAD = 14;   // room between a fitted box and the tensors in it, pt
 const BOX_SW = 3;     // edge width
 const BOX_DASH = [9, 6]; // for BOX_SW; scales with the edge width
 function addBox(props = {}) {
-  const b = Object.assign({ id: uid('b'), shape: 'round', pts: [], r: 18, color: settings.palette[0], stroke: BLACK, sw: BOX_SW }, props);
+  const b = Object.assign({ id: uid('b'), shape: 'round', pts: [], r: 18, color: paleOf(settings.palette[0]), stroke: BLACK, sw: BOX_SW }, props);
   state.boxes.push(b);
   return b;
 }

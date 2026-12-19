@@ -8,6 +8,8 @@
            a === b      -> a loop (a trace): always with tan; bend > 0 is how far its handles reach (0: automatic)
            hk: [kA, kB]|null  handle lengths set by hand (Handles mode): the leg is then a cubic leaving its tensor
            along tan[0] for kA pt and arriving at B (or its free end, open legs too) along tan[1] for kB pt
+           mid: [a, m, b]|null  a middle of its own (with hk: a handle was dragged): how far the middle m and the
+           control points a, b beside it are from where that cubic has them, pt; the leg is then two cubics through m
            b === null  -> open leg, free end at A + aoA + end
            Legs are drawn from the tensor's edge. aoA/aoB say where:
              [0,0]            aim from the centre at the other end (follows the tensors around)
@@ -19,21 +21,26 @@
            a free line (Misc), not attached to any tensor: a plain line, an arrow (head at p1), an QR / SVD cut
            (scissors at p0; label '' | 'QR' | 'SVD', written beside its middle), or a bracket (bend: its depth)
    box:    {id:'b…', shape:'round'|'hand', pts:[[x,y]…], r, color, sw, dash}   contract box: a closed outline,
-           filled with a pale version of color and edged in color; drawn below everything                                                      */
+           filled with color ('none': not) and edged in stroke; drawn below everything */
 
-const DOC_VERSION = 8;
+const DOC_VERSION = 9;
 /* bring older drawings up to date:
    before 2: 13 / 14 px tensor labels and text become 22 px, 12 px leg labels 28 px;  before 3: the CSS 'gold' becomes our yellow #ffc400;
    before 4: leg labels still at the old 22 px default become 28 px, and move from 16 to 24 pt off the leg;
    before 5: the old near-black defaults (#222222 for edges, legs and text, #111111 for dots) become true black,
    so the palette shows them as black and not as a custom colour;  before 6: legs get tan (null: straight or bent);
    before 7: legs get hk (null: handles not set by hand);  before 8: colours could be CSS names (loadDoc now turns
-   every colour, in any file, into '#rrggbb') */
+   every colour, in any file, into '#rrggbb');  before 9: legs get mid (null: no middle of their own),
+   and a box was filled with a pale version of its colour, now with the colour itself */
 const OLD_BLACKS = ['#222', '#222222', '#111', '#111111'];
 const toBlack = c => (typeof c === 'string' && OLD_BLACKS.includes(c.toLowerCase()) ? BLACK : c);
 function upgradeDoc(d, from) {
   if (from < 6) d.legs.forEach(l => { if (!('tan' in l)) l.tan = null; });
   if (from < 7) d.legs.forEach(l => { if (!('hk' in l)) l.hk = null; });
+  if (from < 9) {
+    d.legs.forEach(l => { if (!('mid' in l)) l.mid = null; });
+    (d.boxes || []).forEach(b => { if (b.color !== 'none') b.color = paleOf(colorToHex(b.color) || SLATEBLUE); });
+  }
   if (from < 2) {
     d.tensors.forEach(t => { if (t.label && t.label.size === 13) t.label.size = 22; }); // the default then
     d.legs.forEach(l => { if (l.label && l.label.size === 12) { l.label.size = 28; if (l.label.off === 10) l.label.off = LEG_LABEL_OFF; } });
@@ -78,11 +85,11 @@ function docDefaults(kind, o) {
       return { x: 0, y: 0, shape: 'circle', w, h, rot: 0, fh: false, fv: false, fill: dot ? BLACK : SLATEBLUE, stroke: dot ? 'none' : BLACK, sw: 4,
         label: { text: '', size: 28, color: BLACK, ...style } };
     }
-    case 'legs': return Object.assign(o.b == null ? {} : { end: null }, { b: null, aoA: [0, 0], aoB: [0, 0], bend: 0, tan: null, hk: null, color: BLACK, sw: 4,
+    case 'legs': return Object.assign(o.b == null ? {} : { end: null }, { b: null, aoA: [0, 0], aoB: [0, 0], bend: 0, tan: null, hk: null, mid: null, color: BLACK, sw: 4,
       dash: false, label: { text: '', t: o.b == null ? 0.78 : 0.5, off: 24, size: 28, color: BLACK, ...style } });
     case 'texts': return { x: 0, y: 0, text: '', size: 28, color: BLACK, italic: false, font: 'sans', align: 'center', rot: 0 };
     case 'lines': return { kind: 'line', p0: [0, 0], p1: [96, 0], bend: 0, color: BLACK, sw: o.kind === 'cut' ? 10 : 4, dash: false, label: '', lt: 0.5, loff: null };
-    case 'boxes': return { shape: 'round', pts: [], r: 18, color: SLATEBLUE, stroke: BLACK, sw: 3 };
+    case 'boxes': return { shape: 'round', pts: [], r: 18, color: '#efedfd', stroke: BLACK, sw: 3 };
   }
 }
 const isPlain = v => v !== null && typeof v === 'object' && !Array.isArray(v);

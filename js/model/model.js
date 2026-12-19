@@ -16,7 +16,7 @@ function cleanDefault(k, v) {
 }
 const defaultsNow = () => Object.fromEntries(Object.keys(DEFAULTS).map(k => [k, settings[k]]));
 const defaultSettings = () => ({
-  snap: true, white: false, selOnly: true,
+  snap: true, snapObjects: true, white: false, selOnly: true,
   ...DEFAULTS,
   savedPalettes: [], // kept by the user to switch between, beside PALETTE; Reset all leaves them
   newFill: SLATEBLUE, edge: BLACK,
@@ -29,8 +29,16 @@ function useDefaults(values) {
   Object.assign(settings, values);
   if (i >= 0) settings.newFill = settings.palette[i];
 }
+/* before useDefaults(values) when the user changes them (not in undo, which brings back the labels too): labels without
+   text that still have the default size or font get the new one; others, e.g. set by hand, stay */
+function emptyLabelsFollow(values) {
+  for (const { label } of [...state.tensors, ...state.legs]) {
+    if (label.text) continue;
+    for (const [k, def] of [['size', 'textSize'], ['font', 'labelFont']]) if (def in values && label[k] === settings[def]) label[k] = values[def];
+  }
+}
 /* settings remembered between visits */
-const SAVED_SETTINGS = ['snap', 'white', 'selOnly', ...Object.keys(DEFAULTS), 'savedPalettes', 'newFill', 'projName'];
+const SAVED_SETTINGS = ['snap', 'snapObjects', 'white', 'selOnly', ...Object.keys(DEFAULTS), 'savedPalettes', 'newFill', 'projName'];
 const SETTINGS_VERSION = 2; // 2: snap became on by default
 
 const uid = p => p + (state.nextId++);
@@ -85,7 +93,7 @@ function addLink(a, b, props = {}) {
   const n = linksBetween(a, b).length;
   const bends = [0, 16, -16, 32, -32, 48, -48];
   const l = {
-    id: uid('l'), a, b, aoA: [0, 0], aoB: [0, 0], end: null, bend: bends[n] || 0, tan: null, hk: null,
+    id: uid('l'), a, b, aoA: [0, 0], aoB: [0, 0], end: null, bend: bends[n] || 0, tan: null, hk: null, mid: null,
     color: settings.edge, sw: settings.edgeW, dash: false, label: newLegLabel(false)
   };
   Object.assign(l, props);
@@ -98,7 +106,7 @@ function addOpenLeg(tid, dir, props = {}) {
   if (!t) return null;
   const d = norm(typeof dir === 'string' ? DIRS[dir] : dir);
   const l = {
-    id: uid('l'), a: tid, b: null, aoA: [0, 0], aoB: [0, 0], end: props.len ? [d[0] * props.len, d[1] * props.len] : newLegEnd(t, d), bend: 0, tan: null, hk: null,
+    id: uid('l'), a: tid, b: null, aoA: [0, 0], aoB: [0, 0], end: props.len ? [d[0] * props.len, d[1] * props.len] : newLegEnd(t, d), bend: 0, tan: null, hk: null, mid: null,
     color: settings.edge, sw: settings.edgeW, dash: false, label: newLegLabel(true)
   };
   delete props.len;
@@ -236,7 +244,7 @@ function putOnLink(tid, lid) {
 }
 
 /* ---------- tensors put on the legs they lie on, where they are (Put tensor on link with an overlap) ---------- */
-/* how leg l runs through tensor t (not one of its own): its curve B (p0, c1, c2, p1, as drawn), where it goes in
+/* how leg l runs through tensor t (not one of its own): its geometry g, where it goes in
    (tin) and out (tout, null when an open leg ends inside); null when it does not, starts inside, or is a link whose
    other tensor sits in t */
 const THROUGH_STEPS = 200;
@@ -245,7 +253,7 @@ function legThrough(l, t) {
   const g = legGeom(l);
   if (!g) return null;
   // inside by the outline the edge points come from (so a cut end pinned there is exactly on the leg)
-  const k = legHandlePoints(g), B = [g.p0, k[0], k[1], g.p1], inside = s => outlineDepth(t, cubicAt(...B, s)) > 0;
+  const inside = s => outlineDepth(t, geomAt(g, s).p) > 0;
   const edge = (lo, hi) => { const want = inside(hi); for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (inside(m) === want) hi = m; else lo = m; } return (lo + hi) / 2; };
   if (inside(0)) return null;
   let tin = null, tout = null;
@@ -254,7 +262,7 @@ function legThrough(l, t) {
     if (tin === null) { if (inside(s)) tin = edge((i - 1) / THROUGH_STEPS, s); } else if (!inside(s)) { tout = edge((i - 1) / THROUGH_STEPS, s); break; }
   }
   if (tin === null || (tout === null && l.b)) return null;
-  return { B, tin, tout, straight: !g.k && !g.c };
+  return { g, tin, tout };
 }
 /* the selected tensors that lie on selected legs: [tensor, leg] pairs */
 function legsThrough(tids, lids) {
@@ -282,18 +290,18 @@ function putOnLegsHere(tids, lids) {
   }
   return [...used].map(tensorById);
 }
-function cutThrough(l, t, { B, tin, tout, straight }) {
+function cutThrough(l, t, { g, tin, tout }) {
   const A = tensorById(l.a), Bt = l.b && tensorById(l.b), style = { color: l.color, sw: l.sw, dash: l.dash };
   // an end on a tensor's edge at p: pinned there (an anchor point: as it was); a piece of a curve: hand-set handles
   const pin = (T, p, ao) => isAnchor(T) ? ao.slice() : [p[0] - T.x, p[1] - T.y];
-  const shape = q => straight ? { tan: null, hk: null, bend: 0 } : handlesOf(...q);
-  const out = [], q1 = subCubic(B, 0, tin);
-  out.push(addLink(A.id, t.id, Object.assign({ aoA: pin(A, q1[0], l.aoA), aoB: pin(t, q1[3], [0, 0]) }, style, shape(q1))));
+  const shape = q => g.k || g.c ? q.shape : { bend: 0 };
+  const out = [], q1 = legPiece(g, 0, tin);
+  out.push(addLink(A.id, t.id, Object.assign({ aoA: pin(A, q1.p0, l.aoA), aoB: pin(t, q1.p1, [0, 0]) }, style, shape(q1))));
   if (tout !== null) {
-    const q2 = subCubic(B, tout, 1), aoT = pin(t, q2[0], [0, 0]);
-    if (l.b) out.push(addLink(t.id, Bt.id, Object.assign({ aoA: aoT, aoB: pin(Bt, q2[3], l.aoB) }, style, shape(q2))));
+    const q2 = legPiece(g, tout, 1), aoT = pin(t, q2.p0, [0, 0]);
+    if (l.b) out.push(addLink(t.id, Bt.id, Object.assign({ aoA: aoT, aoB: pin(Bt, q2.p1, l.aoB) }, style, shape(q2))));
     else {
-      const o = addOpenLeg(t.id, [1, 0], Object.assign({ aoA: aoT, end: [q2[3][0] - t.x - aoT[0], q2[3][1] - t.y - aoT[1]] }, style, shape(q2)));
+      const o = addOpenLeg(t.id, [1, 0], Object.assign({ aoA: aoT, end: [q2.p1[0] - t.x - aoT[0], q2.p1[1] - t.y - aoT[1]] }, style, shape(q2)));
       o.label = deepClone(l.label);
       out.push(o);
     }
@@ -382,7 +390,7 @@ function detachLegEnd(lid, which) {
   const g = legGeom(l), p = which === 'a' ? g.p0 : g.p1;
   if (which === 'a') { [l.a, l.b] = [l.b, l.a]; [l.aoA, l.aoB] = [l.aoB, l.aoA]; }
   const A = tensorById(l.a);
-  l.b = null; l.aoB = [0, 0]; l.tan = null; l.hk = null; l.bend = 0;
+  l.b = null; l.aoB = [0, 0]; clearCurve(l);
   l.end = [p[0] - A.x - l.aoA[0], p[1] - A.y - l.aoA[1]];
   if (Math.hypot(l.end[0], l.end[1]) < 1) l.end = [0, -LEG_OUT];
   if (l.label.text) l.label.t = newLegLabel(true).t;
@@ -472,6 +480,11 @@ function resizeTensor(t, w, h) {
   });
 }
 
+/* legs' own middles (mid) turn or mirror (f) with the tensors when both their ends do; with one end they stay */
+function turnMiddles(tids, f) {
+  const on = new Set(tids);
+  for (const l of state.legs) if (l.mid && on.has(l.a) && (!l.b || on.has(l.b))) l.mid = l.mid.map(f);
+}
 /* rotate / reflect tensors together with their attached open legs and attachment points */
 function rotateTensors(tids, deg) {
   for (const id of tids) {
@@ -482,6 +495,7 @@ function rotateTensors(tids, deg) {
       if (l.b === id) { l.aoB = rotVec(l.aoB, deg); if (l.tan) l.tan[1] = rotVec(l.tan[1], deg); }
     }
   }
+  turnMiddles(tids, v => rotVec(v, deg));
 }
 function setRotation(tids, deg) {
   for (const id of tids) { const t = tensorById(id); if (t) rotateTensors([id], deg - (t.rot || 0)); }
@@ -501,4 +515,5 @@ function flipTensors(tids, axis) {
       if (l.b === id) { l.aoB = m(l.aoB); if (l.tan) l.tan[1] = m(l.tan[1]); }
     }
   }
+  turnMiddles(tids, v => [v[0] * fx, v[1] * fy]);
 }

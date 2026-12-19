@@ -43,7 +43,8 @@ if (looksLikePhone()) document.documentElement.classList.add('phone');
         <svg viewBox="0 0 20 20"><path d="m13 5 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.5 9H8a5 5 0 0 0 0 10h2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       </button>
     </div>
-    <label class="htick" title="Snap positions to the dot grid (G)"><input type="checkbox" id="chkSnap"> Snap to grid</label>
+    <label class="htick" title="Snap positions to the dot grid (G); hold ⌘ while dragging to let go"><input type="checkbox" id="chkSnap"> Snap to grid</label>
+    <label class="htick" title="Line up with other objects while dragging, before the grid; hold ⌘ to let go"><input type="checkbox" id="chkSnapObjects"> Snap to nearby objects</label>
   </div>
   <div class="export">
     <span class="hlabel">EXPORT</span>
@@ -147,7 +148,7 @@ if (looksLikePhone()) document.documentElement.classList.add('phone');
         <dt>Hand-drawn box</dt><dd>drag a loop on the canvas (Esc cancels)</dd>
         <dt>Drag label</dt><dd>move it along or off its leg</dd>
         <dt>Drag leg handle</dt><dd>end: slide on the edge · middle: bend</dd>
-        <dt>Drag box handle</dt><dd>resize (⇧ keep shape, ⌥ from centre)</dd>
+        <dt>Drag box handle</dt><dd>resize (⇧ keep shape)</dd>
         <dt>Drag past a corner</dt><dd>rotate (⇧ 15° steps)</dd>
         <dt>Scroll / Space-drag</dt><dd>pan</dd>
         <dt>Pinch / ⌘ Scroll</dt><dd>zoom</dd>
@@ -164,6 +165,7 @@ if (looksLikePhone()) document.documentElement.classList.add('phone');
         <dt>↵ on legs</dt><dd>level</dd>
         <dt>Esc</dt><dd>cancel · deselect</dd>
         <dt>G</dt><dd>snap to grid</dd>
+        <dt>⌘ in a drag</dt><dd>no snapping</dd>
         <dt>F</dt><dd>fit to view</dd>
       </dl>
     </div>
@@ -222,6 +224,7 @@ if (looksLikePhone()) document.documentElement.classList.add('phone');
 <script src="js/layout/boxfit.js"></script>
 <script src="js/layout/level.js"></script>
 <script src="js/layout/align.js"></script>
+<script src="js/layout/snap.js"></script>
 <script src="fonts/cm.js"></script>
 <script src="js/output/text.js"></script>
 <script src="js/output/scene.js"></script>

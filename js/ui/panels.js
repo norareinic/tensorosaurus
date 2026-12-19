@@ -98,12 +98,19 @@ function colorRow(field, current, opts = {}) {
   return h + '</div>';
 }
 /* the last swatch: any colour, from the picker (#pickPop). `shown` is the colour it shows (null: the rainbow) */
-function pickSwatch(field, shown, value, bg = shown) {
-  return `<button class="sw custom${shown ? ' on' : ''}" data-pick="${field}" data-value="${value}" title="Pick any colour"${shown ? ` style="background:${bg}"` : ''}></button>`;
+function pickSwatch(field, shown, value) {
+  return `<button class="sw custom${shown ? ' on' : ''}" data-pick="${field}" data-value="${value}" title="Pick any colour"${shown ? ` style="background:${shown}"` : ''}></button>`;
 }
 /* one rounded colour chip; clicking it opens the colour menu (#colorPop) */
 function colorChip(field, current) {
-  return `<button class="chip${isLight(current) ? ' light' : ''}" data-colorpop="${field}" data-current="${escXML(current)}" title="${escXML(colorName(current))} — click to change" style="background:${current}"></button>`;
+  return `<button class="chip${current === 'none' ? ' none' : isLight(current) ? ' light' : ''}" data-colorpop="${field}" data-current="${escXML(current)}" title="${escXML(colorName(current))} — click to change"${current === 'none' ? '' : ` style="background:${current}"`}></button>`;
+}
+/* the colours of edges and lines, all on a chip: what its menu offers (colorRow's opts) */
+const EDGE_FIELDS = { stroke: { none: true, edge: true }, legColor: { edge: true }, boxStroke: { edge: true }, lineColor: { edge: true } };
+/* an edge or line in one row: colour chip, width field and, where there is one (dash: its data-prop), the dashed tick */
+function edgeRow(name, field, current, width, dash, dashed) {
+  const tick = dash ? `<label class="tick small"><input type="checkbox" data-prop="${dash}"${dashed ? ' checked' : ''}> dashed</label>` : '';
+  return optionRow(name, colorChip(field, current) + width + tick);
 }
 /* multi: a box for several lines (free texts: ⇧Enter starts a new line, Enter is done), one row a line */
 function textField(prop, value, placeholder, multi = false) {
@@ -224,12 +231,12 @@ function renderPanel() {
     if (ls.length) {
       lActs.push(actionBtn('level', 'Level', 'title="Straighten the selected legs and line them up neatly, next to the legs that are not selected (Enter)" data-key="↵"'));
       if (ls.some(l => !isLoop(l) && (l.bend || l.tan))) lActs.push(actionBtn('straighten', 'Straighten'));
-      lActs.push(`<button class="btn toggle${legHandleMode ? ' on' : ''}" data-action="legHandles" title="${legHandleMode ? 'Done shaping: hide the handles (the shape stays)' : 'Shape the leg with a handle out of each end'}">Handles</button>`);
+      lActs.push(`<button class="btn toggle${legHandleMode ? ' on' : ''}" data-action="legHandles" title="${legHandleMode ? 'Done shaping: hide the handles (the shape stays)' : 'Shape the leg with handles at its ends and its middle'}">Handles</button>`);
     }
     if (ls.some(l => l.b)) lActs.push(actionBtn('cut', 'Cut', 'title="Cut each selected link into two open legs"'));
     // a leg's style (look, curve, where its ends sit) onto other legs: copied with only legs selected
-    if (ls.length && ls.length === sel.size) lActs.push(actionBtn('copyLegStyle', 'Copy style', `title="Copy the look, curve and end positions of the leg${ls.length > 1 ? ' selected last' : ''}" data-key="${MOD_KEY}C"`));
-    if (ls.length && legStyleClip) lActs.push(actionBtn('pasteLegStyle', 'Paste style', `title="Give the selected legs the copied leg's look, curve and end positions" data-key="${MOD_KEY}V"`));
+    if (ls.length && ls.length === sel.size) lActs.push(actionBtn('copyLegStyle', 'Copy style', `title="Copy the look, curve and end positions of the leg${ls.length > 1 ? ' selected last' : ''}, and an open leg's length and direction" data-key="${MOD_KEY}C"`));
+    if (ls.length && legStyleClip) lActs.push(actionBtn('pasteLegStyle', 'Paste style', `title="Give the selected legs the copied leg's look, curve and end positions (from open leg to open leg also its length and direction)" data-key="${MOD_KEY}V"`));
     s += group('leg', 'Leg', lActs);
     const bActs = [];
     if (real.length >= 2 && !bs.length) bActs.push(actionBtn('boxFit', 'Contract box', 'title="Draw a contract box snugly around the selected tensors"'));
@@ -269,8 +276,7 @@ function renderPanel() {
     const t = real[0];
     let x = optionRow('Shape', shapeGrid(t.shape, 'setShape'));
     if (real.length === 1) x += optionRow('Size', `${num('w', t.w, 'min="0" step="2" title="Width"', '')}<span class="x">×</span>${num('h', t.h, 'min="0" step="2" title="Height"')}`);
-    x += optionRow('Color', colorRow('fill', t.fill)) + optionRow('Edge', colorRow('stroke', t.stroke, { none: true, edge: true }));
-    x += optionRow('Width', num('sw', t.sw, 'min="0" step="0.2"'));
+    x += optionRow('Color', colorRow('fill', t.fill)) + edgeRow('Edge', 'stroke', t.stroke, num('sw', t.sw, 'min="0" step="0.2" title="Width"'));
     x += optionRow('Turn', `<div class="iconrow">${iconBtn('rotL', 'rotL', 'Rotate left 90° (⇧R)')}${iconBtn('rotR', 'rotR', 'Rotate right 90° (R)')}${iconBtn('flipV', 'flipV', 'Reflect vertically')}${iconBtn('flipH', 'flipH', 'Reflect horizontally')}${num('rot', t.rot || 0, 'step="15" class="angle" title="Angle in degrees"', '°')}</div>`);
     x += textRows(textField('tlabel', t.label.text, 'e.g. U^\\dagger'), colorChip('tlabel', t.label.color), num('tsize', t.label.size, 'min="4" step="1" title="Font size"'), t.label, 'tlabel');
     h += section(real.length > 1 ? `Tensors (${real.length})` : 'Tensor', x);
@@ -281,8 +287,7 @@ function renderPanel() {
     const l = ls[0];
     const allOpen = ls.every(q => !q.b);
     // the line first (colour, width, length), its text last
-    let x = optionRow('Color', colorRow('legColor', l.color, { edge: true }));
-    x += optionRow('Width', num('lw', l.sw, 'min="0.2" step="0.2"') + `<label class="tick small"><input type="checkbox" data-prop="dash"${l.dash ? ' checked' : ''}> dashed</label>`);
+    let x = edgeRow('Line', 'legColor', l.color, num('lw', l.sw, 'min="0.2" step="0.2" title="Width"'), 'dash', l.dash);
     if (allOpen) x += optionRow('Length', num('llen', Math.hypot(l.end[0], l.end[1]), 'min="4" step="2"'));
     x += textRows(textField('llabel', l.label.text, 'e.g. \\chi'), colorChip('llabel', l.label.color), num('lsize', l.label.size, 'min="4" step="1" title="Font size"'), l.label, 'llabel');
     const labelled = ls.filter(q => q.label.text).length;
@@ -294,13 +299,14 @@ function renderPanel() {
   /* CONTRACT BOX */
   if (bs.length) {
     const b = bs[0];
-    // no fill, then pale fills, each with a dashed edge like a little contract box
+    // no fill, then pale versions of the palette, each with a dashed edge like a little contract box; a picked colour is
+    // used as it is
     let pale = `<div class="swatches"><button class="sw none${b.color === 'none' ? ' on' : ''}" data-field="boxColor" data-color="none" title="None"></button>`;
     const fills = [...new Set(strongColors())];
-    for (const c of fills) pale += `<button class="sw pale${c === b.color ? ' on' : ''}" style="background:${paleOf(c)};--c:${c}" data-field="boxColor" data-color="${c}" title="pale ${colorName(c)}"></button>`;
-    const custom = b.color !== 'none' && !fills.includes(b.color);
-    pale += pickSwatch('boxColor', custom ? b.color : null, b.color === 'none' ? '#888888' : b.color, custom ? paleOf(b.color) : null) + '</div>';
-    const x = optionRow('Color', pale) + optionRow('Edge', colorRow('boxStroke', b.stroke, { edge: true })) + optionRow('Width', num('boxsw', b.sw, 'min="0.5" step="0.5"'));
+    for (const c of fills) pale += `<button class="sw pale${paleOf(c) === b.color ? ' on' : ''}" style="background:${paleOf(c)};--c:${c}" data-field="boxColor" data-color="${paleOf(c)}" title="pale ${colorName(c)}"></button>`;
+    const custom = b.color !== 'none' && !fills.some(c => paleOf(c) === b.color);
+    pale += pickSwatch('boxColor', custom ? b.color : null, b.color === 'none' ? '#888888' : b.color) + '</div>';
+    const x = optionRow('Color', pale) + edgeRow('Edge', 'boxStroke', b.stroke, num('boxsw', b.sw, 'min="0.5" step="0.5" title="Width"'));
     h += section(bs.length > 1 ? `Contract box (${bs.length})` : 'Contract box', x);
   }
 
@@ -308,8 +314,7 @@ function renderPanel() {
   const plain = ws.filter(w => lineGroup(w) === 'line'), cuts = ws.filter(w => lineGroup(w) === 'cut'), brackets = ws.filter(isBracket);
   if (plain.length) {
     const w = plain[0], kinds = new Set(plain.map(q => q.kind));
-    let x = optionRow('Color', colorRow('lineColor', w.color, { edge: true }));
-    x += optionRow('Width', num('wsw', w.sw, 'min="0.5" step="0.5"') + `<label class="tick small"><input type="checkbox" data-prop="wdash"${w.dash ? ' checked' : ''}> dashed</label>`);
+    let x = edgeRow('Line', 'lineColor', w.color, num('wsw', w.sw, 'min="0.5" step="0.5" title="Width"'), 'wdash', w.dash);
     const bent = plain.some(q => Math.abs(q.bend) > 1e-9);
     x += optionRow('Turn', `<div class="iconrow">${turnBtns('line')}</div>`);
     x += optionRow('', `<button class="btn" data-action="lineStraight"${bent ? '' : ' disabled'} title="Take the bend out">Straighten</button>`);
@@ -580,13 +585,13 @@ async function eyedrop() {
   closeColorPop(); commit(); refreshAll();
 }
 
-/* the colour menu of a colour chip (text colours): the palette in a pop-up */
+/* the colour menu of a colour chip (text, edges, lines): the palette in a pop-up */
 let colorPopField = null;
 function openColorPop(chip) {
   const pop = document.getElementById('colorPop');
   if (!pop.classList.contains('hidden') && colorPopField === chip.dataset.colorpop) { closeColorPop(); return; }
   colorPopField = chip.dataset.colorpop;
-  pop.innerHTML = colorRow(colorPopField, chip.dataset.current) + eyedropBtn();
+  pop.innerHTML = colorRow(colorPopField, chip.dataset.current, EDGE_FIELDS[colorPopField]) + eyedropBtn();
   pop.classList.remove('hidden');
   placePop(pop, chip);
 }
@@ -646,7 +651,7 @@ function closeDefaults() {
   commit(); // a number typed but not entered yet is kept
 }
 /* live, while picking or typing: commit() makes it an undo step */
-function setDefaults(values) { useDefaults(values); saveSettings(); renderDefaults(); renderLeft(); renderPanel(); }
+function setDefaults(values) { emptyLabelsFollow(values); useDefaults(values); saveSettings(); renderDefaults(); renderLeft(); renderPanel(); }
 function initDefaults() {
   const pop = document.getElementById('defaultsPop'), btn = document.getElementById('btnDefaults'), savedPop = document.getElementById('savedPop');
   const number = (k, step, title) => stepper(`<input type="number" data-default="${k}" min="${DEFAULT_RANGE[k][0]}" max="${DEFAULT_RANGE[k][1]}" step="${step}" title="${title}">`) + unitOf('pt');

@@ -1,23 +1,41 @@
 'use strict';
 /* ---------- Levelling: straight legs in tidy, non-overlapping lanes; new links clear of tensors and other links ---------- */
 const LANE_GAP = 12; // distance between side-by-side legs, pt
-/* new offsets for lines now at `want`, at least LANE_GAP from the `occupied` ones and each other:
-   evenly around the middle when nothing else is there, else snug against what is there */
-function pickLanes(want, occupied) {
+/* the free place nearest to want between lo and hi: in half-lane steps from it, LANE_GAP from the taken ones; where there
+   is no room for that, as far from them as it gets (the middle of the widest gap, or an end) */
+function freeLane(want, taken, lo, hi) {
+  const gap = c => Math.min(...taken.map(o => Math.abs(o - c))), st = LANE_GAP / 2;
+  for (let k = 0; k <= 2 * Math.ceil((hi - lo) / st) + 2; k++) {
+    const c = want + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * st; // want, +1, −1, +2, −2 … steps
+    if (c >= lo - 1e-6 && c <= hi + 1e-6 && gap(c) >= LANE_GAP - 1e-6) return c;
+  }
+  const by = taken.slice().sort((a, b) => a - b);
+  return [lo, hi, ...by.slice(1).map((o, i) => (o + by[i]) / 2).filter(c => c > lo && c < hi)]
+    .reduce((a, b) => (gap(b) > gap(a) + 1e-6 || (gap(b) > gap(a) - 1e-6 && Math.abs(b - want) < Math.abs(a - want) - 1e-6) ? b : a));
+}
+/* new offsets for lines now at `want`, within ±lim, at least LANE_GAP from the `occupied` ones and each other (closer
+   only when there is no room): evenly around the middle when nothing else is there, else snug against what is there */
+function pickLanes(want, occupied, lim = Infinity) {
   const idx = want.map((_, i) => i);
   const out = [];
   if (!occupied.length) {
-    idx.sort((i, j) => want[i] - want[j]).forEach((i, r) => { out[i] = (r - (want.length - 1) / 2) * LANE_GAP; });
+    const gap = Math.min(LANE_GAP, 2 * lim / Math.max(1, want.length - 1));
+    idx.sort((i, j) => want[i] - want[j]).forEach((i, r) => { out[i] = (r - (want.length - 1) / 2) * gap; });
     return out;
   }
   const taken = occupied.slice();
   idx.sort((i, j) => Math.abs(want[i]) - Math.abs(want[j]));
   for (const i of idx) {
-    // the free lane closest to the legs already there, on the side this leg is on now
-    const side = want[i] < -1e-6 ? -1 : 1;
-    let k = 0;
-    while (taken.some(o => Math.abs(o - side * k * LANE_GAP / 2) < LANE_GAP - 1e-6)) k++;
-    out[i] = side * k * LANE_GAP / 2; taken.push(out[i]);
+    // the free lane closest to the legs already there, on the side this leg is on now (in the middle: on either)
+    const free = side => {
+      let k = 0;
+      while (taken.some(o => Math.abs(o - side * k * LANE_GAP / 2) < LANE_GAP - 1e-6)) k++;
+      return side * k * LANE_GAP / 2;
+    };
+    const lanes = (Math.abs(want[i]) < 1e-6 ? [1, -1] : [Math.sign(want[i])]).map(free);
+    out[i] = lanes.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a));
+    if (Math.abs(out[i]) > lim) out[i] = freeLane(clamp(want[i], -lim, lim), taken, -lim, lim);
+    taken.push(out[i]);
   }
   return out;
 }
@@ -109,7 +127,7 @@ function levelLinksSquare(a, b, ls, moving, from) {
   ls.forEach((l, i) => {
     const [ao, bo] = best.place(lanes[i]);
     l.aoA = (l.a === a.id ? ao : bo).slice(); l.aoB = (l.a === a.id ? bo : ao).slice();
-    l.bend = 0; l.tan = null; l.hk = null;
+    clearCurve(l);
   });
   return true;
 }
@@ -128,14 +146,14 @@ function levelLinks(ids, from) {
     const [a, b] = k.split(' ').map(tensorById);
     if (levelLinksSquare(a, b, ls, set, from)) continue;
     const len = Math.hypot(b.x - a.x, b.y - a.y);
-    if (len < 1e-6) { ls.forEach(l => { l.bend = 0; l.tan = null; l.hk = null; }); continue; }
+    if (len < 1e-6) { ls.forEach(clearCurve); continue; }
     const u = [(b.x - a.x) / len, (b.y - a.y) / len], n = [-u[1], u[0]], mid = [(a.x + b.x) / 2, (a.y + b.y) / 2];
     const off = l => { const p = (from && from.get(l.id)) || geomAt(legGeom(l), 0.5).p; return (p[0] - mid[0]) * n[0] + (p[1] - mid[1]) * n[1]; };
     const fixed = linksBetween(a.id, b.id).filter(l => !set.has(l.id)).map(off);
     const lanes = pickLanes(ls.map(off), fixed);
     ls.forEach((l, i) => {
       const o = lanes[i], v = Math.abs(o) < 1e-9 ? [0, 0] : [n[0] * o, n[1] * o];
-      l.aoA = v.slice(); l.aoB = v.slice(); l.bend = 0; l.tan = null; l.hk = null;
+      l.aoA = v.slice(); l.aoB = v.slice(); clearCurve(l);
     });
   }
 }
@@ -153,7 +171,7 @@ function nearLanes(want, occupied, lim) {
       if (taken.some(o => Math.abs(o - c) < LANE_GAP - 1e-6)) continue;
       if (best === null || Math.abs(c - want[i]) < Math.abs(best - want[i]) - 1e-9) best = c;
     }
-    if (best === null) best = pickLanes([want[i]], taken)[0]; // no room on the face: snug against the others
+    if (best === null) best = freeLane(want[i], taken, -lim, lim); // no room on the face: in the widest gap
     out[i] = best; taken.push(best);
   }
   return out;
@@ -206,7 +224,7 @@ function levelOpenLegs(ids, sideOf = null) {
       // one already pointing out from the centre, with no other leg close to its direction, keeps its angle: just
       // straight, standard length (not when Contract places it by where it came from)
       if (Math.hypot(l.aoA[0], l.aoA[1]) < 1e-6 && Math.hypot(l.end[0], l.end[1]) > 1e-6 && !(sideOf && sideOf.has(l.id)) && alone(l)) {
-        l.bend = 0; l.tan = null; l.hk = null;
+        clearCurve(l);
         l.end = newLegEnd(t, norm(l.end));
         continue;
       }
@@ -225,26 +243,27 @@ function levelOpenLegs(ids, sideOf = null) {
       const off = l => { const p = legGeom(l).p1; return (p[0] - t.x) * n[0] + (p[1] - t.y) * n[1]; };
       const fixed = fixedOpen.filter(l => slot(angleOf(l.end)) === k).map(off);
       let lanes;
+      const e = isAnchor(t) ? 0 : Math.min(outlineExit(t, [t.x, t.y], n) || 0, outlineExit(t, [t.x, t.y], [-n[0], -n[1]]) || 0); // to the side of the face
       if (sideOf && group.some(l => sideOf.has(l.id))) {
-        // lean towards where each leg came from: up to half-way to the side of the face
-        const e = isAnchor(t) ? 0 : Math.min(outlineExit(t, [t.x, t.y], n) || 0, outlineExit(t, [t.x, t.y], [-n[0], -n[1]]) || 0);
+        // lean towards where each leg came from: up to half-way there
         const want = group.map(l => {
           const P = sideOf.get(l.id);
           return P ? clamp((P[0] - t.x) * n[0] + (P[1] - t.y) * n[1], -e / 2, e / 2) : 0;
         });
         lanes = nearLanes(want, fixed, Math.max(0, e - 6));
-      } else lanes = pickLanes(group.map(off), fixed);
+      } else lanes = pickLanes(group.map(off), fixed, isAnchor(t) ? Infinity : Math.max(0, e - 6));
       group.forEach((l, i) => {
         const o = lanes[i], aim = Math.abs(o) < 1e-9 ? [0, 0] : [n[0] * o, n[1] * o];
-        l.aoA = aim; l.bend = 0; l.tan = null; l.hk = null;
+        l.aoA = aim; clearCurve(l);
         l.end = newLegEnd(t, d, aim);
       });
     }
     for (const [i, group] of onSides) placeOnSide(t, sides[i], group, new Set(ls.map(l => l.id)));
   }
 }
-/* open legs straight out of one straight side of t, each near where it leaves now (on the grid when snapping),
-   LANE_GAP from each other and from the legs not being moved that leave the same side */
+/* open legs straight out of one straight side of t, each near where it leaves now (on the grid when snapping, but one
+   leaving level with t's centre, as a new one does, stays there also when that is off the grid), LANE_GAP from each other
+   and from the legs not being moved that leave the same side (closer when there is no room: freeLane) */
 function placeOnSide(t, sd, group, moving) {
   const taken = [];
   for (const q of state.legs) {
@@ -255,19 +274,14 @@ function placeOnSide(t, sd, group, moving) {
       if (hit && Math.hypot(hit.p[0] - sd.p[0], hit.p[1] - sd.p[1]) < 1e-6) taken.push(hit.s);
     }
   }
-  const step = settings.snap ? SNAP : LANE_GAP / 2;
-  group.map(x => ({ ...x, want: settings.snap ? snapSideS(t, sd, x.s) : x.s }))
+  const mid = (t.x - sd.p[0]) * sd.u[0] + (t.y - sd.p[1]) * sd.u[1];
+  group.map(x => ({ ...x, want: settings.snap && Math.abs(x.s - mid) > 0.01 ? snapSideS(t, sd, x.s) : x.s }))
     .sort((x, y) => x.want - y.want)
     .forEach(({ l, want }) => {
-      let s = want;
-      for (let k = 0; k <= 2 * Math.ceil(sd.len / step) + 2; k++) {
-        const c = want + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * step; // want, +1, −1, +2, −2 … steps
-        if (c < -1e-6 || c > sd.len + 1e-6) continue;
-        if (taken.every(o => Math.abs(o - c) >= LANE_GAP - 1e-6)) { s = c; break; }
-      }
+      const s = freeLane(want, taken, 0, sd.len);
       taken.push(s);
       const ao = sideAim(t, sd, s);
-      l.aoA = ao; l.bend = 0; l.tan = null; l.hk = null;
+      l.aoA = ao; clearCurve(l);
       l.end = newLegEnd(t, sd.n, ao);
     });
 }
@@ -276,7 +290,7 @@ function levelLegs(ids) { levelLinks(ids); levelOpenLegs(ids); }
 function straightenLegs(ids) {
   const bent = ids.map(legById).filter(l => l && !isLoop(l) && (l.bend || l.tan));
   levelLinks(bent.filter(l => l.b).map(l => l.id));
-  bent.filter(l => !l.b).forEach(l => { l.bend = 0; l.tan = null; l.hk = null; });
+  bent.filter(l => !l.b).forEach(clearCurve);
 }
 /* directions for a loop joining open legs l1 and l2 (leaving along dA and dB) on one tensor: legs more than 90°
    apart lean towards the side the loop goes round, so it clears the tensor; legs pointing apart (no side between
@@ -311,7 +325,7 @@ function loopTan(l1, l2, dA, dB) {
    square (Connect): placed as Level does, straight out of a side it meets where it can */
 function straightLink(l, square = false) {
   if (!l) return l;
-  l.bend = 0; l.tan = null; l.hk = null;
+  clearCurve(l);
   if (square || linksBetween(l.a, l.b).length > 1) levelLinks([l.id]);
   return avoidClash(l);
 }

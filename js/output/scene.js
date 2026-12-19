@@ -6,7 +6,7 @@
               ends ('right') at x; rot in degrees about x, y)  */
 
 function legCmds(g) {
-  if (g.k) return [['M', g.p0[0], g.p0[1]], ['C', g.k[0][0], g.k[0][1], g.k[1][0], g.k[1][1], g.p1[0], g.p1[1]]];
+  if (g.k) return [['M', g.p0[0], g.p0[1]], ...legCubics(g).map(q => ['C', ...q[1], ...q[2], ...q[3]])];
   if (!g.c) return [['M', g.p0[0], g.p0[1]], ['L', g.p1[0], g.p1[1]]];
   const c1 = [g.p0[0] + 2 / 3 * (g.c[0] - g.p0[0]), g.p0[1] + 2 / 3 * (g.c[1] - g.p0[1])];
   const c2 = [g.p1[0] + 2 / 3 * (g.c[0] - g.p1[0]), g.p1[1] + 2 / 3 * (g.c[1] - g.p1[1])];
@@ -95,7 +95,7 @@ function buildScene(filter, forExport) {
   // contract boxes go below everything else
   for (const b of state.boxes) {
     if (!inc('boxes', b.id) || b.pts.length < 3) continue;
-    items.push({ kind: 'path', id: b.id, role: 'box', cmds: boxCmds(b), fill: b.color === 'none' ? 'none' : paleOf(b.color), stroke: b.stroke, sw: b.sw, dash: BOX_DASH.map(v => v * b.sw / BOX_SW) });
+    items.push({ kind: 'path', id: b.id, role: 'box', cmds: boxCmds(b), fill: b.color, stroke: b.stroke, sw: b.sw, dash: BOX_DASH.map(v => v * b.sw / BOX_SW) });
   }
 
   for (const l of state.legs) {

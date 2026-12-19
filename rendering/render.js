@@ -31,7 +31,7 @@
    - Labels: placeLegLabel(l, side) puts one beside its leg, clear of it; look at the render for clashes.
    Making things
      addTensor({x, y, shape, w, h, rot, fill, stroke, sw, label: {text, size, color, italic, font}})   shape: circle (48 × 48),
-       square (48), rect (72 × 48), triangle (48), dot (16, black), point (an anchor point: no outline, legs meet there)
+       square (48), rect (72 × 48), triangle (48), dot (27, black), point (an anchor point: no outline, legs meet there)
      addLink(a, b, {label: {text, size, color, italic, font, t, off}, color, sw, dash})   a leg between tensors a and b (ids);
        a === b: a loop, needs tan (see contractTogether); label t: where along the leg (0…1), off: how far off it
      addOpenLeg(tid, dir, {len, label, color, sw, dash})   dir: 'n' 'ne' 'e' 'se' 's' 'sw' 'w' 'nw' or [dx, dy];
@@ -43,7 +43,7 @@
        a free line, arrow (head at p1), QR / SVD cut or bracket (bend: its depth)
      fitBox(tids, loopIds)   a contract box fitted round tensors, as the app's Contract box (see above)
      addBox({shape: 'round'|'hand', pts, r, color, stroke, sw}), addRectBox([x, y], w, h)   a box through pts, or a
-       rectangle (color: its pale fill, or 'none'); 'hand' smooths the points into a curve that bulges past them
+       rectangle (color: its fill, as a rule a pale one: paleOf(TOMATO), or 'none'); 'hand' smooths the points into a curve that bulges past them
      addPreset({type: 'mps'|'mpo'|'peps'|'ttn', at: [x, y] (needed), fill, n | lx, ly | depth})   the new tensor ids
    Shaping legs (l: a leg object; points in pt)
      legEndAt(l, 'a'|'b', p)   that end on its tensor's edge at the point nearest p (pinned there)

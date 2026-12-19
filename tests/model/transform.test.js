@@ -40,6 +40,31 @@ test('Turn buttons turn and reflect a selected group as a whole', () => {
   ok(x.y > 0, 'texts in the group move with it');
 });
 
+test('a leg whose middle was kept while a handle was dragged turns, reflects and resizes as it is drawn', () => {
+  settings.snap = false;
+  const [a, b, c] = [[0, 0], [192, 48], [400, 0]].map(([x, y]) => addTensor({ x, y }));
+  const legs = [addLink(a.id, b.id), addOpenLeg(a.id, 'w', { len: 120 }), contractTogether(addOpenLeg(c.id, 'n').id, addOpenLeg(c.id, 'e').id)];
+  setLegHandle(legs[0], 'a', [40, -90]); setLegHandle(legs[1], 'a', [-50, 70]); setLegHandle(legs[2], 'b', [520, -20]);
+  ok(legs.every(l => legGeom(l).mid), 'a link, an open leg and a loop with middles of their own');
+  const points = () => legs.map(l => [0, 0.2, 0.5, 0.8, 1].map(u => geomAt(legGeom(legById(l.id)), u).p)), P0 = points();
+  const check = (f, msg) => points().forEach((ps, i) => ps.forEach((p, j) => { const q = f(P0[i][j]); near(p[0], q[0], 0.01, msg); near(p[1], q[1], 0.01, msg); }));
+  select(a.id, b.id, c.id, ...legs.map(l => l.id)); commit();
+  const C = groupCentre(true, true), G = groupCentre(false);
+  turnSelection(35);
+  check(p => { const v = rotVec([p[0] - C[0], p[1] - C[1]], 35); return [C[0] + v[0], C[1] + v[1]]; }, 'turned');
+  commit(); undo(); flipSelection('h');
+  check(p => [2 * G[0] - p[0], p[1]], 'reflected');
+  commit(); undo();
+  const d = transformStart(selectionFrame()), F = d.frame, A = [-F.w / 2, -F.h / 2], o = frameWorld(F, ...A);
+  applyScale(d, { sx: 2, sy: 2, A, corner: true, axis: 'x' });
+  check(p => [o[0] + 2 * (p[0] - o[0]), o[1] + 2 * (p[1] - o[1])], 'twice as big');
+  // legs alone: their box reshapes them, the middle with it
+  commit(); undo(); select(legs[0].id, legs[1].id);
+  const e = transformStart(selectionFrame()), m0 = geomAt(legGeom(legById(legs[0].id)), 0.5).p, E = e.frame;
+  applyScale(e, { sx: 1, sy: 2, A: [0, 0], corner: false, axis: 'y' });
+  near(geomAt(legGeom(legById(legs[0].id)), 0.5).p[1], E.c[1] + 2 * (m0[1] - E.c[1]), 0.01, 'legs alone: the middle goes with the box');
+});
+
 test('one tensor still turns in place; the angle field turns a group as a whole', () => {
   const t = addTensor({ x: 48, y: 48 });
   select(t.id); clickRight('rotR');

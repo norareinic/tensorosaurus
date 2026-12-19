@@ -78,18 +78,18 @@ function transformStart(frame) {
   for (const l of touched) if (!l.b && !free.has(l.id)) { const g = legGeom(l); if (g) lens.set(l.id, Math.hypot(g.p1[0] - g.p0[0], g.p1[1] - g.p0[1])); }
   // a box round legs alone: each leg's ends and curve handles at the start (reshapeLegs moves the free end and handles)
   const shapes = new Map();
-  if (frame.legsOnly) for (const l of selLegs()) { const g = legGeom(l); if (g) shapes.set(l.id, { p0: g.p0, p1: g.p1, k: legHandlePoints(g) }); }
+  if (frame.legsOnly) for (const l of selLegs()) { const g = legGeom(l); if (g) shapes.set(l.id, { p0: g.p0, p1: g.p1, k: legHandlePoints(g), mid: g.mid }); }
   return { frame, tset, orig: { tensors: ts.map(deepClone), texts: xs.map(deepClone), legs: touched.map(deepClone), boxes: bs.map(deepClone), lines: ws.map(deepClone) }, free, lens, shapes };
 }
 /* legs reshaped by their box (f: the box's map, world to world): ends on tensors stay where they are (pinned on the
-   edge), an open leg's free end and both curve handles of every leg go through f */
+   edge), an open leg's free end, both curve handles of every leg and a middle of its own go through f */
 function reshapeLegs(d, f) {
   for (const [id, s] of d.shapes) {
     const l = legById(id);
     pinLegEnds(l);
     const p1 = l.b ? s.p1 : f(s.p1);
     if (!l.b) { const A = tensorById(l.a); l.end = [p1[0] - A.x - l.aoA[0], p1[1] - A.y - l.aoA[1]]; }
-    Object.assign(l, handlesOf(s.p0, f(s.k[0]), f(s.k[1]), p1));
+    Object.assign(l, handlesOf(s.p0, f(s.k[0]), f(s.k[1]), p1, s.mid && s.mid.map(f)));
   }
 }
 /* everything back as it was at the start */
@@ -108,8 +108,8 @@ function applyRotate(d, deg) {
   for (const o of d.orig.tensors) {
     const t = tensorById(o.id);
     [t.x, t.y] = turn([o.x, o.y]);
-    rotateTensors([t.id], deg); // turns the shape and the legs on it
   }
+  rotateTensors(d.orig.tensors.map(o => o.id), deg); // turns the shapes and the legs on them
   for (const o of d.orig.texts) {
     const x = textById(o.id);
     [x.x, x.y] = turn([o.x, o.y]);
@@ -163,8 +163,8 @@ function flipSelection(axis) {
   for (const o of d.orig.tensors) {
     const t = tensorById(o.id);
     [t.x, t.y] = m([o.x, o.y]);
-    flipTensors([t.id], axis); // mirrors the shape and the legs on it
   }
+  flipTensors(d.orig.tensors.map(o => o.id), axis); // mirrors the shapes and the legs on them
   for (const o of d.orig.texts) {
     const x = textById(o.id);
     [x.x, x.y] = m([o.x, o.y]);

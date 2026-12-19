@@ -34,7 +34,7 @@ test('settings: only snap, background, selection, Customize defaults, colour and
 });
 
 test('settings: snap is on by default; off is remembered, unless stored when off was the default', () => {
-  eq(defaultSettings().snap, true);
+  eq([defaultSettings().snap, defaultSettings().snapObjects], [true, true]);
   remembered({ snap: false });
   eq(settings.snap, true, 'from back then: forgotten');
   remembered({ snap: false, sv: SETTINGS_VERSION });

@@ -44,7 +44,7 @@ const SHAPES = {
   square:   { name: 'Square', w: 48, h: 48, cmds: (w, h) => roundedPolyCmds(scalePts([[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]], w, h), Math.min(w, h) * 0.16) },
   rect:     { name: 'Rectangle', w: 72, h: 48, cmds: (w, h) => roundedPolyCmds(scalePts([[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]], w, h), Math.min(w, h) * 0.22) },
   triangle: { name: 'Isometry (triangle)', w: 48, h: 48, cmds: (w, h) => roundedPolyCmds(scalePts([[-.5, -.5], [.5, 0], [-.5, .5]], w, h), 1.2) },
-  dot:      { name: 'Singular values (dot)', w: 16, h: 16, ellipse: true, cmds: (w, h) => ellipseCmds(w / 2, h / 2) },
+  dot:      { name: 'Singular values (dot)', w: 27, h: 27, ellipse: true, cmds: (w, h) => ellipseCmds(w / 2, h / 2) },
   point:    { name: 'Anchor point', w: 0, h: 0, anchor: true, cmds: () => [] }
 };
 const LIB_SHAPES = ['circle', 'square', 'rect', 'triangle', 'dot'];
