@@ -44,7 +44,7 @@ function saveProject() {
   const name = projectName();
   document.getElementById('projName').value = name;
   settings.projName = name; saveSettings();
-  downloadBlob(new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' }), name + '.json');
+  downloadBlob(new Blob([saveDoc()], { type: 'application/json' }), name + '.json');
   toast('Saved ' + name + '.json');
 }
 function openProject() { document.getElementById('fileOpen').click(); }

@@ -223,8 +223,8 @@ function renderCanvas() {
   updateScrollbars();
   renderOverlay();
   if (inplace) {
-    const t = sceneEl.querySelector(`text[data-id="${inplace.id}"][data-role="${inplace.role}"]`);
-    if (t) t.style.visibility = 'hidden';
+    // the drawn text and its accents
+    for (const t of sceneEl.querySelectorAll(`[data-id="${inplace.id}"][data-role="${inplace.role}"]`)) t.style.visibility = 'hidden';
     placeInplace();
   }
 }
@@ -331,17 +331,6 @@ function dragLabel(d, m) {
   setLegLabelAt(legById(d.id), [m[0] + d.grab[0], m[1] + d.grab[1]]);
 }
 /* the box of a leg label as drawn (an estimate before it is) */
-function legLabelBox(l) {
-  const el = sceneEl && sceneEl.querySelector(`text[data-role="llabel"][data-id="${l.id}"]`);
-  if (el) {
-    try {
-      const b = el.getBBox();
-      if (b.width > 0) return { x0: b.x, y0: b.y, x1: b.x + b.width, y1: b.y + b.height };
-    } catch (_) { /* not laid out */ }
-  }
-  const p = legLabelPos(l), hw = Math.max(10, l.label.text.length * l.label.size * 0.275), hh = l.label.size * 0.6;
-  return { x0: p[0] - hw, y0: p[1] - hh, x1: p[0] + hw, y1: p[1] + hh };
-}
 
 /* a QR / SVD label goes along its cut and away from it, like a leg label */
 function dragLineLabel(d, m) {
@@ -443,17 +432,6 @@ const MIN_SIDE = 6;    // smallest side (pt) a resize leaves
 const RESIZE_CURSORS = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'];
 
 /* unrotated box of a free text around its point: offset of the box centre and half sizes */
-function textBox(x) {
-  const el = sceneEl && sceneEl.querySelector(`text[data-role="text"][data-id="${x.id}"]`);
-  if (el) {
-    try {
-      const b = el.getBBox(); // in the text's own frame (its rotation is not applied)
-      if (b.width > 0) return { cx: b.x + b.width / 2 - x.x, cy: b.y + b.height / 2 - x.y, hw: b.width / 2, hh: b.height / 2 };
-    } catch (_) { /* not laid out */ }
-  }
-  const b = sceneBBox([{ ...textItem(x), rot: 0 }]); // not drawn (yet): as the exports measure it
-  return b.w >= 0 ? { cx: b.x + b.w / 2 - x.x, cy: b.y + b.h / 2 - x.y, hw: b.w / 2, hh: b.h / 2 } : { cx: 0, cy: 0, hw: 10, hh: x.size * 0.6 };
-}
 /* line up a free text's lines another way ('left' | 'center' | 'right'), the text staying where it is: its point
    moves (along the text, turn included) to the block's left edge, middle or right edge */
 function setTextAlign(x, how) {
@@ -957,22 +935,13 @@ function onMove(e) {
       renderCanvas();
       return;
     case 'bend': {
-      // the middle goes anywhere: the leg gets hand-set handles (from its shape as it was) and both move together;
-      // the middle of a cubic moves ¾ as far as its handles do, and an end on a tensor may slide round the edge as its
-      // direction changes, so correct a few times until the middle is where the pointer took it (snapped)
+      // the middle goes anywhere (snapped), the leg's shape as it was when the drag began reshaped from there
       const l = legById(drag.id);
       if (!drag.pinned) pinLegEnds(l); // the ends stay where they are on their tensors' edges
       drag.pinned = true;
       let want = [drag.mid0[0] + m[0] - drag.start[0], drag.mid0[1] + m[1] - drag.start[1]];
       if (settings.snap) want = [snapV(want[0]), snapV(want[1])];
-      let dx = (want[0] - drag.mid0[0]) * 4 / 3, dy = (want[1] - drag.mid0[1]) * 4 / 3;
-      for (let i = 0; i < 6; i++) {
-        setLegHandle(l, 'a', [drag.k[0][0] + dx, drag.k[0][1] + dy]);
-        setLegHandle(l, 'b', [drag.k[1][0] + dx, drag.k[1][1] + dy]);
-        const now = geomAt(legGeom(l), 0.5).p, ex = want[0] - now[0], ey = want[1] - now[1];
-        if (Math.hypot(ex, ey) < 0.05) break;
-        dx += ex * 4 / 3; dy += ey * 4 / 3;
-      }
+      legMiddleTo(l, want, drag.k, drag.mid0);
       renderCanvas();
       return;
     }
@@ -1200,8 +1169,28 @@ function onDbl(e) {
    take ⇧Enter for a new line, labels stay one line */
 let inplace = null; // {id, role, el, before}
 const measureCtx = document.createElement('canvas').getContext('2d');
+// Computer Modern for the page (DejaVu Sans: style.css)
+_fontBytes.forEach((b, f) => { if (f > 1) document.fonts.add(new FontFace(CM_FAMILY, b, { style: f % 2 ? 'italic' : 'normal' })); });
 // text widths for the layout (textWidth) as the page sets DejaVu Sans, while its file is not loaded here
-measureTextHook = (text, size) => { measureCtx.font = `${size}px ${FONT_STACK}`; return measureCtx.measureText(text).width; };
+measureTextHook = (text, size, face = 0) => {
+  measureCtx.font = `${face % 2 ? 'italic ' : ''}${size}px ${fontStack(face)}`;
+  return measureCtx.measureText(text).width;
+};
+// the box of a text's outlines (inkBox), measured likewise
+measureInkHook = (text, face) => {
+  measureCtx.font = `${face % 2 ? 'italic ' : ''}100px ${fontStack(face)}`;
+  const m = measureCtx.measureText(text), b = { x0: -m.actualBoundingBoxLeft / 100, y0: -m.actualBoundingBoxDescent / 100, x1: m.actualBoundingBoxRight / 100, y1: m.actualBoundingBoxAscent / 100 };
+  return b.x1 > b.x0 ? b : null;
+};
+// text boxes (legLabelBox, textBox) as drawn on the canvas, where the text is drawn
+drawnBoxHook = (role, id) => {
+  const el = sceneEl && sceneEl.querySelector(`text[data-role="${role}"][data-id="${id}"]`);
+  try {
+    const b = el && el.getBBox(); // in the text's own frame (its rotation is not applied)
+    if (b && b.width > 0) return { x0: b.x, y0: b.y, x1: b.x + b.width, y1: b.y + b.height };
+  } catch (_) { /* not laid out */ }
+  return null;
+};
 function inplaceObj(d) {
   if (d.role === 'text') return textById(d.id);
   const o = d.role === 'llabel' ? legById(d.id) : tensorById(d.id);
@@ -1211,7 +1200,7 @@ function inplaceObj(d) {
 function inplaceItem(d) {
   if (d.role === 'text') return textItem(textById(d.id));
   const o = inplaceObj(d), p = d.role === 'llabel' ? legLabelPos(legById(d.id)) : [tensorById(d.id).x, tensorById(d.id).y];
-  return { x: p[0], y: p[1], size: o.size, color: o.color, rot: 0 };
+  return { role: d.role, x: p[0], y: p[1], size: o.size, color: o.color, italic: o.italic, font: o.font, rot: 0 };
 }
 function startInplace(id, role, m) {
   finishInplace(true);
@@ -1252,14 +1241,15 @@ function finishInplace(keep) {
    ascent), lined up on the text's point as it is, turned about it */
 function placeInplace() {
   const d = inplace, it = inplaceItem(d), k = view.k, S = it.size * k, lh = TEXT_LINE * S, lines = d.el.value.split('\n'), n = lines.length;
-  const f = loadedFont(), asc = f ? f.ascent / f.upem : 0.928, desc = f ? -f.descent / f.upem : 0.236;
-  const W = Math.max(1, ...lines.map(s => textWidth(s, S))) + 2; // room for the caret
+  const face = faceOf(it), f = loadedFont(face), asc = f ? f.ascent / f.upem : 0.928, desc = f ? -f.descent / f.upem : 0.236;
+  const W = Math.max(1, ...lines.map(s => textWidth(s, S, face))) + 2; // room for the caret
   const ax = view.x + it.x * k, ay = view.y + it.y * k;
   const top = view.y + lineBase({ ...it, lines }, 0) * k - ((TEXT_LINE - asc - desc) / 2 + asc) * S;
-  const left = it.align === 'left' ? ax : it.align === 'right' ? ax - W : ax - W / 2;
+  const [r] = textRuns({ ...it, lines: [[{ text: lines[0], scale: 1, shift: 0 }]] }); // a label: its middle as drawn
+  const left = it.align === 'left' ? ax : it.align === 'right' ? ax - W : (it.align ? ax : view.x + (r.x + r.width / 2) * k) - W / 2;
   Object.assign(d.el.style, {
-    left: left + 'px', top: top + 'px', width: W + 'px', height: n * lh + 'px', fontFamily: FONT_STACK, fontSize: S + 'px',
-    lineHeight: lh + 'px', color: it.color, textAlign: it.align || 'center',
+    left: left + 'px', top: top + 'px', width: W + 'px', height: n * lh + 'px', fontFamily: fontStack(face), fontSize: S + 'px',
+    fontStyle: it.italic ? 'italic' : 'normal', lineHeight: lh + 'px', color: it.color, textAlign: it.align || 'center',
     transformOrigin: `${ax - left}px ${ay - top}px`, transform: it.rot ? `rotate(${it.rot}deg)` : ''
   });
 }
@@ -1268,10 +1258,10 @@ function inplaceCaret(m) {
   const d = inplace, it = inplaceItem(d), lines = d.el.value.split('\n'), n = lines.length;
   const v = rotVec([m[0] - it.x, m[1] - it.y], -(it.rot || 0));
   const i = clamp(Math.round(v[1] / (TEXT_LINE * it.size) + (n - 1) / 2), 0, n - 1), s = lines[i];
-  const W = textWidth(s, it.size), x0 = it.align === 'left' ? 0 : it.align === 'right' ? -W : -W / 2;
+  const face = faceOf(it), W = textWidth(s, it.size, face), x0 = it.align === 'left' ? 0 : it.align === 'right' ? -W : -W / 2;
   let best = 0, bd = Infinity;
   for (let j = 0; j <= s.length; j++) {
-    const dx = Math.abs(x0 + textWidth(s.slice(0, j), it.size) - v[0]);
+    const dx = Math.abs(x0 + textWidth(s.slice(0, j), it.size, face) - v[0]);
     if (dx < bd) { bd = dx; best = j; }
   }
   return lines.slice(0, i).reduce((a, q) => a + q.length + 1, 0) + best;

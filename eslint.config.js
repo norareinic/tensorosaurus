@@ -32,7 +32,7 @@ const BROWSER = ['window', 'document', 'navigator', 'console', 'localStorage', '
   'requestAnimationFrame', 'setTimeout', 'clearTimeout', 'Blob', 'File', 'FileReader', 'URL', 'Image', 'Event',
   'PointerEvent', 'MouseEvent', 'KeyboardEvent', 'WheelEvent', 'DOMParser', 'XMLSerializer', 'ClipboardItem',
   'CompressionStream', 'Response', 'TextEncoder', 'TextDecoder', 'fetch', 'btoa', 'atob', 'globalThis', 'ResizeObserver',
-  'Node', 'DataTransfer', 'createImageBitmap', 'innerWidth', 'innerHeight'];
+  'Node', 'DataTransfer', 'createImageBitmap', 'FontFace', 'innerWidth', 'innerHeight'];
 const NODE = ['require', 'module', 'process', '__dirname', 'console', 'globalThis', 'Blob'];
 const asGlobals = (names, kind = 'readonly') => Object.fromEntries(names.map(n => [n, kind]));
 

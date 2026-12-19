@@ -111,6 +111,38 @@ function setLegHandle(l, side, m) {
   if (n < 1) return;
   l.tan[i] = [d[0] / n, d[1] / n]; l.hk[i] = n;
 }
+/* move a leg's middle (half-way along its curve) to point want, its ends pinned: both handles move together from k,
+   the handle points when the reshaping began (the middle then at mid; the middle handle's drag keeps them from its
+   start). Without k: pinned here, from the leg as it is now (scripts). The middle of a cubic moves ¾ as far as its
+   handles do, and an end on a tensor may slide round the edge as its direction changes, so correct a few times */
+function legMiddleTo(l, want, k, mid) {
+  if (!k) {
+    pinLegEnds(l);
+    const g = legGeom(l);
+    k = legHandlePoints(g); mid = geomAt(g, 0.5).p;
+  }
+  let dx = (want[0] - mid[0]) * 4 / 3, dy = (want[1] - mid[1]) * 4 / 3;
+  for (let i = 0; i < 6; i++) {
+    setLegHandle(l, 'a', [k[0][0] + dx, k[0][1] + dy]);
+    setLegHandle(l, 'b', [k[1][0] + dx, k[1][1] + dy]);
+    const now = geomAt(legGeom(l), 0.5).p, ex = want[0] - now[0], ey = want[1] - now[1];
+    if (Math.hypot(ex, ey) < 0.05) break;
+    dx += ex * 4 / 3; dy += ey * 4 / 3;
+  }
+}
+/* for scripts (rendering/render.js), points in world coordinates: where leg l meets its tensor ('a' or 'b' end),
+   pinned on the edge at the outline point nearest p (an open leg's free end stays where it is); an open leg's free end */
+function legEndAt(l, side, p) {
+  const t = tensorById(side === 'b' ? l.b : l.a), key = side === 'b' ? 'aoB' : 'aoA';
+  if (!t) return;
+  const q = nearestOutlinePoint(t, p), ao = [q[0] - t.x, q[1] - t.y];
+  if (key === 'aoA' && !l.b) l.end = [l.end[0] - (ao[0] - l.aoA[0]), l.end[1] - (ao[1] - l.aoA[1])];
+  l[key] = ao;
+}
+function freeEndAt(l, p) {
+  const A = tensorById(l.a);
+  if (A && !l.b) l.end = [p[0] - A.x - l.aoA[0], p[1] - A.y - l.aoA[1]];
+}
 /* a loop reaches as far past the tensor's edge as an open leg does */
 const loopDir = (u, v) => { const s = [u[0] + v[0], u[1] + v[1]], n = Math.hypot(s[0], s[1]); return n < 1e-6 ? null : { m: [s[0] / n, s[1] / n], n }; };
 /* handle length for a loop from p0 (leaving along u) to p1 (along v) on tensor A: its tip, half-way along the
@@ -127,10 +159,11 @@ function geomAt(g, t) {
   if (g.c) return { p: quadAt(g.p0, g.c, g.p1, t), d: norm(quadTan(g.p0, g.c, g.p1, t)) };
   return { p: [g.p0[0] + (g.p1[0] - g.p0[0]) * t, g.p0[1] + (g.p1[1] - g.p0[1]) * t], d: norm([g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]]) };
 }
-/* the "reading side" normal: points upward, or right for vertical lines */
+/* the "reading side" normal: points upward, or right for vertical lines. Within 1e-3 (0.06°) of vertical counts as
+   vertical: saving rounds a curve's handles (saveDoc), and a leg upright to 1e-6 must not swap its label's side */
 function labelNormal(d) {
   let n = [-d[1], d[0]];
-  if (n[1] > 1e-6 || (Math.abs(n[1]) <= 1e-6 && n[0] < 0)) n = [-n[0], -n[1]];
+  if (n[1] > 1e-3 || (Math.abs(n[1]) <= 1e-3 && n[0] < 0)) n = [-n[0], -n[1]];
   return n;
 }
 /* put leg l's label as near point p as it may go: along the leg (projectOnLeg's range), at most
@@ -248,7 +281,7 @@ function legStyle(l) {
   if (!F) return null;
   const A = tensorById(l.a), B = l.b ? tensorById(l.b) : null;
   return {
-    look: { color: l.color, sw: l.sw, dash: l.dash, label: { size: l.label.size, color: l.label.color, t: l.label.t, off: l.label.off } },
+    look: { color: l.color, sw: l.sw, dash: l.dash, label: { size: l.label.size, color: l.label.color, italic: l.label.italic, font: l.label.font, t: l.label.t, off: l.label.off } },
     loop: isLoop(l), open: !l.b, u: F.u,
     ends: [endStyle(A, l.aoA, F.fA), B ? endStyle(B, l.aoB, F.fB) : null],
     bend: (l.bend || 0) / F.len,

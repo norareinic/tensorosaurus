@@ -11,7 +11,7 @@ fi
 PROFILE="$(mktemp -d)"
 trap 'rm -rf "$PROFILE"' EXIT
 OUT="$("$CHROME" --headless=new --disable-gpu --window-size=1280,800 --no-first-run --no-default-browser-check \
-  --user-data-dir="$PROFILE" --allow-file-access-from-files --virtual-time-budget=600000 \
+  --user-data-dir="$PROFILE" --allow-file-access-from-files --virtual-time-budget=5000000 \
   --dump-dom "file://$ROOT/index.html?test" 2>/dev/null)"
 REPORT="$(printf '%s' "$OUT" | python3 -c '
 import sys, re, html
@@ -19,16 +19,20 @@ m = re.search(r"<pre id=\"testSummary\"[^>]*>(.*?)</pre>", sys.stdin.read(), re.
 print(html.unescape(m.group(1)) if m else "No test report found (the page did not finish loading the tests).")
 ')"
 echo "$REPORT"
-# render.js (no browser): a small drawing to PNG, SVG and PDF; skipped without Node
+# render.js (no browser): a small drawing to PNG, SVG and PDF, and the example figure script to a project file and a PNG;
+# skipped without Node
 NODE_OK=1
 if command -v node >/dev/null 2>&1; then
   printf '%s' '{"tensors":[{"id":"t1"},{"id":"t2","x":96}],"legs":[{"a":"t1","b":"t2"},{"a":"t1","dash":true}]}' > "$PROFILE/d.json"
-  for x in png svg pdf; do
-    case $x in png) SIG="PNG" ;; svg) SIG="<?xml" ;; pdf) SIG="%PDF-" ;; esac
-    if node "$ROOT/rendering/render.js" "$PROFILE/d.json" "$PROFILE/d.$x" >/dev/null 2>"$PROFILE/err" && head -c 8 "$PROFILE/d.$x" | grep -aqF "$SIG"; then
-      echo "ok   render.js: $x"
+  for job in "d.json png" "d.json svg" "d.json pdf" "script json" "script png"; do
+    set -- $job
+    case $1 in script) IN="$ROOT/rendering/examples/contraction.js"; OUT="$PROFILE/s.$2" ;; *) IN="$PROFILE/$1"; OUT="$PROFILE/d.$2" ;; esac
+    case $2 in png) SIG="PNG" ;; svg) SIG="<?xml" ;; pdf) SIG="%PDF-" ;; json) SIG='{"v":' ;; esac
+    NAME="$2"; [ "$1" = script ] && NAME="script → $2"
+    if node "$ROOT/rendering/render.js" "$IN" "$OUT" >/dev/null 2>"$PROFILE/err" && head -c 8 "$OUT" | grep -aqF "$SIG"; then
+      echo "ok   render.js: $NAME"
     else
-      echo "FAIL render.js: $x"; sed 's/^/       /' "$PROFILE/err"; NODE_OK=0
+      echo "FAIL render.js: $NAME"; sed 's/^/       /' "$PROFILE/err"; NODE_OK=0
     fi
   done
   # ESLint, fetched by npx the first time (needs the internet once), kept at this version

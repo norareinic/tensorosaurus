@@ -1,66 +1,12 @@
 'use strict';
 /* ---------- Export: SVG, PNG, PDF (vector, with embedded DejaVu Sans), clipboard ---------- */
 
-const FONT_URLS = [
-  'fonts/DejaVuSans.ttf',
-  'https://cdn.jsdelivr.net/npm/dejavu-fonts-ttf@2.37.3/ttf/DejaVuSans.ttf'
-];
-let _fontBytes = null;
-async function getFontBytes() {
-  if (_fontBytes) return _fontBytes;
-  for (const u of FONT_URLS) {
-    try {
-      const r = await fetch(u);
-      if (r.ok) { _fontBytes = new Uint8Array(await r.arrayBuffer()); return _fontBytes; }
-    } catch (e) { /* try next */ }
-  }
-  throw new Error('DejaVu Sans font could not be loaded');
-}
-
-let _font = null; // _fontBytes, parsed
-const loadedFont = () => (!_fontBytes ? null : _font && _font.bytes === _fontBytes ? _font : (_font = parseTTF(_fontBytes)));
-
 /* ---------- common preparation ---------- */
-/* how wide text is at a size: from DejaVu Sans when it is loaded here, else as the page measures it (canvas.js sets
-   measureTextHook), else about 0.6 em a letter */
-let measureTextHook = null;
-function textWidth(text, size, font) {
-  if (font) return [...text].reduce((s, ch) => s + font.adv(font.gid(ch.codePointAt(0))), 0) * size / font.upem;
-  return measureTextHook ? measureTextHook(text, size) : [...text].length * size * 0.6;
-}
-/* the runs of one line from x 0, stacked scripts (parseRich) over each other: their x, and the line's width; w(r) is
-   a run's width */
-function placeRuns(runs, w) {
-  const xs = [];
-  let x = 0, right = 0, resume = 0;
-  runs.forEach((r, j) => {
-    if (r.stack) { resume = x; x = xs[j - r.stack]; }
-    xs.push(x); x += w(r);
-    if (r.stackEnd) x = Math.max(x, resume);
-    right = Math.max(right, x);
-  });
-  return { xs, width: right };
-}
-/* a text item laid out as Export draws it: each line's runs side by side (stacked scripts over each other), lined up
-   on it.x as it.align says, the lines TEXT_LINE apart; all runs of all lines, each {size, cps, gids, width, x, y}
-   (y = its baseline); widths by textWidth */
-function textRuns(it, font) {
-  return it.lines.flatMap((line, i) => {
-    const runs = line.map(r => {
-      const size = it.size * r.scale, cps = [...r.text].map(ch => ch.codePointAt(0)), gids = font ? cps.map(font.gid) : null;
-      return { size, cps, gids, width: textWidth(r.text, size, font), y: lineBase(it, i) + r.shift * it.size, stack: r.stack, stackEnd: r.stackEnd };
-    });
-    const p = placeRuns(runs, r => r.width), x0 = it.x - (it.align === 'left' ? 0 : it.align === 'right' ? p.width : p.width / 2);
-    runs.forEach((r, j) => { r.x = x0 + p.xs[j]; });
-    return runs;
-  });
-}
 /* the box round a scene's items, as getBBox gives it (without the stroke widths): paths by the extremes of their
    curves, texts by their runs from the font's ascent to its descent (turned with the text) */
 function sceneBBox(items) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const add = p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); };
-  const font = loadedFont(), asc = font ? font.ascent / font.upem : 0.93, desc = font ? -font.descent / font.upem : 0.24;
   for (const it of items) {
     if (it.kind === 'path') {
       let p = null;
@@ -73,7 +19,8 @@ function sceneBBox(items) {
       }
     } else if (it.kind === 'text') {
       const turn = p => rotVec([p[0] - it.x, p[1] - it.y], it.rot || 0);
-      for (const r of textRuns(it, font)) {
+      const font = loadedFont(faceOf(it)), asc = font ? font.ascent / font.upem : 0.93, desc = font ? -font.descent / font.upem : 0.24;
+      for (const r of textRuns(it)) {
         for (const p of [[r.x, r.y - asc * r.size], [r.x + r.width, r.y - asc * r.size], [r.x, r.y + desc * r.size], [r.x + r.width, r.y + desc * r.size]]) {
           const q = turn(p); add([it.x + q[0], it.y + q[1]]);
         }
@@ -95,12 +42,13 @@ function prepareExport() {
   box.h = Math.ceil(bb.y + bb.h + pad) - box.y;
   return { items, body, box };
 }
-/* prepareExport, with the font loaded first when there is text (so the text is measured with it) */
-async function exportPrep() {
+/* prepareExport, with the faces its texts use loaded first (so the text is measured with them); which: only these texts' */
+async function exportPrep(which = () => true) {
   const prep = prepareExport();
-  if (!prep || loadedFont() || !prep.items.some(i => i.kind === 'text')) return prep;
-  try { await getFontBytes(); } catch (e) { return prep; }
-  return prepareExport();
+  const missing = prep ? textFaces(prep.items.filter(which)).filter(f => !loadedFont(f)) : [];
+  if (!missing.length) return prep;
+  const got = await Promise.all(missing.map(f => getFontBytes(f).then(() => true, () => false)));
+  return got.some(Boolean) ? prepareExport() : prep;
 }
 function svgDocument(prep, fontCSS = '') {
   const { box, body } = prep;
@@ -116,8 +64,10 @@ function fileBase() { return projectName(); }
 function nothingToExport() { toast(settings.selOnly && sel.size ? 'Selection is empty' : 'Nothing to export yet'); }
 
 /* ---------- SVG ---------- */
-function exportSVG() {
-  const prep = prepareExport();
+/* only Computer Modern text, drawn as outlines, needs its fonts here; DejaVu Sans stays text, by name */
+const svgPrep = () => exportPrep(it => it.font === 'cm');
+async function exportSVG() {
+  const prep = await svgPrep();
   if (!prep) return nothingToExport();
   downloadBlob(new Blob([svgDocument(prep)], { type: 'image/svg+xml' }), fileBase() + '.svg');
 }
@@ -128,12 +78,15 @@ function bytesToBase64(u8) {
   for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
   return btoa(s);
 }
+/* the DejaVu Sans faces the texts use, as data: URLs (an <img> of an SVG loads nothing from outside) */
 async function fontFaceCSS(prep) {
-  if (!prep.items.some(i => i.kind === 'text')) return '';
-  try {
-    const b = await getFontBytes();
-    return `@font-face{font-family:'DejaVu Sans';src:url(data:font/ttf;base64,${bytesToBase64(b)}) format('truetype');}`;
-  } catch (e) { return ''; }
+  let css = '';
+  for (const f of textFaces(prep.items.filter(it => it.font !== 'cm'))) {
+    try {
+      css += `@font-face{font-family:'DejaVu Sans';font-style:${f ? 'italic' : 'normal'};src:url(data:font/ttf;base64,${bytesToBase64(await getFontBytes(f))}) format('truetype');}`;
+    } catch (e) { /* drawn in a fallback font */ }
+  }
+  return css;
 }
 async function renderPNG(scale) {
   const prep = await exportPrep();
@@ -175,19 +128,18 @@ async function exportPNG() {
 
 /* ---------- clipboard ---------- */
 async function copyToClipboard(asSvgText) {
-  const prep = prepareExport();
-  if (!prep) return nothingToExport();
+  if (!prepareExport()) return nothingToExport();
+  const svgText = svgPrep().then(prep => svgDocument(prep));
   try {
     if (asSvgText) {
-      await navigator.clipboard.writeText(svgDocument(prep));
+      await navigator.clipboard.writeText(await svgText);
       toast('SVG code copied — paste into Illustrator, Inkscape, Figma…');
       return;
     }
     const pngPromise = renderPNG(3).then(r => r.blob);
     const data = { 'image/png': pngPromise };
-    const svgText = svgDocument(prep);
     if (window.ClipboardItem && ClipboardItem.supports && ClipboardItem.supports('image/svg+xml')) {
-      data['image/svg+xml'] = new Blob([svgText], { type: 'image/svg+xml' });
+      data['image/svg+xml'] = svgText.then(s => new Blob([s], { type: 'image/svg+xml' }));
     }
     await navigator.clipboard.write([new ClipboardItem(data)]);
     toast('Copied — paste into Keynote, PowerPoint, Illustrator…');
@@ -195,119 +147,6 @@ async function copyToClipboard(asSvgText) {
     console.error(e);
     toast('Copy failed: ' + (e.message || e));
   }
-}
-
-/* ---------- TrueType parsing (just what the PDF writer needs) ---------- */
-function parseTTF(bytes) {
-  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const tag = o => String.fromCharCode(bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]);
-  const n = dv.getUint16(4);
-  const tables = {};
-  for (let i = 0; i < n; i++) { const o = 12 + 16 * i; tables[tag(o)] = { off: dv.getUint32(o + 8), len: dv.getUint32(o + 12) }; }
-  const head = tables.head.off, hhea = tables.hhea.off, hmtx = tables.hmtx.off, cmap = tables.cmap.off;
-  const upem = dv.getUint16(head + 18);
-  const bbox = [dv.getInt16(head + 36), dv.getInt16(head + 38), dv.getInt16(head + 40), dv.getInt16(head + 42)];
-  const ascent = dv.getInt16(hhea + 4), descent = dv.getInt16(hhea + 6), nH = dv.getUint16(hhea + 34);
-  // pick a unicode cmap subtable
-  let sub4 = null, sub12 = null;
-  const nSub = dv.getUint16(cmap + 2);
-  for (let i = 0; i < nSub; i++) {
-    const p = dv.getUint16(cmap + 4 + i * 8), e = dv.getUint16(cmap + 6 + i * 8), off = cmap + dv.getUint32(cmap + 8 + i * 8);
-    const fmt = dv.getUint16(off);
-    if (fmt === 12 && (p === 3 && e === 10 || p === 0)) sub12 = off;
-    if (fmt === 4 && (p === 3 && e === 1 || p === 0)) sub4 = sub4 || off;
-  }
-  const cache = new Map();
-  function gid(cp) {
-    if (cache.has(cp)) return cache.get(cp);
-    let g = 0;
-    if (sub12 !== null) {
-      const ng = dv.getUint32(sub12 + 12);
-      let lo = 0, hi = ng - 1;
-      while (lo <= hi) {
-        const mid = (lo + hi) >> 1, o = sub12 + 16 + mid * 12;
-        const s = dv.getUint32(o), e = dv.getUint32(o + 4);
-        if (cp < s) hi = mid - 1; else if (cp > e) lo = mid + 1; else { g = dv.getUint32(o + 8) + cp - s; break; }
-      }
-    } else if (sub4 !== null && cp <= 0xffff) {
-      const seg2 = dv.getUint16(sub4 + 6);
-      const ends = sub4 + 14, starts = ends + seg2 + 2, deltas = starts + seg2, ranges = deltas + seg2;
-      for (let i = 0; i < seg2 / 2; i++) {
-        if (cp > dv.getUint16(ends + i * 2)) continue;
-        const s = dv.getUint16(starts + i * 2);
-        if (cp < s) break;
-        const delta = dv.getInt16(deltas + i * 2), ro = dv.getUint16(ranges + i * 2);
-        if (!ro) g = (cp + delta) & 0xffff;
-        else { const gg = dv.getUint16(ranges + i * 2 + ro + (cp - s) * 2); g = gg ? (gg + delta) & 0xffff : 0; }
-        break;
-      }
-    }
-    cache.set(cp, g);
-    return g;
-  }
-  const adv = g => dv.getUint16(hmtx + 4 * Math.min(g, nH - 1));
-  // glyph outlines (for raster.js): path commands in font units, y up; quadratic pieces as cubics
-  const glyf = tables.glyf.off, loca = tables.loca.off, longLoca = dv.getInt16(head + 50) === 1;
-  const gOff = g => (longLoca ? dv.getUint32(loca + 4 * g) : dv.getUint16(loca + 2 * g) * 2);
-  const outlines = new Map();
-  function glyph(g) {
-    if (outlines.has(g)) return outlines.get(g);
-    const o = glyf + gOff(g), out = [];
-    outlines.set(g, out);
-    if (gOff(g + 1) <= gOff(g)) return out; // no outline (a space)
-    const nc = dv.getInt16(o);
-    if (nc < 0) { // made of other glyphs, each moved (and maybe scaled)
-      let p = o + 10, f;
-      do {
-        f = dv.getUint16(p); const part = dv.getUint16(p + 2); p += 4;
-        let dx, dy, a = 1, b = 0, c = 0, d = 1;
-        if (f & 1) { dx = dv.getInt16(p); dy = dv.getInt16(p + 2); p += 4; } else { dx = dv.getInt8(p); dy = dv.getInt8(p + 1); p += 2; }
-        const f2 = q => dv.getInt16(q) / 16384;
-        if (f & 8) { a = d = f2(p); p += 2; } else if (f & 0x40) { a = f2(p); d = f2(p + 2); p += 4; } else if (f & 0x80) { a = f2(p); b = f2(p + 2); c = f2(p + 4); d = f2(p + 6); p += 8; }
-        if (!(f & 2)) dx = dy = 0; // placed by matching points: not used by DejaVu Sans
-        for (const cmd of glyph(part)) out.push(cmd.length < 2 ? cmd : [cmd[0], ...cmd.slice(1).map((v, i, q) => (i % 2 ? b * q[i - 1] + d * v + dy : a * v + c * q[i + 1] + dx))]);
-      } while (f & 0x20);
-      return out;
-    }
-    const ends = [];
-    for (let i = 0; i < nc; i++) ends.push(dv.getUint16(o + 10 + 2 * i));
-    const np = nc ? ends[nc - 1] + 1 : 0; // points
-    let p = o + 10 + 2 * nc;
-    p += 2 + dv.getUint16(p); // skip the hinting instructions
-    const flags = [];
-    while (flags.length < np) { const f = bytes[p++]; flags.push(f); if (f & 8) for (let r = bytes[p++]; r > 0; r--) flags.push(f); }
-    const coords = (short, same) => {
-      let v = 0;
-      return flags.map(f => {
-        if (f & short) { const d = bytes[p++]; v += f & same ? d : -d; } else if (!(f & same)) { v += dv.getInt16(p); p += 2; }
-        return v;
-      });
-    };
-    const xs = coords(2, 16), ys = coords(4, 32);
-    let s = 0;
-    for (const e of ends) {
-      const pts = [];
-      for (let i = s; i <= e; i++) pts.push([xs[i], ys[i], flags[i] & 1]);
-      s = e + 1;
-      if (pts.length < 2) continue;
-      // start on a point on the curve (or between the first two, when none is); two off-curve points in a row have
-      // one on the curve between them
-      const mid = (u, v) => [(u[0] + v[0]) / 2, (u[1] + v[1]) / 2, 1];
-      let k = pts.findIndex(q => q[2]);
-      const start = k >= 0 ? pts[k] : mid(pts[0], pts[1]);
-      const seq = k >= 0 ? [...pts.slice(k + 1), ...pts.slice(0, k)] : [...pts.slice(1), pts[0]];
-      let cur = start, ctrl = null;
-      const quad = (q, e2) => { out.push(['C', cur[0] + 2 / 3 * (q[0] - cur[0]), cur[1] + 2 / 3 * (q[1] - cur[1]), e2[0] + 2 / 3 * (q[0] - e2[0]), e2[1] + 2 / 3 * (q[1] - e2[1]), e2[0], e2[1]]); cur = e2; };
-      out.push(['M', start[0], start[1]]);
-      for (const q of [...seq, start]) {
-        if (q[2]) { if (ctrl) quad(ctrl, q); else { out.push(['L', q[0], q[1]]); cur = q; } ctrl = null; }
-        else { if (ctrl) quad(ctrl, mid(ctrl, q)); ctrl = q; }
-      }
-      out.push(['Z']);
-    }
-    return out;
-  }
-  return { bytes, upem, bbox, ascent, descent, gid, adv, glyph };
 }
 
 async function deflate(u8) {
@@ -336,12 +175,13 @@ async function exportPDF() {
   catch (e) { toast('Font unavailable offline — using the print dialog instead (choose “Save as PDF”)', 4500); return printFallback(prep); }
   downloadBlob(blob, fileBase() + '.pdf');
 }
-/* the PDF file of an export (throws when it has text and the font cannot be loaded) */
+/* the PDF file of an export (throws when it has text and a face it uses cannot be loaded): each face used is a font
+   of its own, /F1 … /F4 by faceOf */
 async function pdfBlob(prep) {
   const { items, box } = prep;
-  const font = items.some(i => i.kind === 'text') ? (await getFontBytes(), loadedFont()) : null;
-
-  const used = new Map(); // gid -> codepoint
+  const faces = textFaces(items);
+  for (const f of faces) await getFontBytes(f);
+  const used = faces.map(() => new Map()); // per face: gid -> codepoint
   const ops = [];
   ops.push(`1 0 0 -1 0 ${pn(box.h)} cm`, `1 0 0 1 ${pn(-box.x)} ${pn(-box.y)} cm`);
   if (settings.white) ops.push('1 1 1 rg', `${box.x} ${box.y} ${box.w} ${box.h} re f`);
@@ -358,16 +198,27 @@ async function pdfBlob(prep) {
       ops.push(hasFill && hasStroke ? 'B' : hasFill ? 'f' : 'S');
       ops.push('Q');
     } else if (it.kind === 'text') {
-      const runs = textRuns(it, font);
-      runs.forEach(r => r.gids.forEach((g, i) => { if (!used.has(g)) used.set(g, r.cps[i]); }));
+      const runs = textRuns(it);
+      runs.forEach(r => r.gids.forEach((g, i) => { const u = used[faces.indexOf(r.faces[i])]; if (!u.has(g)) u.set(g, r.cps[i]); }));
       ops.push(`${pdfColor(it.color)} rg`);
       // text space has y up; the page is flipped to y down, and turned by it.rot about (it.x, it.y)
       const a = (it.rot || 0) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
       const at = (px, py) => [it.x + (px - it.x) * ca - (py - it.y) * sa, it.y + (px - it.x) * sa + (py - it.y) * ca];
       for (const r of runs) {
-        const hex = r.gids.map(g => g.toString(16).padStart(4, '0')).join('');
-        const o = at(r.x, r.y);
-        ops.push('BT', `/F1 ${pn(r.size)} Tf`, `${pn(ca)} ${pn(sa)} ${pn(sa)} ${pn(-ca)} ${pn(o[0])} ${pn(o[1])} Tm`, `<${hex}> Tj`, 'ET');
+        const o = at(r.x, r.y), show = [];
+        let hex = '', face = null;
+        const flush = () => { if (hex) show.push(`<${hex}> Tj`); hex = ''; };
+        r.gids.forEach((g, i) => {
+          const h = g.toString(16).padStart(4, '0'), m = r.moves[i];
+          if (r.faces[i] !== face) { flush(); face = r.faces[i]; show.push(`/F${face + 1} ${pn(r.size)} Tf`); }
+          if (!m) { hex += h; return; }
+          // an accent: the pen steps to it and back (TJ, in 1/1000 of the size), raised by Ts
+          const dx = m[0] * 1000;
+          show.push(`[<${hex}> ${pn(-dx)}] TJ`, `${pn(m[1] * r.size)} Ts`, `[<${h}> ${pn(dx)}] TJ`, '0 Ts');
+          hex = '';
+        });
+        flush();
+        ops.push('BT', `${pn(ca)} ${pn(sa)} ${pn(sa)} ${pn(-ca)} ${pn(o[0])} ${pn(o[1])} Tm`, ...show, 'ET');
       }
     }
   }
@@ -379,30 +230,31 @@ async function pdfBlob(prep) {
   const add = parts => { objs.push(parts); return objs.length; };
   const catalog = add(null), pages = add(null), page = add(null);
   const contentObj = add([`<< /Length ${content.length} /Filter /FlateDecode >>\nstream\n`, content, '\nendstream']);
-  let fontRes = '';
-  if (font) {
+  const fontRes = [];
+  for (const [n, face] of faces.entries()) {
+    const font = loadedFont(face), name = FONT_FACES[face], used1 = used[n];
     const fontData = await deflate(font.bytes);
     const fileObj = add([`<< /Length ${fontData.length} /Length1 ${font.bytes.length} /Filter /FlateDecode >>\nstream\n`, fontData, '\nendstream']);
     const k = 1000 / font.upem;
-    const desc = add([`<< /Type /FontDescriptor /FontName /DejaVuSans /Flags 32 /FontBBox [${font.bbox.map(v => Math.round(v * k)).join(' ')}] /ItalicAngle 0 /Ascent ${Math.round(font.ascent * k)} /Descent ${Math.round(font.descent * k)} /CapHeight 729 /StemV 80 /FontFile2 ${fileObj} 0 R >>`]);
-    const gl = [...used.keys()].sort((a, b) => a - b);
+    const desc = add([`<< /Type /FontDescriptor /FontName /${name} /Flags ${face % 2 ? 96 : 32} /FontBBox [${font.bbox.map(v => Math.round(v * k)).join(' ')}] /ItalicAngle ${face % 2 ? -FACE_ANGLE[face] : 0} /Ascent ${Math.round(font.ascent * k)} /Descent ${Math.round(font.descent * k)} /CapHeight ${face > 1 ? 785 : 729} /StemV 80 /FontFile2 ${fileObj} 0 R >>`]);
+    const gl = [...used1.keys()].sort((a, b) => a - b);
     const W = gl.map(g => `${g} [${Math.round(font.adv(g) * k)}]`).join(' ');
-    const cid = add([`<< /Type /Font /Subtype /CIDFontType2 /BaseFont /DejaVuSans /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${desc} 0 R /W [${W}] /DW 600 /CIDToGIDMap /Identity >>`]);
+    const cid = add([`<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${name} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${desc} 0 R /W [${W}] /DW 600 /CIDToGIDMap /Identity >>`]);
     // ToUnicode
     const utf16 = cp => { const s = String.fromCodePoint(cp); let h = ''; for (let i = 0; i < s.length; i++) h += s.charCodeAt(i).toString(16).padStart(4, '0'); return h; };
     let bf = '';
     for (let i = 0; i < gl.length; i += 100) {
       const chunk = gl.slice(i, i + 100);
-      bf += `${chunk.length} beginbfchar\n` + chunk.map(g => `<${g.toString(16).padStart(4, '0')}> <${utf16(used.get(g))}>`).join('\n') + '\nendbfchar\n';
+      bf += `${chunk.length} beginbfchar\n` + chunk.map(g => `<${g.toString(16).padStart(4, '0')}> <${utf16(used1.get(g))}>`).join('\n') + '\nendbfchar\n';
     }
     const cmap = `/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n${bf}endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend`;
     const tu = add([`<< /Length ${cmap.length} >>\nstream\n${cmap}\nendstream`]);
-    const type0 = add([`<< /Type /Font /Subtype /Type0 /BaseFont /DejaVuSans /Encoding /Identity-H /DescendantFonts [${cid} 0 R] /ToUnicode ${tu} 0 R >>`]);
-    fontRes = `/Font << /F1 ${type0} 0 R >>`;
+    const type0 = add([`<< /Type /Font /Subtype /Type0 /BaseFont /${name} /Encoding /Identity-H /DescendantFonts [${cid} 0 R] /ToUnicode ${tu} 0 R >>`]);
+    fontRes.push(`/F${face + 1} ${type0} 0 R`);
   }
   objs[catalog - 1] = [`<< /Type /Catalog /Pages ${pages} 0 R >>`];
   objs[pages - 1] = [`<< /Type /Pages /Kids [${page} 0 R] /Count 1 >>`];
-  objs[page - 1] = [`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 ${box.w} ${box.h}] /Resources << ${fontRes} >> /Contents ${contentObj} 0 R >>`];
+  objs[page - 1] = [`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 ${box.w} ${box.h}] /Resources << ${fontRes.length ? `/Font << ${fontRes.join(' ')} >>` : ''} >> /Contents ${contentObj} 0 R >>`];
 
   const chunks = [];
   let offset = 0;

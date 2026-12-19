@@ -493,14 +493,43 @@
     ok(!/Save project|Open project/.test($('#left').textContent), 'not in the sidebar any more');
   });
 
-  test('Save downloads <name>.json with the whole drawing', async () => {
+  test('Save downloads <name>.json with the whole drawing, short (defaults, leg ids and indenting left out, numbers rounded); it loads as it was', async () => {
     addNet('mps');
+    const [a, b] = state.tensors;
+    rotateTensors([a.id], 30);
+    Object.assign(b, { fill: TOMATO, label: { text: 'B', size: 22, color: BLACK, italic: true } });
+    setLegHandle(linksBetween(a.id, b.id)[0], 'a', [a.x + 10.123456, a.y - 60]); // a curve with hand-set handles
+    addText({ x: 10.123456, y: 5, text: 'two\nlines', align: 'left', rot: 15, italic: true });
+    addLineAt('cut', [0, 200]); addLine({ kind: 'arrow', p0: [0.333333, 1], p1: [50, 2], dash: true });
+    addRectBox([0, 0]); fitBox(state.tensors.slice(0, 2).map(t => t.id));
     $('#projName').value = 'my chain';
     $('#btnSave').click();
     eq(downloads.length, 1);
     eq(downloads[0].name, 'my chain.json');
-    const doc = JSON.parse(await blobText(downloads[0].blob));
-    eq(doc.tensors.length, 5); eq(doc.legs.length, 9);
+    const text = await blobText(downloads[0].blob), doc = JSON.parse(text);
+    eq([doc.tensors.length, doc.legs.length, doc.texts.length, doc.lines.length, doc.boxes.length], [5, 9, 1, 2, 2]);
+    const old = JSON.stringify(state, null, 1).length; // what Save wrote before
+    ok(!text.includes('\n') && text.length < old / 3, `short, no indenting: ${text.length} of ${old}`);
+    eq(doc.tensors[3], { id: state.tensors[3].id, x: 96 }, 'a tensor at its defaults: its id and the coordinates that are not 0');
+    ok(!/"id":"[lxwb]|nextId|"sw":4|"dash":false|"tan":null|"italic":false/.test(text), 'no defaults, no ids but the tensors\'');
+    eq([doc.tensors[1].label, doc.texts[0].italic], [{ text: 'B', size: 22, italic: true }, true], 'italic kept, only when on; DejaVu Sans left out');
+    eq([doc.texts[0].x, doc.lines[1].p0, doc.texts[0].rot], [10.12, [0.33, 1], 15], 'numbers rounded to 0.01');
+    // loaded again: every object as it was (numbers to 0.01), only the ids nobody refers to numbered again
+    const before = (loadDoc(JSON.stringify(state)), deepClone(state)), bad = [];
+    loadDoc(text);
+    const same = (x, y, at) => {
+      if (typeof x === 'number') { if (!(Math.abs(x - y) <= 0.006)) bad.push(at); return; }
+      if (x && typeof x === 'object') {
+        for (const k of new Set([...Object.keys(x), ...Object.keys(y || {})])) if (k !== 'nextId' && !(k === 'id' && !at.startsWith('.tensors'))) same(x[k], (y || {})[k], at + '.' + k);
+        return;
+      }
+      if (x !== y) bad.push(at);
+    };
+    same(before, state, '');
+    eq(bad, [], 'fields that changed');
+    eq(saveDoc(), text, 'saving it again gives the same file');
+    // a label on an upright leg keeps its side though saving rounds the curve: within 1e-3 of vertical is vertical
+    eq([labelNormal([2e-4, 1]), labelNormal([-2e-4, 1]), labelNormal([0, -1])].map(n => n.map(v => Math.round(v))), [[1, 0], [1, 0], [1, 0]], 'labels right of upright legs');
   });
 
   test('project name: ".json" is not doubled, bad characters replaced, empty → tensorosaurus', () => {
@@ -551,7 +580,8 @@
     ok(toasts.some(t => /attached to a tensor that is not there/.test(t)), 'a leg to a missing tensor');
   });
 
-  test('a short hand-written file loads: defaults filled in, missing ids given, nextId past them all, colours made #rrggbb, ids checked (render.js)', () => {
+  test('a short hand-written file loads: defaults filled in, missing ids given, nextId past them all, colours made #rrggbb, ids checked (render.js); the functions figure scripts use', () => {
+    const drawnHook = drawnBoxHook;
     loadDoc({ tensors: [{ id: 't1' }, { id: 't7', x: 96, shape: 'dot' }], legs: [{ a: 't1', b: 't7' }, { a: 't1' }], texts: [{ text: 'hi' }], lines: [{ kind: 'cut', p0: [0, 50], p1: [50, 50] }] });
     const [t, d] = state.tensors, [link, open] = state.legs;
     eq([t.x, t.shape, t.w, t.fill, t.stroke, t.sw, t.label.text], [0, 'circle', 48, SLATEBLUE, BLACK, 4, ''], 'a circle tensor');
@@ -562,6 +592,18 @@
     eq([...state.legs, ...state.texts, ...state.lines].map(o => o.id), ['l8', 'l9', 'x10', 'w11'], 'ids after the highest');
     eq(state.nextId, 12);
     ok(buildScene(null, true).length >= 6, 'it draws');
+    // the defaults are frozen (saved files leave them out): changing one needs a DOC_VERSION bump and an upgradeDoc step
+    const style = { italic: true, font: 'cm' }, lab = { text: '', size: 28, color: BLACK, ...style };
+    eq(['circle', 'rect', 'dot'].map(shape => docDefaults('tensors', { shape })), [[48, 48], [72, 48], [16, 16]].map(([w, h], i) => ({
+      x: 0, y: 0, shape: 'circle', w, h, rot: 0, fh: false, fv: false, fill: i === 2 ? BLACK : SLATEBLUE, stroke: i === 2 ? 'none' : BLACK, sw: 4, label: lab })), 'tensors');
+    eq(['square', 'triangle', 'point', 'hexagon'].map(shape => docDefaults('tensors', { shape })).map(o => [o.w, o.h]), [[48, 48], [48, 48], [0, 0], [48, 48]], 'tensor sizes');
+    eq([docDefaults('legs', {}), docDefaults('legs', { b: 't2' })], [null, 't2'].map(b => Object.assign(b ? { end: null } : {}, { b: null, aoA: [0, 0], aoB: [0, 0],
+      bend: 0, tan: null, hk: null, color: BLACK, sw: 4, dash: false, label: { text: '', t: b ? 0.5 : 0.78, off: 24, size: 28, color: BLACK, ...style } })), 'open legs and links');
+    eq(['tensors', 'legs'].map(k => docDefaults(k, { label: { text: 'A' } }).label).map(q => [q.italic, q.font]), [[false, 'sans'], [false, 'sans']], 'labels of files from before there were two fonts: as they were');
+    eq([docDefaults('texts', {}), docDefaults('lines', {}), docDefaults('lines', { kind: 'cut' }), docDefaults('boxes', {})], [
+      { x: 0, y: 0, text: '', size: 28, color: BLACK, italic: false, font: 'sans', align: 'center', rot: 0 },
+      ...[4, 10].map(sw => ({ kind: 'line', p0: [0, 0], p1: [96, 0], bend: 0, color: BLACK, sw, dash: false, label: '', lt: 0.5, loff: null })),
+      { shape: 'round', pts: [], r: 18, color: SLATEBLUE, stroke: BLACK, sw: 3 }], 'texts, lines, cuts, boxes');
     // colours: names (older or hand-written files) and #rgb become #rrggbb, 'none' stays, anything else gets the default
     loadDoc({ tensors: [{ id: 't1', fill: 'Tomato', stroke: '#ABC', label: { color: 'red" onmouseover="alert(1)' } }], legs: [{ a: 't1', color: 'nonsense', label: { color: 'white' } }],
       texts: [{ color: null }], lines: [{ color: 'olive' }], boxes: [{ color: 'none', stroke: 12 }] });
@@ -576,6 +618,27 @@
       try { loadDoc({ tensors: [{ id }], legs: [] }); } catch (e) { err = e.message; }
       ok(/is not an id of tensors/.test(err), `id ${JSON.stringify(id)} refused`);
     }
+    // for figure scripts (render.js): where a leg meets its tensor and an open leg's free end as points, a leg's middle
+    // through a point, labels placed and measured without the page's drawing
+    reset();
+    const R = addTensor({ x: 300, shape: 'rect', w: 72, h: 240 }), C = addTensor({ x: 144 });
+    const side = addOpenLeg(R.id, 'w', { label: { text: 'm', size: 20 } }), lk = addLink(C.id, R.id), bent = addLink(C.id, R.id);
+    eq([side.label.t, side.label.off, side.label.size], [0.78, LEG_LABEL_OFF, 20], 'addOpenLeg: a label given is put on the default one');
+    const end0 = freeEnd(side), r1 = p => p.map(v => +v.toFixed(1));
+    legEndAt(side, 'a', [262, -90]);
+    eq([r1(legGeom(side).p0), r1(freeEnd(side))], [[264, -90], r1(end0)], 'legEndAt: on the edge at the nearest point, the free end staying');
+    freeEndAt(side, [228, -90]);
+    eq(r1(legGeom(side).p1), [228, -90], 'freeEndAt');
+    legEndAt(lk, 'b', [264, 60]);
+    eq(r1(legGeom(lk).p1), [264, 60], 'legEndAt on a link\'s b end');
+    const ends = [legGeom(bent).p0, legGeom(bent).p1].map(r1);
+    legMiddleTo(bent, [210, 60]);
+    eq([geomAt(legGeom(bent), 0.5).p, legGeom(bent).p0, legGeom(bent).p1].map(r1), [[210, 60], ...ends], 'legMiddleTo: the middle there, the ends where they were');
+    refreshAll();
+    const drawn = legLabelBox(side);
+    let b0;
+    try { drawnBoxHook = null; b0 = legLabelBox(side); } finally { drawnBoxHook = drawnHook; }
+    ok(Math.abs(b0.x0 - drawn.x0) < 2 && Math.abs(b0.y1 - drawn.y1) < 3, `a label measured as the exports do, near the drawn box: ${JSON.stringify([b0, drawn])}`);
   });
 
   test('Open accepts older files (removed shapes, custom shapes field)', async () => {
@@ -589,7 +652,7 @@
   test('exports are named after the project', async () => {
     addTensor({ x: 0, y: 0 });
     $('#projName').value = 'figure 1';
-    exportSVG();
+    await exportSVG();
     eq(downloads.pop().name, 'figure 1.svg');
   });
 
@@ -1736,7 +1799,7 @@
     const [a, b] = pair(0, 1000), s = addLink(a.id, b.id);
     const pin = edgePoint(a, [Math.cos(-Math.PI / 6), Math.sin(-Math.PI / 6)]); s.aoA = [pin[0] - a.x, pin[1] - a.y]; s.aoB = [-24, -8]; // as dragging puts them
     setLegHandle(s, 'a', [60, 940]); setLegHandle(s, 'b', [122, 1040]);
-    Object.assign(s, { color: TOMATO, sw: 6, dash: true }); Object.assign(s.label, { text: 'i', size: 20, color: OLIVE, t: 0.3, off: -30 });
+    Object.assign(s, { color: TOMATO, sw: 6, dash: true }); Object.assign(s.label, { text: 'i', size: 20, color: OLIVE, italic: false, font: 'sans', t: 0.3, off: -30 });
     const pts = l => { const g = legGeom(l); return [0, 0.25, 0.5, 0.75, 1].map(u => geomAt(g, u).p); };
     const same = (P, Q, d, msg) => P.forEach((p, i) => { near(p[0], Q[i][0] + d[0], 0.01, msg); near(p[1], Q[i][1] + d[1], 0.01, msg); });
     const P0 = pts(s);
@@ -1755,7 +1818,7 @@
     eq(toasts.pop(), 'Leg style pasted onto 2 legs');
     same(pts(t1), P0, [0, 300], 'same shape, same ends');
     same(pts(t2).reverse(), P0, [0, 600], 'the other way round: the same too');
-    eq([t1.color, t1.sw, t1.dash, t1.label.size, t1.label.color, t1.label.t, t1.label.off, t1.label.text], [TOMATO, 6, true, 20, OLIVE, 0.3, -30, ''], 'the look, not the label text');
+    eq([t1.color, t1.sw, t1.dash, t1.label.size, t1.label.color, t1.label.italic, t1.label.font, t1.label.t, t1.label.off, t1.label.text], [TOMATO, 6, true, 20, OLIVE, false, 'sans', 0.3, -30, ''], 'the look, not the label text');
     undo(); ok(!legById(t1.id).tan && legById(t1.id).color !== TOMATO, 'one undo step');
     // turned and longer: the same relative to the leg (ends against their centre lines, the curve against its length)
     const [g, h] = pair(600, 1000, { rot: 90, y: 1384 }), t3 = addLink(g.id, h.id);
@@ -1954,12 +2017,20 @@
     eq(runs('A_{a{b}c}d'), [['A', 1, 0], ['a{b}c', r2(k), r2(dn)], ['d', 1, 0]], 'braces inside a group are matched, and kept');
     eq(runs('A_{i^{j'), [['A', 1, 0], ['i', r2(k), r2(dn)], ['j', r2(k * k), r2(dn + k * up)]], 'a group left open runs to the end');
     eq(runs('a\\_b\\^c^'), [['a_b^c^', 1, 0]], '\\_ and \\^, and a ^ at the end, are the signs');
+    // accents: the last run under one has it, with how many runs it covers
+    const accs = s => parseRich(s).map(r => [r.text, ...(r.accents || []).map(a => `${a.kind} ${a.n}`)]);
+    eq(Object.keys(ACCENTS).map(n => accs(`\\${n}{m}`)), [[['m', 'hat 1']], [['m', 'bar 1']], [['m', 'tilde 1']], [['m', 'dot 1']], [['m', 'vec 1']]]);
+    eq(['\\hat m', '\\hat\\psi', 'm\u0302', '\\hat{i}'].map(s => accs(s)[0]), [['m', 'hat 1'], ['ψ', 'hat 1'], ['m', 'hat 1'], ['ı', 'hat 1']], 'without braces, on symbols, typed as a combining mark; no dot under it');
+    eq(accs('a\\bar{A_i}b'), [['a'], ['A'], ['i', 'bar 2'], ['b']], 'over several runs');
+    eq([accs('\\hat{\\bar{AB}}'), accs('D\u0302\u0303')], [[['AB', 'bar 1', 'hat 1']], [['D', 'hat 1', 'tilde 1']]], 'over each other, the inner one first');
+    eq(accs('\\hat{A}_i^\\bar{x}B'), [['A', 'hat 1'], ['i'], ['x', 'bar 1'], ['B']], 'with scripts, and in one');
+    eq(['\\hatm', '\\hat', '\\dots'].map(s => accs(s)), [[['\\hatm']], [['\\hat']], [['…']]], 'other names, or nothing under it: as typed');
     // drawn and laid out alike: the canvas (tspans) and every export (textRuns)
     const x = addText({ x: 0, y: 0, text: 'e^{x^{2}}' }); refreshAll();
     const ts = [...$(`#scene text[data-id="${x.id}"]`).querySelectorAll('tspan')];
     eq(ts.map(t => [t.textContent, t.getAttribute('font-size'), t.getAttribute('dy')]),
       [['e', null, null], ['x', String(r2(x.size * k)), String(r2(up * x.size))], ['2', String(r2(x.size * k * k)), String(r2(k * up * x.size))]], 'tspans: sizes and steps up');
-    const rs = textRuns(textItem(x), loadedFont());
+    const rs = textRuns(textItem(x));
     near(rs[2].size, x.size * k * k, 0.01, 'the export: its size'); near(rs[2].y - rs[0].y, (up + k * up) * x.size, 0.01, 'and its height');
     const b1 = $(`#scene text[data-id="${x.id}"] tspan:last-child`).getBoundingClientRect(), b0 = $(`#scene text[data-id="${x.id}"] tspan:nth-child(2)`).getBoundingClientRect();
     ok(b1.top < b0.top && b1.height < b0.height, 'on the canvas: the 2 above the x, and smaller');
@@ -1975,8 +2046,10 @@
     const far = parseRich('\\rho^{T_{N/2}}_{AB}'), lowSup = far[2].shift, capSub = far[3].shift - CAP_HEIGHT * far[3].scale;
     near(capSub - lowSup, SCRIPT_GAP, 0.001, 'too near (N/2 over AB): pushed apart to SCRIPT_GAP');
     near(far[3].shift - dn, up + k * dn - lowSup, 0.001, 'half each way');
+    const acc = parseRich('x^n_\\bar{k}');
+    near(acc[2].shift - (CAP_HEIGHT + ACCENT_ROOM) * k - acc[1].shift, SCRIPT_GAP, 0.001, 'room for an accent on the subscript too');
     x.text = 'A_{ij}^\\dagger B'; refreshAll();
-    const font = loadedFont(), pr = textRuns(textItem(x), font);
+    const pr = textRuns(textItem(x));
     near(pr[2].x, pr[1].x, 0.01, 'the export: † starts where ij does');
     near(pr[3].x, pr[1].x + pr[1].width, 0.01, 'and B goes on after ij, the wider');
     const tsp = [...$(`#scene text[data-id="${x.id}"]`).querySelectorAll('tspan')].map(t => t.getBoundingClientRect());
@@ -2001,9 +2074,16 @@
 
   test('SVG export contains the drawing', async () => {
     addNet('mps');
+    addTensor({ x: 0, y: 200, label: { text: 'A_i', color: TOMATO } }); addText({ x: 0, y: 300, text: 'plain' });
     sel.clear();
-    exportSVG();
+    await exportSVG();
     const svg = await blobText(downloads[0].blob);
+    // Computer Modern as outlines (programs ignore a font inside an SVG), DejaVu Sans as text; on the canvas both are text
+    eq([svg.match(/<tspan[^>]*>[^<]*/g).map(t => t.replace(/.*>/, '')), /font-face|Tensorosaurus CM/.test(svg)], [['plain'], false], 'only DejaVu Sans is text');
+    const label = svg.match(new RegExp(`<path d="([^"]+)" fill="${TOMATO}"/>`));
+    ok(label && label[1].split('Z').length - 1 >= 4, 'the label: one shape with the outlines of A (two) and i (two)');
+    const flat = { kind: 'text', x: 5, y: 7, size: 28, font: 'cm', lines: [parseRich('V')] }, xy = rot => textOutline({ ...flat, rot })[0].slice(1, 3);
+    near(xy(90)[0] - 5, -(xy(0)[1] - 7), 0.01, 'turned with the text'); near(xy(90)[1] - 7, xy(0)[0] - 5, 0.01);
     ok(svg.startsWith('<?xml') && svg.includes('<svg'), 'is an SVG');
     ok(svg.includes(SLATEBLUE), 'tensor colour');
     ok((svg.match(/<path/g) || []).length >= 5 + 9, 'tensors and legs');
@@ -2012,16 +2092,16 @@
   test('"Selection only" exports just the selection', async () => {
     const a = addTensor({ x: 0, y: 0 }); addTensor({ x: 100, y: 0, fill: 'gold' });
     select(a.id);
-    exportSVG();
+    await exportSVG();
     const svg = await blobText(downloads[0].blob);
     ok(!svg.includes('gold'), 'unselected tensor left out');
   });
 
   test('white background option', async () => {
     addTensor({ x: 0, y: 0 });
-    settings.white = true; exportSVG();
+    settings.white = true; await exportSVG();
     ok((await blobText(downloads.pop().blob)).includes('fill="#ffffff"'), 'white rect');
-    settings.white = false; exportSVG();
+    settings.white = false; await exportSVG();
     ok(!(await blobText(downloads.pop().blob)).includes('<rect'), 'no rect');
   });
 
@@ -2064,7 +2144,7 @@
     eq(['rgb(123, 104, 238)', 'nonsense', '#12', 'red" onclick="x', null].map(colorToHex), [null, null, null, null, null], 'anything else: null');
   });
 
-  test('raster.js draws a PNG like the browser does (render.js)', async () => {
+  test('raster.js draws a PNG like the browser does (render.js), italic text and accents too; PDF and PNG embed each face used', async () => {
     if (!window.rasterize) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'rendering/raster.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
     const pixels = async blob => {
       const im = await createImageBitmap(blob), c = document.createElement('canvas');
@@ -2080,27 +2160,89 @@
     addBox({ pts: [[-60, 90], [50, 90], [50, 200], [-60, 200]] });
     const font = await getFontBytes().then(() => true, () => false); // offline without fonts/: shapes only
     if (font) addText({ x: 120, y: 240, text: '\\rho_{AB}^2 Tensor', rot: 15 });
+    if (font) addText({ x: 120, y: 300, text: 'italic', italic: true }); // in that face here too
+    const cm = [false, true].map(italic => addText({ x: 120, y: italic ? 380 : 340, text: 'V_{ij} + \\sum é', font: 'cm', italic })); // é: DejaVu Sans's
     sel.clear();
-    const prep = await exportPrep(), A = await pixels((await renderPNG(2)).blob), B = await pixels(await rasterPNG(prep, 2));
-    eq([B.width, B.height], [A.width, A.height], 'same size');
-    let off = 0, sum = 0;
-    for (let i = 0; i < A.data.length; i += 4) {
-      let d = Math.abs(A.data[i + 3] - B.data[i + 3]);
-      for (let c = 0; c < 3; c++) d = Math.max(d, Math.abs(A.data[i + c] * A.data[i + 3] - B.data[i + c] * B.data[i + 3]) / 255);
-      sum += d; if (d > 64) off++;
-    }
+    const compare = async () => { // the mean difference of the pixels (of 255), and the shares that clearly differ and that are plainly wrong
+      const prep = await exportPrep(), A = await pixels((await renderPNG(2)).blob), B = await pixels(await rasterPNG(prep, 2));
+      eq([B.width, B.height], [A.width, A.height], 'same size');
+      let off = 0, wrong = 0, sum = 0;
+      for (let i = 0; i < A.data.length; i += 4) {
+        let d = Math.abs(A.data[i + 3] - B.data[i + 3]);
+        for (let c = 0; c < 3; c++) d = Math.max(d, Math.abs(A.data[i + c] * A.data[i + 3] - B.data[i + c] * B.data[i + 3]) / 255);
+        sum += d; if (d > 64) off++; if (d > 200) wrong++;
+      }
+      const n = A.data.length / 4;
+      return { prep, mean: sum / n, off: off / n, wrong: wrong / n };
+    };
+    const { prep, mean, off } = await compare();
     // the shapes match to the edge pixels; text is a few pixels off (the browser kerns pairs such as "Te", the PDF
     // writer and raster.js do not), about 0.8 % of these pixels
-    const n = A.data.length / 4;
-    ok(sum / n < 3, `mean difference ${(sum / n).toFixed(2)} of 255`);
-    ok(off / n < 0.015, `${(100 * off / n).toFixed(2)} % of the pixels clearly differ`);
+    ok(mean < 3, `mean difference ${mean.toFixed(2)} of 255`);
+    ok(off < 0.015, `${(100 * off).toFixed(2)} % of the pixels clearly differ`);
+    if (!font) return;
+    const pdf = new TextDecoder('latin1').decode(new Uint8Array(await (await pdfBlob(prep)).arrayBuffer()));
+    eq([...new Set(pdf.match(/\/BaseFont \/[\w-]+/g))].sort(), ['/BaseFont /DejaVuSans', '/BaseFont /DejaVuSans-Oblique', '/BaseFont /TensorosaurusCM', '/BaseFont /TensorosaurusCM-Italic'], 'the PDF: both fonts, upright and italic');
+    eq((await fontFaceCSS(prep)).match(/font-family:'[^']+';font-style:\w+/g), ['normal', 'italic'].map(s => `font-family:'DejaVu Sans';font-style:${s}`), 'the PNG\'s SVG: DejaVu Sans\'s two (Computer Modern is outlines)');
+    for (const x of cm) {
+      const [V, ij] = textRuns(textItem(x)), s = shapeText('Vé', faceOf(x));
+      eq(s.faces, x.italic ? [3, 1] : [2, 0], 'what Computer Modern does not have: DejaVu Sans, as slanted');
+      near(V.x + V.width - ij.x, x.italic ? CM_LEAN[1].V * 28 : 0, 0.01, 'a subscript goes back under a V that leans');
+    }
+    eq([...document.fonts].filter(f => f.family.includes(CM_FAMILY)).map(f => f.status), ['loaded', 'loaded'], 'the page has both faces');
+    for (const c of 'Hx') near(inkBox(c, 2).y1 / inkBox(c, 0).y1, 1, 0.1, `${c}: about as high as in DejaVu Sans`);
+    // in a tensor: centred by its look, an A left of where its outline is centred, a V right, an H and upright letters there
+    const tl = addTensor({ x: 0, y: -200, label: { text: 'A' } }), inkMid = (text, italic) => {
+      Object.assign(tl.label, { text, italic });
+      const [q0] = textRuns(buildScene(null, true).find(q => q.id === tl.id && q.role === 'tlabel')), k = inkBox(text, faceOf(tl.label));
+      return q0.x + (k.x0 + k.x1) / 2 * q0.size;
+    };
+    near(inkMid('H', true), 0, 0.1); near(inkMid('A', false), 0, 0.1); near(inkMid('A', true), -1.4, 0.3, 'A'); near(inkMid('V', true), 1.4, 0.3, 'V');
+    inkMid('A', true); refreshAll();
+    const drawnAt = $(`#scene text[data-id="${tl.id}"]`).getBoundingClientRect();
+    startInplace(tl.id, 'tlabel', [0, -200]);
+    near(center(inplace.el)[0], drawnAt.left + drawnAt.width / 2, 0.6, 'typed in place where it is drawn');
+    finishInplace(false); tl.label.text = ''; sel.clear();
+    for (const c of Object.values(LATEX).join('')) ok(glyphFace(c, 3) === 3, `Computer Modern has ${c}`);
+    // accents are drawn as lines, as wide as their letters, alike in the browser and here
+    state = newState();
+    ['\\tilde{W}', '\\hat{\\Lambda}', '\\vec{AB}', '\\dot{m}'].forEach((text, i) => addText({ x: 70 * i, y: 0, text, italic: i === 3 }));
+    const acc = await compare();
+    ok(acc.wrong < 0.003, `accents: ${(100 * acc.wrong).toFixed(2)} % of the pixels are wrong`);
+    const span = (text, props = {}) => {
+      const it = textItem(addText({ x: 0, y: 0, text, ...props })), [a] = accentItems(it), [t] = textRuns(it), k = inkBox(t.text, 0);
+      return { a, b: sceneBBox([a]), left: t.x + k.x0 * 28, right: t.x + k.x1 * 28, top: t.y - k.y1 * 28 };
+    };
+    for (const text of ['\\hat{t}', '\\hat{W}', '\\hat{AB}']) {
+      const q = span(text);
+      near(q.b.x + q.b.w / 2, (q.left + q.right) / 2, 0.05, `${text}: centred`);
+      near(q.b.w + q.a.sw, Math.max(ACCENTS.hat.min * 28, ACCENTS.hat.share * (q.right - q.left)), 0.05, 'as wide as the letters ask for');
+      near(q.top - (q.b.y + q.b.h) - q.a.sw / 2, ACCENT_GAP * 28, 0.05, 'just over them'); near(q.a.sw, ACCENT_SW.sans * 28, 0.01, 'always as thick');
+    }
+    const two = accentItems(textItem(addText({ x: 0, y: 0, text: '\\tilde{\\hat{D}}' }))).map(a => sceneBBox([a]));
+    ok(two[1].y + two[1].h < two[0].y, 'two on a letter: over each other');
+    const flat = span('\\bar{m}').a.cmds, turned = span('\\bar{m}', { rot: 90 }).a.cmds;
+    near(turned[1][2] - turned[0][2], flat[1][1] - flat[0][1], 0.01, 'turned with the text');
+    for (const t of ['W', 'AB']) for (const fc of [1, 3]) { const a = measureInkHook(t, fc), b = inkBox(t, fc); for (const k in b) near(a[k], b[k], 0.02, `${t} ${k}, face ${fc}: measured by the page as from the font file`); }
+    // part of the text on the canvas: hidden with it while it is typed in place, and the text keeps its box
+    const x = addText({ x: 0, y: 200, text: 'a\\hat{W}b' }), plain = addText({ x: 0, y: 300, text: 'aWb' }); refreshAll();
+    const drawn = () => $$(`#scene [data-id="${x.id}"][data-role="text"]`);
+    eq(drawn().map(e => e.tagName), ['text', 'path'], 'the text and its accent');
+    near(textBox(x).hw, textBox(plain).hw, 1, 'as wide as without'); near(textBox(x).hh, textBox(plain).hh, 0.5, 'as high');
+    startInplace(x.id, 'text', [0, 200]);
+    ok(drawn().every(e => e.style.visibility === 'hidden'), 'both hidden while typing in place');
+    finishInplace(false);
+    // other marks: one character where the font has it, else over the letter
+    const f = loadedFont(), o = shapeText('\u039b\u0308', 0), mid = g => (f.ink(g)[0] + f.ink(g)[2]) / 2;
+    eq([shapeText('A\u0308', 0).cps, shapeText('A\u0308', 0).moves], [[0xc4], [null]]);
+    near(o.advs[0] + o.moves[1][0] + mid(o.gids[1]) / f.upem, mid(o.gids[0]) / f.upem, 0.001, 'centred'); ok(o.moves[1][1] > 0, 'and raised');
   });
 
   test('PDF with text and no font falls back to printing', async () => {
-    addTensor({ x: 0, y: 0, label: { text: 'A' } });
+    addTensor({ x: 0, y: 0, label: { text: 'A', font: 'sans' } });
     let printed = false;
     const origFont = getFontBytes, origPrint = printFallback, cached = _fontBytes;
-    _fontBytes = null;
+    _fontBytes = [null, null, ...cached.slice(2)]; // Computer Modern is always here
     window.getFontBytes = async () => { throw new Error('offline'); };
     window.printFallback = () => { printed = true; };
     try { await exportPDF(); } finally { window.getFontBytes = origFont; window.printFallback = origPrint; _fontBytes = cached; }
@@ -3619,7 +3761,7 @@
     area.value = 'ab\nA_i\nlonger line'; area.dispatchEvent(new Event('input', { bubbles: true }));
     eq([x.text, area.rows], ['ab\nA_i\nlonger line', 3], 'three lines, three rows');
     area.dispatchEvent(new Event('change', { bubbles: true }));
-    const runs = () => textRuns(buildScene(null, true).find(q => q.id === x.id), loadedFont());
+    const runs = () => textRuns(buildScene(null, true).find(q => q.id === x.id));
     const ys = [...new Set(runs().filter(r => r.size === x.size).map(r => r.y))];
     eq(ys.length, 3, 'drawn on three lines');
     near(ys[1] - ys[0], TEXT_LINE * x.size, 0.01, 'TEXT_LINE apart'); near((ys[0] + ys[2]) / 2, x.y + x.size * 0.36, 0.01, 'the block centred on its point');
@@ -3628,8 +3770,9 @@
     // left / centred / right: the lines start, are centred or end at the point; the text stays where it is
     const how = () => $$('#right [data-action="textAlign"]').map(b => [b.dataset.how, b.classList.contains('on')]);
     eq(how(), [['left', false], ['center', true], ['right', false]], 'three buttons, centred by default');
-    const mid = r => r.top + r.height / 2, sz = $('#right input[data-prop="xsize"]').getBoundingClientRect(), R = $('#right').getBoundingClientRect();
-    ok($$('#right [data-action="textAlign"]').map(b => b.getBoundingClientRect()).every(r => Math.abs(mid(r) - mid(sz)) < 1 && r.right <= R.right && r.left > sz.right), 'on the size row, after the colour, inside the sidebar');
+    const sz = $('#right input[data-prop="xsize"]').getBoundingClientRect(), R = $('#right').getBoundingClientRect();
+    ok($$('#right [data-action="textAlign"]').map(b => b.getBoundingClientRect()).every(r => r.top > sz.bottom && r.right <= R.right), 'on a row of their own under the size (it has italic), inside the sidebar');
+    near($('#right [data-action="textAlign"]').getBoundingClientRect().left, sz.left, 0.5, 'lined up with the size');
     const lineEnds = () => { // [start, end] of each line (sub- and superscripts sit at most 0.4 em off its baseline)
       const byLine = {};
       for (const q of runs()) { const i = Math.round((q.y - x.y - 0.36 * x.size) / (TEXT_LINE * x.size)); (byLine[i] = byLine[i] || []).push(q); }
@@ -3649,9 +3792,9 @@
     eq(state.texts.map(t => t.align), ['center', 'center', 'right'], 'files: centred unless left or right');
   });
 
-  test('text options: "Text" and the box on one row, font size and colour below it, without words', () => {
-    const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 }), l = addLink(a.id, b.id);
-    const x = addText({ x: 0, y: 200, text: 'hi' });
+  test('text options: "Text" and the box on one row, font size, colour, italic and font below it, without words; labels start in Computer Modern italic', () => {
+    const a = addTensor({ x: 0, y: 0, label: { text: 'A' } }), b = addTensor({ x: 96, y: 0 }), l = addLink(a.id, b.id, { label: { text: 'i' } });
+    const x = addText({ x: 0, y: 200, text: 'hi' }); commit();
     for (const [id, size, chip] of [[a.id, 'tsize', 'tlabel'], [l.id, 'lsize', 'llabel'], [x.id, 'xsize', 'textColor']]) {
       select(id);
       const box = $('#right .maintext'), tr = box.closest('.row');
@@ -3666,6 +3809,26 @@
       ok(!/Font size|Font colou?r/.test($('#right').textContent), 'no "Font size" / "Font color" words');
       const gap = box.getBoundingClientRect().left - tr.querySelector('.lbl').getBoundingClientRect().left;
       ok(gap <= 46.5, `${size}: the box sits close to "Text", in the one name column (${r2(gap)} px from it)`);
+      // italic: after the colour on that row, inside the sidebar; each click turns it on or off, one undo step
+      const o = () => (id === x.id ? textById(id) : id === a.id ? tensorById(id).label : legById(id).label), btn = () => $('#right [data-action="textItalic"]');
+      const ib = btn().getBoundingClientRect();
+      ok(ib.left > ch.getBoundingClientRect().right && ib.right <= $('#right').getBoundingClientRect().right && btn().closest('.row') === sz.closest('.row'), `${size}: I after the colour`);
+      eq(btn().title, 'Italic');
+      // the font: two buttons after it, the one in use ringed
+      const isText = id === x.id, fonts = () => $$('#right [data-action="textFont"]'), el = () => $(`#scene text[data-role="${isText ? 'text' : chip}"][data-id="${id}"]`);
+      eq([o().font, o().italic], isText ? ['sans', false] : ['cm', true], `${size}: labels start in Computer Modern italic, texts in DejaVu Sans`);
+      eq(fonts().map(q => [q.title, q.classList.contains('on')]), [['Computer Modern', !isText], ['DejaVu Sans', isText]]);
+      ok([btn(), ...fonts()].map(q => q.getBoundingClientRect()).every(q => Math.abs(q.width - 28) < 0.5 && q.right <= $('#right .sec').getBoundingClientRect().right), 'not squeezed, inside the sidebar');
+      const other = isText ? 'cm' : 'sans', was = o().font;
+      $(`#right [data-font="${other}"]`).click();
+      eq([o().font, el().getAttribute('font-family').includes(CM_FAMILY)], [other, isText], 'the other one: drawn in it');
+      undo(); eq(o().font, was, 'undo: one step');
+      if (!isText) { btn().click(); eq([o().italic, el().getAttribute('font-style')], [false, null], 'italic off: upright'); }
+      btn().click();
+      eq([o().italic, btn().classList.contains('on')], [true, true], `${size}: on, the button ringed`);
+      eq(el().getAttribute('font-style'), 'italic', 'drawn italic');
+      btn().click(); eq(o().italic, false, 'off again');
+      undo(); eq(o().italic, true, 'undo: one step a click');
     }
     select(a.id); eq($('#right input.maintext').placeholder, 'e.g. U^\\dagger', 'tensor hint');
     select(l.id); eq($('#right input.maintext').placeholder, 'e.g. \\chi', 'leg hint');

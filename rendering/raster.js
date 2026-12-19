@@ -3,7 +3,7 @@
    The same scene Export draws (prepareExport), turned into pixels here instead of by a canvas: every fill, stroke and
    glyph becomes polygons, filled with the non-zero rule and anti-aliased (exact across each pixel, RASTER_SUB rows of
    samples down it). Strokes are their segments as rectangles plus a disc at every point (round caps and joins),
-   dashes cut along the length first; text is drawn from DejaVu Sans's own outlines, laid out by textRuns as in PDFs. */
+   dashes cut along the length first; text is drawn from the fonts' own outlines, laid out by textRuns as in PDFs. */
 
 const RASTER_SUB = 8;
 
@@ -105,7 +105,7 @@ function coverage(polys, W, H) {
 }
 
 /* scene items → {w, h, rgba} at `scale` pixels per pt over box (white: an opaque white background first) */
-function rasterize(items, box, scale, white, font) {
+function rasterize(items, box, scale, white) {
   const W = Math.round(box.w * scale), H = Math.round(box.h * scale), kx = W / box.w, ky = H / box.h;
   const px = new Float32Array(W * H * 4).fill(white ? 1 : 0); // premultiplied
   const P = (x, y) => [(x - box.x) * kx, (y - box.y) * ky];
@@ -125,18 +125,9 @@ function rasterize(items, box, scale, white, font) {
       if (it.fill && it.fill !== 'none') paint(paths.map(sp => sp.pts), it.fill);
       if (it.stroke && it.stroke !== 'none' && it.sw > 0) paint(strokePolys(paths, it.sw * kx, it.dash && it.dash.map(v => v * kx)), it.stroke);
     } else if (it.kind === 'text') {
-      if (!font) throw new Error('DejaVu Sans font could not be loaded');
-      const a = (it.rot || 0) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), polys = [];
-      for (const r of textRuns(it, font)) {
-        const k = r.size / font.upem;
-        let pen = r.x;
-        for (const g of r.gids) {
-          const x = pen, f = (gx, gy) => { const dx = x + gx * k - it.x, dy = r.y - gy * k - it.y; return P(it.x + dx * ca - dy * sa, it.y + dx * sa + dy * ca); };
-          rasterPaths(font.glyph(g), f).forEach(sp => polys.push(sp.pts));
-          pen += font.adv(g) * k;
-        }
-      }
-      paint(polys, it.color);
+      const cmds = textOutline(it);
+      if (!cmds) throw new Error('DejaVu Sans font could not be loaded');
+      paint(rasterPaths(cmds, P).map(sp => sp.pts), it.color);
     }
   }
   const rgba = new Uint8Array(W * H * 4);
@@ -167,6 +158,6 @@ async function pngBlob(w, h, rgba) {
 
 /* an export as a PNG, `scale` pixels per pt (like renderPNG, which draws with the browser's canvas) */
 async function rasterPNG(prep, scale) {
-  const { w, h, rgba } = rasterize(prep.items, prep.box, scale, settings.white, loadedFont());
+  const { w, h, rgba } = rasterize(prep.items, prep.box, scale, settings.white);
   return pngBlob(w, h, rgba);
 }

@@ -47,16 +47,17 @@ function addTensor(props = {}) {
   const t = {
     id: uid('t'), x: 0, y: 0, shape, w: def.w, h: def.h, rot: 0, fh: false, fv: false,
     fill: settings.newFill, stroke: settings.edge, sw: settings.edgeW,
-    label: { text: '', size: FONT_SIZE, color: BLACK } // text is black unless given a colour (never automatic)
+    label: newTensorLabel() // text is black unless given a colour (never automatic)
   };
   if (shape === 'dot') { t.fill = BLACK; t.stroke = 'none'; }
   Object.assign(t, props);
-  if (props.label) t.label = Object.assign({ text: '', size: FONT_SIZE, color: BLACK }, props.label);
+  if (props.label) t.label = Object.assign(newTensorLabel(), props.label);
   state.tensors.push(t);
   return t;
 }
+function newTensorLabel() { return { text: '', size: FONT_SIZE, color: BLACK, italic: true, font: 'cm' }; }
 function newLegLabel(open) {
-  return { text: '', t: open ? 0.78 : 0.5, off: LEG_LABEL_OFF, size: LEG_FONT_SIZE, color: BLACK };
+  return { text: '', t: open ? 0.78 : 0.5, off: LEG_LABEL_OFF, size: LEG_FONT_SIZE, color: BLACK, italic: true, font: 'cm' };
 }
 function linksBetween(a, b) {
   return state.legs.filter(l => l.b && ((l.a === a && l.b === b) || (l.a === b && l.b === a)));
@@ -85,11 +86,12 @@ function addOpenLeg(tid, dir, props = {}) {
   };
   delete props.len;
   Object.assign(l, props);
+  if (props.label) l.label = Object.assign(newLegLabel(true), props.label);
   state.legs.push(l);
   return l;
 }
 function addText(props = {}) {
-  const x = Object.assign({ id: uid('x'), x: 0, y: 0, text: 'text', size: TEXT_SIZE, color: BLACK, align: 'center' }, props);
+  const x = Object.assign({ id: uid('x'), x: 0, y: 0, text: 'text', size: TEXT_SIZE, color: BLACK, italic: false, font: 'sans', align: 'center' }, props);
   state.texts.push(x);
   return x;
 }

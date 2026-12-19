@@ -86,67 +86,6 @@ function hsvToHex(h, s, v) {
   return '#' + [f(5), f(3), f(1)].map(c => Math.round(c * 255).toString(16).padStart(2, '0')).join('');
 }
 
-/* ---------- LaTeX names for rich text ---------- */
-const LATEX = {
-  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ϵ', varepsilon: 'ε', zeta: 'ζ', eta: 'η',
-  theta: 'θ', vartheta: 'ϑ', iota: 'ι', kappa: 'κ', lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π',
-  rho: 'ρ', sigma: 'σ', tau: 'τ', upsilon: 'υ', phi: 'ϕ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω',
-  Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ', Upsilon: 'Υ',
-  Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω', dagger: '†', ast: '∗', otimes: '⊗', oplus: '⊕', langle: '⟨',
-  rangle: '⟩', sum: '∑', prod: '∏', infty: '∞', ell: 'ℓ', hbar: 'ħ', partial: '∂', cdot: '·',
-  dots: '…', ldots: '…', prime: '′', approx: '≈', leq: '≤', geq: '≥', to: '→', leftrightarrow: '↔'
-};
-
-/* Rich text: supports x_i, x^2, x_{ij}, x^{\dagger}, \alpha …, scripts in scripts as deep as they go (\rho^{T_{N/2}},
-   e^{x^{2}}; braces matched, a group without its } runs to the end) and \_ \^ for the signs themselves; returns
-   runs {text, scale, shift}: the size, of the text's, and the baseline, in em of the text's size (+ = down).
-   A subscript and a superscript right after each other (A_i^j, A^j_i) stack as in LaTeX: the second starts where the
-   first did (its first run has stack: the number of runs of the first, its last stackEnd), and what follows goes on
-   after the wider of the two; when the superscript's lowest baseline comes nearer the subscript's capitals than
-   SCRIPT_GAP, both move apart by half of what is missing (as TeX does; \rho^{T_{N/2}}_{AB}) */
-const SCRIPT_SCALE = 0.68; // a sub- or superscript's size, of the text it is on
-const SCRIPT_SHIFT = { _: 0.26, '^': -0.4 }; // its baseline, in em of the text it is on
-const SCRIPT_GAP = 0.12, CAP_HEIGHT = 0.73; // stacked scripts: room between them, in em of the text they are on; DejaVu Sans's capitals
-function parseRich(str) {
-  str = String(str || '').replace(/\\([A-Za-z]+)/g, (m, n) => (LATEX[n] !== undefined ? LATEX[n] : m));
-  const runs = [], push = (text, scale, shift) => { if (text) runs.push({ text, scale, shift }); };
-  // str from i up to end at this size and baseline
-  const read = (i, end, scale, shift) => {
-    let buf = '', last = null; // the script just read, nothing after it yet: {ch, from, to} (its runs)
-    while (i < end) {
-      const ch = str[i];
-      if (ch === '\\' && (str[i + 1] === '_' || str[i + 1] === '^')) { buf += str[i + 1]; i += 2; last = null; continue; }
-      if ((ch === '_' || ch === '^') && i + 1 < end) {
-        push(buf, scale, shift); buf = '';
-        const s = scale * SCRIPT_SCALE, sh = shift + scale * SCRIPT_SHIFT[ch], from = runs.length;
-        if (str[i + 1] === '{') {
-          let j = i + 2, depth = 1;
-          for (; j < end; j++) if (str[j] === '{') depth++; else if (str[j] === '}' && !--depth) break;
-          read(i + 2, j, s, sh);
-          i = Math.min(j + 1, end);
-        } else {
-          const arg = String.fromCodePoint(str.codePointAt(i + 1));
-          push(arg, s, sh);
-          i += 1 + arg.length;
-        }
-        if (last && last.ch !== ch && last.to > last.from && runs.length > from) { // the other script right after: stacked
-          runs[from].stack = last.to - last.from;
-          runs[runs.length - 1].stackEnd = true;
-          const a = runs.slice(last.from, last.to), b = runs.slice(from), [sup, sb] = ch === '^' ? [b, a] : [a, b];
-          const miss = Math.max(...sup.map(r => r.shift)) + SCRIPT_GAP * scale - Math.min(...sb.map(r => r.shift - CAP_HEIGHT * r.scale));
-          if (miss > 0) { sup.forEach(r => { r.shift -= miss / 2; }); sb.forEach(r => { r.shift += miss / 2; }); }
-          last = null;
-        } else last = { ch, from, to: runs.length };
-        continue;
-      }
-      buf += ch; i++; last = null;
-    }
-    push(buf, scale, shift);
-  };
-  read(0, str.length, 1, 0);
-  return runs;
-}
-
 /* ---------- geometry ---------- */
 function rotVec(v, deg) {
   const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);

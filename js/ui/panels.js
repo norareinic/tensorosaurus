@@ -10,7 +10,9 @@ const ICONS = {
   ...Object.fromEntries(['left', 'center', 'right'].map(how => [`text${how}`, `<svg viewBox="0 0 20 20">${[[4, 14], [8, 9], [12, 14], [16, 7]].map(([y, w]) => {
     const x = how === 'left' ? 3 : how === 'right' ? 17 - w : 10 - w / 2;
     return `<path d="M${x} ${y}h${w}" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>`;
-  }).join('')}</svg>`]))
+  }).join('')}</svg>`])),
+  // italic text: a slanted I with a bar at its top and bottom
+  italic: '<svg viewBox="0 0 20 20"><path d="M8 4h7M5 16h7M11.5 4l-3 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>'
 };
 /* align icons: guide line in ink (currentColor), objects in mediumslateblue */
 const ALIGN_ICONS = (() => {
@@ -103,12 +105,16 @@ function colorChip(field, current) {
 }
 /* multi: a box for several lines (free texts: ⇧Enter starts a new line, Enter is done), one row a line */
 function textField(prop, value, placeholder, multi = false) {
-  const title = `Supports LaTeX: \\alpha, A_i, B^{\\dagger}${multi ? '. ⇧Enter: new line' : ''}`;
+  const title = `Supports LaTeX: \\alpha, A_i, B^{\\dagger}, \\hat{m}${multi ? '. ⇧Enter: new line' : ''}`;
   const attrs = `data-prop="${prop}" placeholder="${placeholder || ''}" spellcheck="false" class="maintext" title="${title}"`;
   return `<div class="textfield">${multi ? `<textarea ${attrs} rows="${String(value || '').split('\n').length}">${escXML(value || '')}</textarea>` : `<input type="text" ${attrs} value="${escXML(value || '')}">`}</div>`;
 }
-/* text box on one row ("Text"), its font size and colour on the next, lined up under the box */
-const textRows = (field, chip, size) => optionRow('Text', field, ' textrow') + optionRow('', size + chip, ' textrow fontrow');
+/* text box on one row ("Text"), its font size, colour, italic and font on the next, lined up under the box; o: the
+   first selected text or label (which buttons are on), what: whose (TEXT_STYLE_OF) */
+const textRows = (field, chip, size, o, what) => optionRow('Text', field, ' textrow') + optionRow('', `${size}${chip}<div class="iconrow textstyle"><button class="ibtn${o.italic ? ' on' : ''}" data-action="textItalic" data-what="${what}" title="Italic">${ICONS.italic}</button>${TEXT_FONTS.map(([font, name]) => `<button class="ibtn font-${font}${o.font === font ? ' on' : ''}" data-action="textFont" data-font="${font}" data-what="${what}" title="${name}">Aa</button>`).join('')}</div>`, ' textrow fontrow');
+const TEXT_FONTS = [['cm', 'Computer Modern'], ['sans', 'DejaVu Sans']];
+/* the selected texts or labels a Text section's italic and font buttons change */
+const TEXT_STYLE_OF = { tlabel: () => selTensors().map(t => t.label), llabel: () => selLegs().map(l => l.label), text: () => selTexts() };
 const num = (prop, value, attrs = '') => `<input type="number" data-prop="${prop}" value="${r2(value)}" ${attrs}>`;
 /* the align options (6 + 2 in a named row), for `action`; spread: with the two spreads */
 const alignGrid = (action, what, spread = true) => `<div class="aligngrid">${ALIGN_BUTTONS.filter(([how]) => spread || !how.startsWith('d')).map(([how, title]) => `<button class="ibtn" data-action="${action}" data-how="${how}" title="${title}${what}">${ALIGN_ICONS[how]}</button>`).join('')}</div>`;
@@ -253,7 +259,7 @@ function renderPanel() {
     x += optionRow('Color', colorRow('fill', t.fill)) + optionRow('Edge', colorRow('stroke', t.stroke, { none: true, edge: true }));
     x += optionRow('Width', num('sw', t.sw, 'min="0" step="0.2"'));
     x += optionRow('Turn', `<div class="iconrow">${iconBtn('rotL', 'rotL', 'Rotate left 90° (⇧R)')}${iconBtn('rotR', 'rotR', 'Rotate right 90° (R)')}${iconBtn('flipV', 'flipV', 'Reflect vertically')}${iconBtn('flipH', 'flipH', 'Reflect horizontally')}${num('rot', t.rot || 0, 'step="15" class="angle" title="Angle in degrees"')}<span class="unit">°</span></div>`);
-    x += textRows(textField('tlabel', t.label.text, 'e.g. U^\\dagger'), colorChip('tlabel', t.label.color), num('tsize', t.label.size, 'min="4" step="1" title="Font size"'));
+    x += textRows(textField('tlabel', t.label.text, 'e.g. U^\\dagger'), colorChip('tlabel', t.label.color), num('tsize', t.label.size, 'min="4" step="1" title="Font size"'), t.label, 'tlabel');
     h += section(real.length > 1 ? `Tensors (${real.length})` : 'Tensor', x);
   }
 
@@ -265,7 +271,7 @@ function renderPanel() {
     let x = optionRow('Color', colorRow('legColor', l.color, { edge: true }));
     x += optionRow('Width', num('lw', l.sw, 'min="0.2" step="0.2"') + `<label class="tick small"><input type="checkbox" data-prop="dash"${l.dash ? ' checked' : ''}> dashed</label>`);
     if (allOpen) x += optionRow('Length', num('llen', Math.hypot(l.end[0], l.end[1]), 'min="4" step="2"'));
-    x += textRows(textField('llabel', l.label.text, 'e.g. \\chi'), colorChip('llabel', l.label.color), num('lsize', l.label.size, 'min="4" step="1" title="Font size"'));
+    x += textRows(textField('llabel', l.label.text, 'e.g. \\chi'), colorChip('llabel', l.label.color), num('lsize', l.label.size, 'min="4" step="1" title="Font size"'), l.label, 'llabel');
     const labelled = ls.filter(q => q.label.text).length;
     if (labelled) x += optionRow('<span class="two">Place label</span>', `<div class="aligngrid">${PLACE_BUTTONS.map(([dir, title]) => `<button class="ibtn" data-action="placeLabel" data-dir="${dir}" title="${title}">${PLACE_ICONS[dir]}</button>`).join('')}</div>`);
     if (labelled >= 2) x += optionRow('<span class="two">Align labels</span>', alignGrid('alignLabels', ' (the labels, as far as their legs allow)', false));
@@ -314,7 +320,8 @@ function renderPanel() {
   if (xs.length) {
     const t = xs[0];
     const lineUp = TEXT_ALIGNS.map(how => `<button class="ibtn${(t.align || 'center') === how ? ' on' : ''}" data-action="textAlign" data-how="${how}" title="Lines ${how === 'center' ? 'centred' : `on the ${how}`}">${ICONS['text' + how]}</button>`).join('');
-    let x = textRows(textField('text', t.text, 'e.g. \\alpha', true), colorChip('textColor', t.color) + `<div class="iconrow textalign">${lineUp}</div>`, num('xsize', t.size, 'min="4" step="1" title="Font size"'));
+    let x = textRows(textField('text', t.text, 'e.g. \\alpha', true), colorChip('textColor', t.color), num('xsize', t.size, 'min="4" step="1" title="Font size"'), t, 'text');
+    x += optionRow('', `<div class="iconrow textalign">${lineUp}</div>`, ' textrow');
     x += optionRow('Turn', `<div class="iconrow">${iconBtn('textRotL', 'rotL', 'Rotate left 90°')}${iconBtn('textRotR', 'rotR', 'Rotate right 90°')}${num('xrot', t.rot || 0, 'step="15" class="angle" title="Angle in degrees"')}<span class="unit">°</span></div>`);
     if (xs.length >= 2 && !ts.length && !ws.length) x += optionRow('Align', alignGrid('alignText', ''));
     h += section(xs.length > 1 ? `Texts (${xs.length})` : 'Text', x);
@@ -443,6 +450,12 @@ const ACTIONS = {
   placeLabel: el => selLegs().forEach(l => placeLegLabel(l, el.dataset.dir)),
   // each selected text turns about its own point, like lines about their middles
   textAlign: el => selTexts().forEach(x => setTextAlign(x, el.dataset.how)),
+  // italic on for all of them, or off when the first has it
+  textItalic: el => {
+    const os = TEXT_STYLE_OF[el.dataset.what](), on = !os[0].italic;
+    os.forEach(o => { o.italic = on; });
+  },
+  textFont: el => TEXT_STYLE_OF[el.dataset.what]().forEach(o => { o.font = el.dataset.font; }),
   textRotL: () => selTexts().forEach(x => (x.rot = ((((x.rot || 0) - 90) % 360) + 540) % 360 - 180)),
   textRotR: () => selTexts().forEach(x => (x.rot = ((((x.rot || 0) + 90) % 360) + 540) % 360 - 180)),
   duplicate: () => duplicateSelection(),
