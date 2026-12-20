@@ -21,11 +21,11 @@ const near = (a, b, tol = 0.5, msg) => {
 };
 
 /* ---------- a fresh start: run before every test, and by tests that need more than one drawing ---------- */
-const downloads = [], toasts = []; // caught by the runner instead of happening
+const downloads = [], toasts = [], copied = []; // caught by the runner instead of happening (copied: ClipboardItems and texts)
 const SETTINGS_KEY = 'tensorosaurus.settings', STORED = ['tensorosaurus.doc', SETTINGS_KEY, VIEW_KEY];
 const realSaveSettings = saveSettings, realAutosave = autosave; // the runner switches saving off
 function reset() {
-  finishInplace(false); setDrawMode(false); closeColorPop(); closePicker(); closeDefaults();
+  finishInplace(false); setDrawMode(null); closeColorPop(); closePicker(); closeDefaults();
   if (document.activeElement) document.activeElement.blur();
   state = newState();
   sel.clear(); drag = null; lastPress = null; spaceDown = false; svgEl.classList.remove('panready', 'dropok');
@@ -34,7 +34,7 @@ function reset() {
   clipboardFrag = null; legStyleClip = null; lastPointer = null; addDrag.justDropped = false;
   ['netMpsN', 'netMpoN'].forEach(id => ($('#' + id).value = 5));
   $('#netLx').value = 4; $('#netLy').value = 3; $('#netDepth').value = 2;
-  downloads.length = 0; toasts.length = 0;
+  downloads.length = 0; toasts.length = 0; copied.length = 0;
   STORED.forEach(k => localStorage.removeItem(k)); // the runner puts them back at the end
   initHistory();
   refreshAll();

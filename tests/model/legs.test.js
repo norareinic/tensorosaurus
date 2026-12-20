@@ -12,7 +12,7 @@ test('a new open leg is 42 pt long from the tensor edge, and ends where a dragge
       near(u[0], DIRS[d][0], 1e-6, 'direction'); near(u[1], DIRS[d][1], 1e-6, 'direction');
       ok(endSnaps(freeEnd(l)), `${shape} ${d}: end snaps`);
       const [m] = addLegsDir([t.id], d); // the pad puts it in a free lane, with Level
-      if (d.length === 1 && shape !== 'triangle') near(Math.abs(freeEnd(m)[+!DIRS[d][0]] - 480), Math.abs(l.end[+!DIRS[d][0]]), 1e-6, `${shape} ${d}: the next one beside it as long`);
+      if (d.length === 1 && shape !== 'triangle' && !(shape === 'corner' && 'ne'.includes(d))) near(Math.abs(freeEnd(m)[+!DIRS[d][0]] - 480), Math.abs(l.end[+!DIRS[d][0]]), 1e-6, `${shape} ${d}: the next one beside it as long`);
     }
   }
   for (const shape of ['circle', 'square', 'rect']) for (const d of ['n', 'e', 's', 'w']) near(legLen(addOpenLeg(addTensor({ shape, x: 0, y: 0 }).id, d)), 42, 0.01, `${shape} ${d}: exactly`);
@@ -50,7 +50,7 @@ test('legs start on the tensor edge, not in the middle', () => {
   const go = legGeom(o);
   near(go.p0[1], -24, 0.3, 'open leg leaves from the top edge'); near(go.p1[1], -(24 + LEG_OUT), 0.01, 'free end unchanged');
   // default sizes: a shape centred on a snap point has its edges on snap points too, its new legs' free ends on the finer END_SNAP
-  for (const k of ['circle', 'square', 'rect', 'triangle']) {
+  for (const k of ['circle', 'square', 'rect', 'triangle', 'corner']) {
     const s = getShapeDef(k);
     ok(s.w / 2 % SNAP === 0 && s.h / 2 % SNAP === 0, `${k}: ${s.w} × ${s.h}`);
     const q = addTensor({ shape: k, x: 480, y: 480 }), e = legGeom(addOpenLeg(q.id, 's')).p1;

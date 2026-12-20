@@ -247,14 +247,31 @@ test('Contract keeps the shape and place of the tensor selected last', () => {
   ok(tensorById(d.id) && !tensorById(e.id), 'other order keeps the other one');
 });
 
+test('Contract: two open legs lying on each other between the tensors go, like the link they look like; others stay', () => {
+  // [distance, turned by (radians), how far the second leg is off the line of the first, open legs left]
+  for (const [dist, rot, off, left] of [[120, 0, 0, 0], [2 * (24 + LEG_OUT), 0, 0, 0], [120, 0.5, 0, 0], [156, 0, 0, 2], [120, 0, 12, 2]]) {
+    reset();
+    const a = addTensor({ x: 0, y: 0, shape: 'square' }), b = addTensor({ x: 0, y: dist, shape: 'square' }), p = addOpenLeg(a.id, 's'), q = addOpenLeg(b.id, 'n');
+    q.aoA = [off, 0]; addOpenLeg(a.id, 'w'); addOpenLeg(b.id, 'e');
+    if (rot) { const r = v => [v[0] * Math.cos(rot) - v[1] * Math.sin(rot), v[0] * Math.sin(rot) + v[1] * Math.cos(rot)]; [b.x, b.y] = r([b.x, b.y]); a.shape = b.shape = 'circle'; p.end = r(p.end); q.end = r(q.end); }
+    select(a.id, b.id); clickRight('merge');
+    eq([state.tensors.length, state.legs.filter(l => l.id === p.id || l.id === q.id).length, state.legs.length], [1, left, left + 2], `${dist} apart, turned ${rot}, ${off} off`);
+  }
+});
+
 test('Contract puts the moved legs on the side where their tensor was', () => {
   const l = addTensor({ x: -96, y: 0 }), k = addTensor({ x: 0, y: 0 }), r = addTensor({ x: 96, y: 0 });
   addLink(l.id, k.id); addLink(k.id, r.id);
   const ul = addOpenLeg(l.id, 'n'), uk = addOpenLeg(k.id, 'n'), ur = addOpenLeg(r.id, 'n'), dl = addOpenLeg(l.id, 's');
-  const own = JSON.stringify(uk);
+  // the kept tensor's own leg going right, and a tensor there linked to the left one: its link would come to lie on that leg
+  const re = addOpenLeg(k.id, 'e'), far = addTensor({ x: 192, y: 0 }), lf = addLink(l.id, far.id);
+  const own = JSON.stringify([uk, re]);
   select(l.id, r.id, k.id); clickRight('merge');
-  eq(state.tensors.map(t => t.id), [k.id]);
-  eq(JSON.stringify(legById(uk.id)), own, 'the kept tensor’s own leg stays');
+  eq(state.tensors.map(t => t.id), [k.id, far.id]);
+  eq(JSON.stringify([uk.id, re.id].map(legById)), own, 'the kept tensor’s own legs stay');
+  const gf = legGeom(legById(lf.id)), end = legGeom(re).p1;
+  ok(legPoly(lf).filter(p => p[0] < end[0] && outlineDepth(k, p) < -LANE_GAP).every(p => segDist(p, legGeom(re).p0, end) >= CLASH_GAP), 'the moved link goes round the own leg');
+  ok(gf.c, 'bent');
   const x0 = id => legGeom(legById(id)).p0[0];
   near(x0(ul.id), -LANE_GAP, 1e-6, 'leg from the left tensor leaves on the left');
   near(x0(ur.id), LANE_GAP, 1e-6, 'leg from the right tensor leaves on the right');
@@ -574,4 +591,13 @@ test('Select network also selects the contract boxes that belong to the network'
   select();
   select(c.id); clickRight('selectNetwork');
   ok(sel.has(mine.id), 'from the other tensor: the box too');
+});
+
+test('a hand-drawn tensor’s centre is the middle of its outline, or where that lies outside it the deepest point inside', () => {
+  const t = addHandTensor([[0, 0], [60, 0], [60, 40], [0, 40]]);
+  eq([t.x, t.y, t.w, t.h, t.pts[0]], [30, 20, 60, 40, [-30, -20]]);
+  const L = addHandTensor(smoothLoop([[0, 0], [40, 0], [40, 80], [120, 80], [120, 120], [0, 120]]));
+  near(L.w, 120, 4); near(L.h, 120, 4);
+  ok(outlineDepth(L, [L.x, L.y]) > 15, 'well inside an L'); ok(L.x < 45 && L.y > 75, `in its elbow: ${L.x}, ${L.y}`);
+  near(tensorBox(L).x0, 0, 4, 'the outline itself where it was drawn'); near(tensorBox(L).y1, 120, 4);
 });

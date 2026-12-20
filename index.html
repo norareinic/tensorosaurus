@@ -119,7 +119,7 @@ if (looksLikePhone()) document.documentElement.classList.add('phone');
         <div class="misctile">
           <div class="miscpair">
           <button id="btnBoxRect" class="miscbtn" data-misc="box" aria-label="Rounded rectangle contract box" title="Add a rounded rectangle contract box: click for the middle of the view, or drag it onto the canvas"><svg viewBox="0 0 36 26" width="24" height="17"><rect x="3" y="4" width="30" height="18" rx="5" fill="#efedfd" stroke="#000" stroke-width="1.6" stroke-dasharray="3.4 2.4"/></svg></button>
-          <button id="btnBoxHand" class="miscbtn" aria-label="Hand-drawn contract box" title="Draw a contract box by hand: drag a loop around tensors on the canvas (Esc cancels)"><svg viewBox="0 0 36 26" width="24" height="17"><path d="M23 21.5C16 23.5 5.5 20.5 4.5 13.5S10 3.5 17 3.5s13 2.5 12.5 8.5-2.5 7-6.5 9.5Z" fill="#efedfd"/><path d="M13 22C7.5 20.5 4.8 17 4.5 13.5S10 3.5 17 3.5s13 2.5 12.5 8.5-2.5 7-6.5 9.5" fill="none" stroke="#000" stroke-width="1.6" stroke-dasharray="3.4 2.4"/><g transform="rotate(-50 23 21.5)"><path d="M23 21.5l3.4-1.7v3.4Z" fill="#222"/><rect x="26.4" y="19.8" width="9" height="3.4" rx="0.8" fill="tomato" stroke="#222" stroke-width="0.9"/></g></svg></button>
+          <button id="btnBoxHand" class="miscbtn" aria-label="Hand-drawn contract box" title="Draw a contract box by hand: a loop around tensors on the canvas, in one or more strokes, until it closes (↵ closes it, Esc cancels)"><svg viewBox="0 0 36 26" width="24" height="17"><path d="M23 21.5C16 23.5 5.5 20.5 4.5 13.5S10 3.5 17 3.5s13 2.5 12.5 8.5-2.5 7-6.5 9.5Z" fill="#efedfd"/><path d="M13 22C7.5 20.5 4.8 17 4.5 13.5S10 3.5 17 3.5s13 2.5 12.5 8.5-2.5 7-6.5 9.5" fill="none" stroke="#000" stroke-width="1.6" stroke-dasharray="3.4 2.4"/><g transform="rotate(-50 23 21.5)"><path d="M23 21.5l3.4-1.7v3.4Z" fill="#222"/><rect x="26.4" y="19.8" width="9" height="3.4" rx="0.8" fill="tomato" stroke="#222" stroke-width="0.9"/></g></svg></button>
           </div>
           <span class="cap">Contract<br>box</span>
         </div>
@@ -145,7 +145,7 @@ if (looksLikePhone()) document.documentElement.classList.add('phone');
         <dt>Double-click</dt><dd>tensor: select network · leg: add a circle there · text or label: type it there · empty: add a circle</dd>
         <dt>Drag a leg</dt><dd>slide it, keeping its shape</dd>
         <dt>Drag leg end</dt><dd>move it; drop on a tensor to contract</dd>
-        <dt>Hand-drawn box</dt><dd>drag a loop on the canvas (Esc cancels)</dd>
+        <dt>Hand-drawn</dt><dd>draw a loop on the canvas, lifting the pen as you like; it ends when it closes (↵ closes it straight, Esc cancels)</dd>
         <dt>Drag label</dt><dd>move it along or off its leg</dd>
         <dt>Drag leg handle</dt><dd>end: slide on the edge · middle: bend</dd>
         <dt>Drag box handle</dt><dd>resize (⇧ keep shape)</dd>
@@ -154,8 +154,8 @@ if (looksLikePhone()) document.documentElement.classList.add('phone');
         <dt>Pinch / ⌘ Scroll</dt><dd>zoom</dd>
         <dt>⌫</dt><dd>delete</dd>
         <dt>⌘Z / ⇧⌘Z</dt><dd>undo / redo</dd>
-        <dt>⌘C ⌘V ⌘D</dt><dd>copy, paste, duplicate; with only legs: copy / paste a leg's style</dd>
-        <dt>⇧⌘C</dt><dd>copy picture</dd>
+        <dt>⌘C ⌘V ⌘D</dt><dd>copy (also as a picture for Keynote, PowerPoint, Illustrator…), paste, duplicate; with only legs: copy / paste a leg's style</dd>
+        <dt>⇧⌘C</dt><dd>copy picture only</dd>
         <dt>⌘S / ⌘O</dt><dd>save / open project</dd>
         <dt>Arrows</dt><dd>nudge (⇧ ×10)</dd>
         <dt>W A S D</dt><dd>add a leg ↑ ← ↓ →</dd>

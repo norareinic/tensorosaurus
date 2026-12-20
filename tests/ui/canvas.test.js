@@ -580,6 +580,8 @@ test('a selected leg shows three handles: both edge ends and the middle', () => 
   near(ca[0], want[0], 0.6); near(ca[1], want[1], 0.6, 'edge handle on the tensor edge');
   const cm = center(legHandle(l, 'mid')), wm = toClient([72, 0]);
   near(cm[0], wm[0], 0.6, 'middle handle in the middle');
+  eq(LEG_HANDLE_PX, 4, 'small, to leave room to drag a network between them');
+  near(+legHandle(l, 'a').getAttribute('r') * view.k, LEG_HANDLE_PX, 0.01, 'their size on screen');
   eq(css(legHandle(l, 'a'), 'fill'), 'rgb(255, 255, 255)'); eq(css(legHandle(l, 'a'), 'stroke'), 'rgb(123, 104, 238)');
   eq(css(legHandle(l, 'a'), 'cursor'), 'grab');
   select(o.id);
@@ -1148,7 +1150,7 @@ test('double-click a leg: a circle tensor where it was clicked (a link: kept off
 });
 
 /* ---------- hand-drawn contract box ---------- */
-test('Hand-drawn: drag a loop on the canvas, smoothed out; Esc or a click cancels', () => {
+test('Hand-drawn: drag a loop on the canvas, smoothed out; Esc cancels', () => {
   $('#btnBoxHand').click();
   ok(svgEl.classList.contains('drawmode') && $('#btnBoxHand').classList.contains('on'), 'drawing mode on');
   const cur = css(svgEl, 'cursor');
@@ -1175,5 +1177,93 @@ test('Hand-drawn: drag a loop on the canvas, smoothed out; Esc or a click cancel
   $('#btnBoxHand').click();
   const c = toClient([300, 300]);
   pointer('pointerdown', svgEl, c); pointer('pointerup', svgEl, c);
-  eq(state.boxes.length, 1, 'a click draws nothing');
+  eq([state.boxes.length, drawMode], [1, 'box'], 'a click makes nothing yet');
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  eq([drawMode, $$('#overlay .drawpath').length], [null, 0], 'Esc takes the line away too');
+});
+
+test('Hand-drawn: the pen can be lifted and go on; drawing ends when the loop closes', () => {
+  const at = p => toClient(p), down = p => pointer('pointerdown', svgEl, at(p)), move = p => pointer('pointermove', svgEl, at(p)), up = p => pointer('pointerup', svgEl, at(p));
+  const line = (p, q) => Array.from({ length: 11 }, (_, i) => [p[0] + (q[0] - p[0]) * i / 10, p[1] + (q[1] - p[1]) * i / 10]);
+  const stroke = (p, q) => { down(p); line(p, q).slice(1).forEach(move); up(q); };
+  const ends = () => ['drawstart', 'drawend'].map(c => $$(`#overlay .${c}`).length);
+  for (const [btn, kind] of [['#btnBoxHand', 'boxes'], ['#btnTensorHand', 'tensors']]) {
+    state = newState(); commit(); refreshAll();
+    $(btn).click();
+    down([0, 0]); line([0, 0], [120, 0]).slice(1).forEach(move);
+    eq(ends(), [1, 0], 'a ring where it closes'); up([120, 0]);
+    ok(drawMode, 'pen up: still drawing'); eq(ends(), [1, 1], 'and a dot where it goes on');
+    const r = center($('#overlay .drawstart')), s = at([0, 0]); near(r[0], s[0], 0.6); near(r[1], s[1], 0.6);
+    near($('#overlay .drawstart').getBoundingClientRect().width, 2 * CLOSE_PX, 2); zoomCenter(2);
+    near($('#overlay .drawstart').getBoundingClientRect().width, 2 * CLOSE_PX, 2, 'zooming in between keeps the line'); zoomCenter(0.5);
+    stroke([122, 1], [120, 80]);
+    down([0, 80]); up([0, 80]); // pressed elsewhere: straight over to there
+    eq([state[kind].length, drawPts.length > 15], [0, true], 'one line of three strokes');
+    down([0, 80]); line([0, 80], [0, 0]).slice(1, -2).forEach(move);
+    eq(state[kind].length, 0, 'not closed yet');
+    move([0, CLOSE_PX / view.k - 1]);
+    eq([state[kind].length, drawMode, drawPts.length], [1, null, 0], 'closed, though the pen is still down');
+    const o = state[kind][0], b = kind === 'boxes' ? boxBBox(o) : tensorBox(o);
+    eq([...sel], [o.id]); near(b.x1 - b.x0, 120, 8); near(b.y1 - b.y0, 80, 8, 'the whole outline');
+    move([30, 30]); up([30, 30]);
+    eq([state[kind].length, ends()], [1, [0, 0]], 'what the pen does after that is nothing more');
+    undo(); eq(state[kind].length, 0, 'one undo step'); redo();
+  }
+  // undo takes back strokes while there is a line, then the drawing's own steps again
+  const n = state.tensors.length, off = () => ['#btnUndo', '#btnRedo'].map(b => $(b).disabled), u = addTensor({ x: 0, y: 300 }); commit(); undo(); ok(!off()[1], 'something to redo');
+  $('#btnTensorHand').click();
+  stroke([300, 0], [400, 0]); const one = drawPts.length;
+  stroke([400, 0], [400, 100]); down([400, 100]); up([400, 100]); // a press that draws nothing
+  eq(off(), [false, true], 'the buttons');
+  const two = JSON.stringify(drawPts), again = () => key('z', { metaKey: true, shiftKey: true });
+  again(); eq([JSON.stringify(drawPts), !!tensorById(u.id)], [two, false], 'nothing taken back: the drawing is not redone meanwhile');
+  cmdKey('z'); eq([drawPts.length, drawMode, ends()], [one, 'tensor', [1, 1]], '⌘Z: the second stroke');
+  eq(off(), [false, false], 'it can be put back'); again(); eq([JSON.stringify(drawPts), ...off()], [two, false, true], '⇧⌘Z: it is back');
+  cmdKey('z'); cmdKey('z'); again(); $('#btnRedo').click(); eq(JSON.stringify(drawPts), two, 'both taken back, both put back'); cmdKey('z');
+  down([400, 0]); move([420, 40]); cmdKey('z'); move([440, 60]); up([440, 60]); eq([drawPts.length, drawUndone.length], [one, 1], 'one still being drawn; the one before can no longer be put back');
+  $('#btnUndo').click(); eq([drawPts.length, drawMode, state.tensors.length, ends()], [0, 'tensor', n, [0, 0]], 'the button: the first one, still drawing');
+  cmdKey('z'); eq(state.tensors.length, n - 1, 'no line left: the drawing'); again(); eq([state.tensors.length, drawPts.length], [n, 0], 'and back');
+  // round the start before it is a loop: goes on; a press on the ring closes it
+  setDrawMode(null);
+  $('#btnTensorHand').click();
+  stroke([300, 0], [306, 0]); stroke([306, 0], [300, 4]); ok(drawMode, 'a squiggle at the start');
+  stroke([300, 4], [400, 4]); stroke([400, 4], [400, 100]); down([300, 0]); up([300, 0]);
+  eq([state.tensors.length, drawMode], [2, null], 'closed by a click on the start');
+  // Enter: closed with a straight line, also while the pen is down; a single line is no shape
+  $('#btnBoxHand').focus(); $('#btnBoxHand').click(); key('Enter'); ok(drawMode, 'nothing drawn yet');
+  stroke([600, 0], [700, 0]); key('Enter'); eq([drawMode, state.boxes.length], ['box', 0], 'just a line: still drawing');
+  down([700, 0]); line([700, 0], [700, 100]).slice(1).forEach(move); key('Enter');
+  eq([drawMode, state.boxes.length, drag], [null, 1, null], 'closed'); up([700, 100]);
+  const tri = state.boxes[0]; eq([...sel], [tri.id]);
+  ok(tri.pts.some(p => Math.hypot(p[0] - 650, p[1] - 50) < 5), 'straight back to the start'); ok(!pointInPoly([625, 75], tri.pts), 'a triangle');
+});
+
+test('Hand-drawn tensor: draw its outline; it has legs, turns, resizes, saves and changes shape like any other', () => {
+  const draw = pts => { const q = pts.map(p => toClient(p)); pointer('pointerdown', svgEl, q[0]); q.slice(1).forEach(p => pointer('pointermove', svgEl, p)); pointer('pointerup', svgEl, q[q.length - 1]); };
+  const btn = () => $('#btnTensorHand'), on = () => [btn(), $('#btnBoxHand')].map(b => b.classList.contains('on'));
+  const s = addTensor({ x: 300, y: 300 });
+  for (const b of ['#btnBoxHand', '#btnTensorHand']) { select(s.id); $(b).click(); eq([sel.size, $$('#overlay .handle').length], [0, 0], 'nothing selected while drawing'); }
+  key('Delete'); ok(tensorById(s.id), 'Delete leaves what was selected');
+  eq([drawMode, ...on()], ['tensor', true, false], 'one drawing mode at a time'); ok(svgEl.classList.contains('drawmode'), 'the pen');
+  btn().click(); ok(!drawMode, 'a second click ends it');
+  settings.snap = true; settings.newFill = OLIVE; renderLeft(); btn().click();
+  // an egg, 80 × 60, pointing right, off the grid
+  const egg = a => [100 + 40 * Math.cos(a), 50 + 30 * Math.sin(a) * (1 - 0.3 * Math.cos(a))], n0 = state.tensors.length;
+  draw(Array.from({ length: 61 }, (_, i) => egg(i / 60 * 2 * Math.PI)));
+  eq([state.tensors.length - n0, state.boxes.length, drawMode, ...on()], [1, 0, null, false, false], 'one tensor, and done');
+  const t = state.tensors[n0];
+  eq([t.shape, t.fill, t.sw, [...sel]], ['hand', OLIVE, settings.edgeW, [t.id]]);
+  near(t.w, 80, 2); near(t.h, 62, 3, 'as big as drawn');
+  eq([t.x, t.y], [snapV(t.x), snapV(t.y)], 'its centre snapped'); near(Math.hypot(t.x - 100, t.y - 50), 0, 9, 'where it was drawn');
+  const reach = v => Math.hypot(...edgePoint(t, norm(v)).map((q, i) => q - [t.x, t.y][i]));
+  ok(reach([1, -1]) < reach([-1, -1]), 'narrower on the right');
+  ok($('#right .dircenter path').getAttribute('d').length > 200, 'its own outline on the leg pad');
+  $('#right [data-action="addLeg"][data-dir="e"]').click();
+  const l = state.legs[state.legs.length - 1], g = legGeom(l);
+  near(outlineDepth(t, g.p0), 0, 0.3, 'a leg from its edge'); near(g.p1[0] - g.p0[0], LEG_OUT, END_SNAP, 'of the usual length');
+  resizeTensor(t, 160, 62); const b = tensorBox(t); near(b.x1 - b.x0, 160, 2, 'resized'); near(outlineDepth(t, legGeom(l).p0), 0, 0.3);
+  const d0 = cmdsToD(tensorCmds(t)); loadDoc(saveDoc()); eq(cmdsToD(tensorCmds(tensorById(t.id))), d0, 'saved and opened');
+  select(t.id); $('#right [data-action="setShape"][data-shape="circle"]').click();
+  eq([tensorById(t.id).shape, tensorById(t.id).w, 'pts' in tensorById(t.id)], ['circle', 48, false], 'made a circle');
+  btn().click(); draw([[300, 300], [300, 300]]); eq(state.tensors.length, n0 + 1, 'a click makes nothing');
 });

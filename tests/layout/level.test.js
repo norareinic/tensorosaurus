@@ -119,6 +119,23 @@ test('Level: a triangle\'s tip counts as square to a side in front of it (an iso
   // Connect does the same
   state.legs = []; connectChain([tri.id, r.id]);
   near(legGeom(state.legs[0]).p1[1], 96, 0.01, 'Connect: horizontal at once');
+  // the other sides: a tall rectangle at the flat side (a link straight into its middle), a square below that is a little
+  // off to the side or straight below, or a circle (straight down from the triangle's centre); also turned a quarter
+  for (const rot of [0, 90]) for (const [shape, dx] of [['square', 0], ['square', 12], ['circle', 0]]) {
+    state.legs = []; state.tensors = [];
+    const at = (x, y) => (rot ? { x: 300 - y, y: 300 + x } : { x: 300 + x, y: 300 + y });
+    const t = addTensor({ ...at(0, 0), shape: 'triangle', rot }), L = addTensor({ ...at(-144, 96), shape: 'rect', w: 48, h: 240, rot });
+    const W = addTensor({ ...at(dx, 96), shape }), l1 = addLink(L.id, t.id), l2 = addLink(t.id, W.id);
+    levelLegs([l1.id, l2.id]);
+    const p = (x, y) => Object.values(at(x, y)), name = `${shape} ${dx}, turned ${rot}: `;
+    [[legGeom(l1).p0, p(-120, 0)], [legGeom(l1).p1, p(-24, 0)], [legGeom(l2).p0, p(0, 12)], [legGeom(l2).p1, p(0, 72)]]
+      .forEach(([q, w], i) => q.forEach((v, k) => near(v, w[k], 0.01, name + ['flat side, far end', 'flat side, middle', 'out of the slanted side', 'straight below'][i])));
+    // with another leg at that middle, the link stays where it is on the side, still straight up to the sharp corner
+    addOpenLeg(t.id, rot ? 'n' : 'w');
+    l1.aoA = [0, 0]; l1.aoB = [0, 0]; levelLegs([l1.id]);
+    const { p0, p1 } = legGeom(l1), y = rot ? 0 : 1;
+    near(p0[y], p1[y], 0.01, name + 'straight'); ok(Math.abs(p1[y] - 300) >= LANE_GAP, name + 'clear of the leg there');
+  }
 });
 
 test('Level: two facing straight sides that overlap get a link straight across', () => {
@@ -169,18 +186,35 @@ test('Level: open legs on a straight side go straight out where they are, on the
 test('new legs never land on one that is there: LANE_GAP apart while there is room, then in the widest gap, on the face', () => {
   settings.snap = true;
   const add = (t, dir, i, n) => Array.from({ length: n }, () => { const g = legGeom(addLegsDir([t.id], dir)[0]); return r2(g.p1[i] - [t.x, t.y][i]); });
-  // a square with a link 6 pt below its middle (as in the screenshot): above the link, then at both ends of the side, then between
+  // a square with a link 6 pt below its middle (as in the screenshot): above the link, then at both ends of the side (first the lower one), then between
   const sq = addTensor({ x: 0, y: 0, shape: 'square' }), r = addTensor({ x: 144, y: 0, shape: 'rect', w: 48, h: 240 }), l = addLink(sq.id, r.id);
   l.aoA = [0, 6]; l.aoB = [0, 6];
-  eq(add(sq, 'e', 1, 4), [-6, -16.32, 16.32, 0]);
+  eq(add(sq, 'e', 1, 4), [-6, 16.32, -16.32, 0]);
+  // the second one right of the first above and below, under it left and right; so opposite sides look the same
+  for (const shape of LIB_SHAPES.filter(k => k !== 'dot')) for (const rot of [0, 90, 180]) {
+    if (shape === 'triangle' && rot) continue;
+    const t = addTensor({ x: 400, y: 0, shape, rot });
+    for (const dir of ['n', 's', 'w', 'e']) {
+      const xs = add(t, dir, 'ns'.includes(dir) ? 0 : 1, 3), gap = shape === 'triangle' && dir === 'e' ? 6 : LANE_GAP; // its tip is narrow
+      eq(xs, [0, gap, -gap], `${shape}, turned ${rot}, ${dir}`);
+    }
+  }
   for (const shape of LIB_SHAPES) for (const dir of ['n', 's']) {
-    const t = addTensor({ x: 0, y: 400, shape }), xs = add(t, dir, 0, 5), sorted = xs.slice().sort((a, b) => a - b);
+    const t = addTensor({ x: 0, y: 400, shape }), { x0, x1 } = tensorBox(t), xs = add(t, dir, 0, 5), sorted = xs.slice().sort((a, b) => a - b);
     ok(sorted.every((x, i) => !i || x - sorted[i - 1] > 3), `${shape}, ${dir}: all apart: ${xs}`);
-    ok(xs.every(x => Math.abs(x) < t.w / 2), `${shape}, ${dir}: none past the side: ${xs}`);
-    if (t.w >= 48) eq(xs.slice(0, 3).map(Math.abs), [0, LANE_GAP, LANE_GAP], `${shape}, ${dir}: the first three around the middle`);
+    ok(xs.every(x => x > x0 && x < x1), `${shape}, ${dir}: none past the side: ${xs}`);
     levelLegs(openLegs().filter(o => o.a === t.id).map(o => o.id));
     const lev = openLegs().filter(o => o.a === t.id).map(o => freeEnd(o)[0]).sort((a, b) => a - b);
-    ok(lev.every((x, i) => Math.abs(x) < t.w / 2 && (!i || x - lev[i - 1] > 3)), `${shape}, ${dir}: so after Level: ${lev.map(r2)}`);
+    ok(lev.every((x, i) => x > x0 && x < x1 && (!i || x - lev[i - 1] > 3)), `${shape}, ${dir}: so after Level: ${lev.map(r2)}`);
+  }
+});
+
+test('Level: two links from a corner tensor, out of a flat or its slanted side: level and LANE_GAP apart', () => {
+  for (const [ra, rb, shape] of [[0, 0, 'corner'], [-90, -90, 'corner'], [-90, 90, 'corner'], [0, 0, 'square']]) {
+    const a = addTensor({ x: 0, y: 0, shape: 'corner', rot: ra }), b = addTensor({ x: 120, y: 0, shape, rot: rb });
+    const ls = [addLink(a.id, b.id), addLink(a.id, b.id)]; levelLegs(ls.map(l => l.id));
+    for (const l of ls) { const g = legGeom(l); near(g.p0[1], g.p1[1], 1e-6, `${ra}, ${rb}: level`); }
+    near(Math.abs(laneOf(ls[0], a, b) - laneOf(ls[1], a, b)), LANE_GAP, 0.01, `${ra}, ${rb}: apart`);
   }
 });
 

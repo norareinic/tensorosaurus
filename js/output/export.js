@@ -29,8 +29,7 @@ function sceneBBox(items) {
   }
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
-function prepareExport() {
-  const filter = exportFilter();
+function prepareExport(filter = exportFilter()) {
   const items = buildScene(filter, true);
   if (!items.length) return null;
   const body = items.map(it => itemSVG(it, false)).join('\n');
@@ -42,13 +41,17 @@ function prepareExport() {
   box.h = Math.ceil(bb.y + bb.h + pad) - box.y;
   return { items, body, box };
 }
-/* prepareExport, with the faces its texts use loaded first (so the text is measured with them); which: only these texts' */
-async function exportPrep(which = () => true) {
-  const prep = prepareExport();
+/* prepareExport, with the faces its texts use loaded first (so the text is measured with them); which: only these texts'.
+   The drawing is taken as it is at the call, also when it changes while they load (⌘X) */
+async function exportPrep(which = () => true, filter = exportFilter()) {
+  const prep = prepareExport(filter);
   const missing = prep ? textFaces(prep.items.filter(which)).filter(f => !loadedFont(f)) : [];
   if (!missing.length) return prep;
-  const got = await Promise.all(missing.map(f => getFontBytes(f).then(() => true, () => false)));
-  return got.some(Boolean) ? prepareExport() : prep;
+  const then = deepClone(state), got = await Promise.all(missing.map(f => getFontBytes(f).then(() => true, () => false)));
+  if (!got.some(Boolean)) return prep;
+  const now = state;
+  state = then;
+  try { return prepareExport(filter); } finally { state = now; }
 }
 function svgDocument(prep, fontCSS = '') {
   const { box, body } = prep;
@@ -65,7 +68,7 @@ function nothingToExport() { toast(settings.selOnly && sel.size ? 'Selection is 
 
 /* ---------- SVG ---------- */
 /* only Computer Modern text, drawn as outlines, needs its fonts here; DejaVu Sans stays text, by name */
-const svgPrep = () => exportPrep(it => it.font === 'cm');
+const svgPrep = filter => exportPrep(it => it.font === 'cm', filter);
 async function exportSVG() {
   const prep = await svgPrep();
   if (!prep) return nothingToExport();
@@ -88,8 +91,8 @@ async function fontFaceCSS(prep) {
   }
   return css;
 }
-async function renderPNG(scale) {
-  const prep = await exportPrep();
+async function renderPNG(scale, filter) {
+  const prep = await exportPrep(undefined, filter);
   if (!prep) return null;
   const svg = svgDocument(prep, await fontFaceCSS(prep));
   const img = new Image();
@@ -127,22 +130,24 @@ async function exportPNG() {
 }
 
 /* ---------- clipboard ---------- */
-async function copyToClipboard(asSvgText) {
-  if (!prepareExport()) return nothingToExport();
-  const svgText = svgPrep().then(prep => svgDocument(prep));
+/* the picture as PNG and SVG (the program pasted into takes its pick), or the SVG's code as text; quiet (the keys): only
+   a failure is told */
+async function copyToClipboard(asSvgText, filter = exportFilter(), quiet = false) {
+  if (!prepareExport(filter)) return nothingToExport();
+  const svgText = svgPrep(filter).then(prep => svgDocument(prep));
   try {
     if (asSvgText) {
       await navigator.clipboard.writeText(await svgText);
-      toast('SVG code copied — paste into Illustrator, Inkscape, Figma…');
+      if (!quiet) toast('SVG code copied — paste into Illustrator, Inkscape, Figma…');
       return;
     }
-    const pngPromise = renderPNG(3).then(r => r.blob);
+    const pngPromise = renderPNG(3, filter).then(r => r.blob);
     const data = { 'image/png': pngPromise };
     if (window.ClipboardItem && ClipboardItem.supports && ClipboardItem.supports('image/svg+xml')) {
       data['image/svg+xml'] = svgText.then(s => new Blob([s], { type: 'image/svg+xml' }));
     }
     await navigator.clipboard.write([new ClipboardItem(data)]);
-    toast('Copied — paste into Keynote, PowerPoint, Illustrator…');
+    if (!quiet) toast('Copied — paste into Keynote, PowerPoint, Illustrator…');
   } catch (e) {
     console.error(e);
     toast('Copy failed: ' + (e.message || e));

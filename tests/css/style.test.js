@@ -135,7 +135,7 @@ test('colour circles have no edge, apart from beige and white', () => {
 test('sidebar shape icons all share one edge width, as thick as the circle\u2019s', () => {
   const circle = +$('#shapeLib [data-shape="circle"] path').getAttribute('stroke-width');
   near(circle, settings.edgeW * (30 - 6) / SHAPES.circle.w, 0.01, 'circle icon edge = real 4 pt edge at icon scale');
-  for (const k of ['square', 'rect', 'triangle']) eq(+$(`#shapeLib [data-shape="${k}"] path`).getAttribute('stroke-width'), circle, `${k} same as circle`);
+  for (const k of ['square', 'rect', 'triangle', 'corner']) eq(+$(`#shapeLib [data-shape="${k}"] path`).getAttribute('stroke-width'), circle, `${k} same as circle`);
   ok(!$('#shapeLib [data-shape="dot"] path').hasAttribute('stroke'), 'dot has no edge, like the real dot');
   const t = addTensor({ x: 0, y: 0, sw: 6 }); select(t.id);
   for (const p of $$('#right .shapegrid path[stroke], #right .dircenter path')) eq(+p.getAttribute('stroke-width'), circle, 'right sidebar icons too');

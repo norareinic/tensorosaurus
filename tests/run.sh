@@ -31,9 +31,9 @@ if command -v node >/dev/null 2>&1; then
   for job in "d.json png" "d.json svg" "d.json pdf" "script json" "script png"; do
     set -- $job
     case $1 in script) IN="$ROOT/rendering/examples/contraction.js"; OUT="$PROFILE/s.$2" ;; *) IN="$PROFILE/$1"; OUT="$PROFILE/d.$2" ;; esac
-    case $2 in png) SIG="PNG" ;; svg) SIG="<?xml" ;; pdf) SIG="%PDF-" ;; json) SIG='{"v":' ;; esac
+    case $2 in png) SIG="PNG" ;; svg) SIG="<?xml" ;; pdf) SIG="%PDF-" ;; json) SIG='{"version":' ;; esac
     NAME="$2"; [ "$1" = script ] && NAME="script → $2"
-    if node "$ROOT/rendering/render.js" "$IN" "$OUT" >/dev/null 2>"$PROFILE/err" && head -c 8 "$OUT" | LC_ALL=C grep -aqF "$SIG"; then
+    if node "$ROOT/rendering/render.js" "$IN" "$OUT" >/dev/null 2>"$PROFILE/err" && head -c 12 "$OUT" | LC_ALL=C grep -aqF "$SIG"; then
       echo "ok   render.js: $NAME"
     else
       echo "FAIL render.js: $NAME"; sed 's/^/       /' "$PROFILE/err"; NODE_OK=0

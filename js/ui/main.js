@@ -14,9 +14,13 @@ function refreshAll() {
 }
 function updateUndoButtons() {
   const u = document.getElementById('btnUndo'), r = document.getElementById('btnRedo');
-  if (u) u.disabled = !undoHistory.past.length;
-  if (r) r.disabled = !undoHistory.future.length;
+  if (u) u.disabled = !undoHistory.past.length && !drawPts.length;
+  if (r) r.disabled = !drawUndone.length && (!!drawPts.length || !undoHistory.future.length);
 }
+/* the buttons and keys: while a line is being drawn by hand, its strokes; with none left to take back, the drawing's own
+   steps (the strokes taken back are then gone, so redo goes back the same way) */
+function undoStep() { if (!undoStroke()) { drawUndone = []; undo(); } }
+function redoStep() { if (!redoStroke() && !drawPts.length) redo(); }
 /* the undo history (history.js) tells the page: after undo / redo redraw everything (and remember the defaults), after a commit
    the buttons */
 afterHistory = restored => { if (restored) { saveSettings(); refreshAll(); } else updateUndoButtons(); };
@@ -73,8 +77,8 @@ function initProjectBar() {
 }
 
 function initBanner() {
-  document.getElementById('btnUndo').onclick = undo;
-  document.getElementById('btnRedo').onclick = redo;
+  document.getElementById('btnUndo').onclick = undoStep;
+  document.getElementById('btnRedo').onclick = redoStep;
   const snap = document.getElementById('chkSnap');
   const snapObjects = document.getElementById('chkSnapObjects');
   const white = document.getElementById('chkWhite');
@@ -99,6 +103,12 @@ function typingInField(e) {
   return t && (t.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'range', 'color'].includes(t.type) || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
 }
 
+/* ⌘C / ⌘X: the selected objects for ⌘V here, and their picture on the system's clipboard for other programs */
+function copySelection() {
+  clipboardFrag = fragmentOf([...sel]); legStyleClip = null;
+  const filter = exportFilter(true);
+  if (prepareExport(filter)) copyToClipboard(false, filter, true); // only anchor points: no picture
+}
 function initKeys() {
   window.addEventListener('keydown', e => {
     const mod = e.metaKey || e.ctrlKey;
@@ -108,18 +118,19 @@ function initKeys() {
       if (picker) { closePicker(); return; }
       if (savedOpen()) { closeSaved(); return; }
       if (defaultsOpen()) { closeDefaults(); return; }
-      if (drawMode) { setDrawMode(false); return; }
+      if (drawMode) { setDrawMode(null); return; }
       if (typingInField(e)) { e.target.blur(); return; }
       sel.clear(); refreshAll(); return;
     }
     if (mod && e.key.toLowerCase() === 'z') {
       if (typingInField(e)) return; // let the field undo its own text
-      e.preventDefault(); e.shiftKey ? redo() : undo(); return;
+      e.preventDefault(); e.shiftKey ? redoStep() : undoStep(); return;
     }
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveProject(); return; }
     if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); openProject(); return; }
-    if (mod && e.key.toLowerCase() === 'y') { if (typingInField(e)) return; e.preventDefault(); redo(); return; }
+    if (mod && e.key.toLowerCase() === 'y') { if (typingInField(e)) return; e.preventDefault(); redoStep(); return; }
     if (typingInField(e)) return;
+    if (e.key === 'Enter' && drawMode) { e.preventDefault(); closeDrawn(); return; }
 
     if (e.key === ' ') {
       // Space connects (two open legs are joined, a loop when on one tensor; 2+ tensors chained in picking order;
@@ -146,13 +157,14 @@ function initKeys() {
     if (mod && e.key.toLowerCase() === 'c') {
       if (window.getSelection && String(window.getSelection())) return;
       e.preventDefault();
-      if (e.shiftKey) { copyToClipboard(e.altKey); return; }
+      if (e.shiftKey) { copyToClipboard(e.altKey, exportFilter(), true); return; }
       if (sel.size && selLegs().length === sel.size) { ACTIONS.copyLegStyle(); refreshAll(); return; } // only legs: their style
-      clipboardFrag = fragmentOf([...sel]); legStyleClip = null;
+      if (sel.size) copySelection();
       return;
     }
     if (mod && e.key.toLowerCase() === 'x') {
-      e.preventDefault(); clipboardFrag = fragmentOf([...sel]); legStyleClip = null; deleteIds([...sel]); sel.clear(); commit(); refreshAll(); return;
+      e.preventDefault(); if (!sel.size) return;
+      copySelection(); deleteIds([...sel]); sel.clear(); commit(); refreshAll(); return;
     }
     if (mod && e.key.toLowerCase() === 'v') {
       if (legStyleClip) { // a leg's style: onto the selected legs

@@ -81,6 +81,22 @@ function addTensor(props = {}) {
   state.tensors.push(t);
   return t;
 }
+/* a tensor with a hand-drawn outline through the points (in the world). Its centre, where its label sits and legs aim
+   from, is the middle of the outline, or where that lies outside or close to the edge (a crescent, an L) the
+   point deepest inside */
+function addHandTensor(pts, props = {}) {
+  const [[x0, x1], [y0, y1]] = [0, 1].map(i => { const v = pts.map(p => p[i]); return [Math.min(...v), Math.max(...v)]; });
+  const about = (x, y) => ({ x, y, pts: pts.map(p => [Math.round((p[0] - x) * 100) / 100, Math.round((p[1] - y) * 100) / 100]) });
+  const t = addTensor({ shape: 'hand', w: Math.round(x1 - x0), h: Math.round(y1 - y0), ...about((x0 + x1) / 2, (y0 + y1) / 2), ...props });
+  const N = 24, mid = outlineDepth(t, [t.x, t.y]);
+  let best = mid, at = null;
+  for (let i = 1; i < N; i++) for (let j = 1; j < N; j++) {
+    const p = [x0 + (x1 - x0) * i / N, y0 + (y1 - y0) * j / N], d = outlineDepth(t, p);
+    if (d > best) { best = d; at = p; }
+  }
+  if (at && mid < best / 2) Object.assign(t, about(...at));
+  return t;
+}
 function newTensorLabel() { return { text: '', size: settings.textSize, color: BLACK, italic: true, font: settings.labelFont }; }
 function newLegLabel(open) {
   return { text: '', t: open ? 0.78 : 0.5, off: LEG_LABEL_OFF, size: settings.textSize, color: BLACK, italic: true, font: settings.labelFont };
@@ -422,8 +438,14 @@ function cutLinks(ids) {
   return made;
 }
 
+/* do open legs l and q of two tensors lie on one line, each with its free end on the other one? They look like one link */
+function looksLinked(l, q) {
+  if (l.b || q.b || l.a === q.a || l.hk || q.hk) return false;
+  const g = legGeom(l), h = legGeom(q), d = norm([g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]]), e = norm([h.p1[0] - h.p0[0], h.p1[1] - h.p0[1]]);
+  return d[0] * e[0] + d[1] * e[1] < -0.99 && segDist(g.p1, h.p0, h.p1) < 2 && segDist(h.p1, g.p0, g.p1) < 2;
+}
 /* contract tensors into one of them (keepId, else the last): it keeps its shape, size and place.
-   Legs between them disappear; loops (a tensor to itself) stay, on the kept tensor. The other legs move over to it: open legs keep their direction and are
+   Legs between them disappear, also two open ones that look like one (looksLinked); loops (a tensor to itself) stay, on the kept tensor. The other legs move over to it: open legs keep their direction and are
    tidied onto its edge (Level), on the side where their tensor was; links that would lie on top of another
    one go beside it, and links that would run through a tensor or along another link bend round them. */
 function mergeTensors(tids, keepId) {
@@ -432,6 +454,8 @@ function mergeTensors(tids, keepId) {
   const K = ts.find(t => t.id === keepId) || ts[ts.length - 1];
   const all = new Set(ts.map(t => t.id)), gone = new Set([...all].filter(id => id !== K.id));
   const movedOpen = [], movedLinks = [], cameFrom = new Map();
+  const open = state.legs.filter(l => !l.b && all.has(l.a)), paired = new Set(open.filter(l => open.some(q => looksLinked(l, q))));
+  state.legs = state.legs.filter(l => !paired.has(l));
   for (const l of [...state.legs]) {
     if (all.has(l.a) && l.b && all.has(l.b) && l.a !== l.b) { state.legs = state.legs.filter(x => x !== l); continue; } // loops stay
     if (gone.has(l.a)) {
@@ -456,7 +480,7 @@ function mergeTensors(tids, keepId) {
   if (K.label) K.label.text = ''; // a new tensor: it starts without the old names
   levelOpenLegs(movedOpen, cameFrom); // on the side of the kept tensor where they came from
   levelLinks(movedLinks.filter(id => { const l = legById(id); return l && !l.bend && linksBetween(l.a, l.b).length > 1; }), cameFrom);
-  [...new Set(movedLinks)].forEach(id => avoidClash(legById(id))); // none runs through a tensor or along another link
+  [...new Set(movedLinks)].forEach(id => avoidClash(legById(id), K.id)); // none runs through a tensor, along another link or K's open legs
   cleanSel();
   return K;
 }

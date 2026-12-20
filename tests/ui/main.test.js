@@ -114,6 +114,42 @@ test('paste with the pointer off the board goes to the middle of the view', () =
   near(state.tensors[1].x, c[0], 0.01); near(state.tensors[1].y, c[1], 0.01);
 });
 
+test('⌘C / ⌘X also put a picture of the selection on the system\'s clipboard; ⌘V still pastes the objects', async () => {
+  const a = addTensor({ x: 0, y: 0, fill: TOMATO, label: { text: 'A' } }), b = addTensor({ x: 96, y: 0, fill: OLIVE });
+  addLink(a.id, b.id); addOpenLeg(a.id, 'n'); commit();
+  const svgOf = async item => (await item.getType('image/svg+xml')).text();
+  settings.selOnly = false; // for the export buttons: ⌘C copies the selection all the same
+  for (const k of ['c', 'x']) {
+    copied.length = 0;
+    select(a.id); cmdKey(k);
+    const item = copied[0], svg = await svgOf(item), png = await createImageBitmap(await item.getType('image/png'));
+    eq([copied.length, item.types.includes('image/png')], [1, true], k + ': one picture');
+    ok(svg.includes(TOMATO) && !svg.includes(OLIVE), k + ': just the selection, as it was before ⌘X');
+    eq((svg.match(/<path/g) || []).length, 3, k + ': tensor, open leg and label');
+    const size = svg.match(/width="(\d+)" height="(\d+)"/).slice(1).map(Number);
+    eq([png.width, png.height], size.map(v => 3 * v), k + ': the PNG the same picture, at 3×');
+  }
+  key('c', { metaKey: true, shiftKey: true }); await new Promise(r => { setTimeout(r, 50); });
+  eq([copied.length, toasts.length], [2, 0], '⇧⌘C the picture only; the keys show no message');
+  $('#btnCopy').click(); await new Promise(r => { setTimeout(r, 50); });
+  ok(toasts.pop().startsWith('Copied'), 'the Copy button does');
+  eq(state.tensors.map(t => t.id), [b.id], 'cut');
+  cmdKey('v'); eq([state.tensors.length, state.tensors[1].fill, openLegs().filter(l => l.a !== b.id).length], [2, TOMATO, 1], 'the objects pasted here');
+  // nothing selected: what was copied stays; only legs: their style, no picture
+  copied.length = 0; sel.clear(); cmdKey('c'); cmdKey('x'); cmdKey('v'); eq([state.tensors.length, copied.length], [3, 0], 'nothing selected');
+  select(openLegs()[0].id); cmdKey('c'); ok(legStyleClip && !copied.length, 'a leg\'s style');
+  // a font that comes only after the copy: still the drawing as it was
+  const x = addText({ x: 0, y: 0, text: 'x' }), had = _fontBytes.slice(), real = getFontBytes;
+  settings.selOnly = true; select(x.id);
+  _fontBytes[0] = _fontBytes[1] = null;
+  window.getFontBytes = async f => (_fontBytes[f] = had[2 + f]); // any font will do
+  try {
+    const prep = exportPrep();
+    deleteIds([x.id]);
+    eq([(await prep).items.length, state.texts.length], [1, 0], 'the text in the picture, deleted in the drawing');
+  } finally { window.getFontBytes = real; _fontBytes = had; }
+});
+
 test('with only legs selected, ⌘C / ⌘V copy and paste their style', () => {
   const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 192, y: 0 }), c = addTensor({ x: 96, y: 192 });
   const s = addLink(a.id, b.id, { color: TOMATO, sw: 6, dash: true, label: { text: 'i' } }), t1 = addLink(b.id, c.id), t2 = addLink(c.id, a.id);
@@ -123,10 +159,10 @@ test('with only legs selected, ⌘C / ⌘V copy and paste their style', () => {
   select(s.id); ok(btn('copyLegStyle') && !btn('pasteLegStyle'), 'Copy style, nothing to paste yet');
   eq(btn('copyLegStyle').dataset.key, MOD_KEY + 'C', 'its shortcut shown');
   cmdKey('c');
-  ok(legStyleClip && toasts.includes('Leg style copied') && btn('pasteLegStyle'), '⌘C copies the style: Paste style shows');
+  ok(legStyleClip && !toasts.length && btn('pasteLegStyle'), '⌘C copies the style, without a message: Paste style shows');
   eq(btn('pasteLegStyle').dataset.key, MOD_KEY + 'V', 'its shortcut shown');
   select(t1.id, t2.id); cmdKey('v');
-  eq(toasts.pop(), 'Leg style pasted onto 2 legs');
+  eq(toasts.length, 0, 'no message');
   for (const t of [t1, t2]) eq([t.color, t.sw, t.dash, t.label.text], [TOMATO, 6, true, ''], 'the look, not the label text');
   undo(); ok(legById(t1.id).color !== TOMATO && legById(t2.id).color !== TOMATO, 'one undo step');
   // ⌘C with anything else copies objects again, and ⌘V pastes them

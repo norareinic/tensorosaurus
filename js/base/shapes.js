@@ -1,7 +1,7 @@
 'use strict';
 /* ---------- Shape library ----------
    Every shape is described as path commands (M, L, C, Z) in local coordinates,
-   centred on (0,0). The same commands drive the editor SVG, SVG/PNG export and the PDF writer. */
+   centred on (0,0) (a corner: its centroid there). The same commands drive the editor SVG, SVG/PNG export and the PDF writer. */
 
 const KAPPA = 0.5522847498;
 
@@ -37,6 +37,12 @@ function roundedPolyCmds(pts, r) {
   cmds.push(['Z']);
   return cmds;
 }
+/* a hand-drawn outline: points round the tensor's centre, stretched to w × h (without any: a circle) */
+function handCmds(w, h, pts) {
+  if (!Array.isArray(pts) || pts.length < 3) return ellipseCmds(w / 2, h / 2);
+  const [pw, ph] = [0, 1].map(i => { const v = pts.map(p => p[i]); return Math.max(...v) - Math.min(...v) || 1; });
+  return smoothClosedCmds(scalePts(pts, w / pw, h / ph));
+}
 const scalePts = (pts, w, h) => pts.map(p => [p[0] * w, p[1] * h]);
 
 const SHAPES = {
@@ -44,10 +50,13 @@ const SHAPES = {
   square:   { name: 'Square', w: 48, h: 48, cmds: (w, h) => roundedPolyCmds(scalePts([[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]], w, h), Math.min(w, h) * 0.16) },
   rect:     { name: 'Rectangle', w: 72, h: 48, cmds: (w, h) => roundedPolyCmds(scalePts([[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]], w, h), Math.min(w, h) * 0.22) },
   triangle: { name: 'Isometry (triangle)', w: 48, h: 48, cmds: (w, h) => roundedPolyCmds(scalePts([[-.5, -.5], [.5, 0], [-.5, .5]], w, h), 1.2) },
+  // a right triangle, its right angle at the bottom left; centred on its centroid, so its two straight sides are as far out as a square's
+  corner:   { name: 'Corner', w: 72, h: 72, cmds: (w, h) => roundedPolyCmds(scalePts([[-1 / 3, -2 / 3], [2 / 3, 1 / 3], [-1 / 3, 1 / 3]], w, h), 1.2) },
   dot:      { name: 'Singular values (dot)', w: 27, h: 27, ellipse: true, cmds: (w, h) => ellipseCmds(w / 2, h / 2) },
+  hand:     { name: 'Hand-drawn', w: 48, h: 48, cmds: handCmds },
   point:    { name: 'Anchor point', w: 0, h: 0, anchor: true, cmds: () => [] }
 };
-const LIB_SHAPES = ['circle', 'square', 'rect', 'triangle', 'dot'];
+const LIB_SHAPES = ['circle', 'square', 'rect', 'triangle', 'dot', 'corner']; // in the sidebars (and Hand-drawn, on the left)
 
 /* unknown shapes (e.g. from older files) are drawn as circles */
 const getShapeDef = key => SHAPES[key] || SHAPES.circle;
@@ -66,10 +75,9 @@ function transformCmds(cmds, f) {
     return out;
   });
 }
-function tensorCmds(t, grow = 0) {
-  const def = getShapeDef(t.shape);
-  return transformCmds(def.cmds(t.w + grow, t.h + grow), tensorXf(t));
-}
+/* a tensor's outline in its own frame (no rotation or flips), and in the world */
+const localCmds = t => getShapeDef(t.shape).cmds(t.w, t.h, t.pts);
+const tensorCmds = t => transformCmds(localCmds(t), tensorXf(t));
 function cmdsToD(cmds) {
   return cmds.map(c => c[0] + c.slice(1).map(r2).join(' ')).join('');
 }
@@ -83,7 +91,7 @@ function shapeExtent(t, d) {
   const rx = t.w / 2, ry = t.h / 2;
   if (def.ellipse) return 1 / Math.sqrt((v[0] / rx) ** 2 + (v[1] / ry) ** 2);
   // sample the polygon outline: ray cast on flattened path
-  const cmds = def.cmds(t.w, t.h);
+  const cmds = localCmds(t);
   if (t.fh) v = [-v[0], v[1]];
   if (t.fv) v = [v[0], -v[1]];
   let best = 0;
@@ -107,14 +115,16 @@ function shapeExtent(t, d) {
 }
 
 /* ---------- outline of a tensor as a polygon, for putting legs on its edge ---------- */
-const outlineCache = new Map();
+const outlineCache = new Map(), handKeys = new WeakMap(); // a hand-drawn outline's points -> their number, for the key
+let handCount = 0;
 function localOutline(t) { // flattened outline in the tensor's own frame (no rotation or flips)
-  const key = `${t.shape}|${t.w}|${t.h}`;
+  if (t.pts && !handKeys.has(t.pts)) handKeys.set(t.pts, ++handCount);
+  const key = `${t.shape}|${t.w}|${t.h}|${t.pts ? handKeys.get(t.pts) : ''}`;
   let poly = outlineCache.get(key);
   if (!poly) {
     poly = [];
     let prev = null;
-    for (const c of getShapeDef(t.shape).cmds(t.w, t.h)) {
+    for (const c of localCmds(t)) {
       if (c[0] === 'M' || c[0] === 'L') { prev = [c[1], c[2]]; poly.push(prev); }
       else if (c[0] === 'C' && prev) {
         for (let i = 1; i <= 8; i++) {
@@ -191,7 +201,7 @@ function tensorSides(t) {
   if (def.anchor || def.ellipse) return [];
   const xf = tensorXf(t), segs = [];
   let start = null, prev = null;
-  for (const c of def.cmds(t.w, t.h)) {
+  for (const c of localCmds(t)) {
     if (c[0] === 'M') { start = prev = [c[1], c[2]]; }
     else if (c[0] === 'L') { segs.push([prev, [c[1], c[2]]]); prev = [c[1], c[2]]; }
     else if (c[0] === 'C') prev = [c[5], c[6]];
@@ -247,26 +257,29 @@ function nearestSide(t, p) {
   return best;
 }
 /* the aim offset (from t's centre) of a leg that leaves side sd at s straight out (along sd.n): a point inside on
-   the normal there, on the line through the centre parallel to the side when that is inside, else just inside */
+   the normal there, on the line through the centre parallel to the side when that is inside, else just inside, or where
+   that is not inside either (by a sharp corner) pinned on the side itself */
 function sideAim(t, sd, s) {
   const P = [sd.p[0] + sd.u[0] * s, sd.p[1] + sd.u[1] * s];
   const k = (P[0] - t.x) * sd.n[0] + (P[1] - t.y) * sd.n[1];
   let q = [P[0] - sd.n[0] * k, P[1] - sd.n[1] * k];
   if (k < 3 || outlineDepth(t, q) < 1) q = [P[0] - sd.n[0] * 3, P[1] - sd.n[1] * 3];
+  if (outlineDepth(t, q) <= 0.5) q = P;
   return [q[0] - t.x, q[1] - t.y];
 }
 
 /* sidebar picture of a shape. All icons share one edge width, as thick as the circle icon's
-   (a 4 pt edge on a 48 pt circle drawn 24 px wide) so they look alike. */
+   (a 4 pt edge on a 48 pt circle drawn 24 px wide) so they look alike. of: the size, and a hand-drawn one's points */
 const ICON_EDGE = 2;
-function shapeIconSVG(key, fill = 'mediumslateblue', size = 30) {
-  const def = getShapeDef(key);
+function shapeIconSVG(key, fill = 'mediumslateblue', size = 30, of = getShapeDef(key)) {
   const s = size - 6;
-  let w = def.w || 36, h = def.h || 36;
+  let w = of.w || 36, h = of.h || 36;
   const k = s / Math.max(w, h);
   w *= k; h *= k;
   if (key === 'dot') { w = 10; h = 10; }
-  const cmds = transformCmds(def.cmds(w, h), (x, y) => [x + size / 2, y + size / 2]);
+  const local = getShapeDef(key).cmds(w, h, of.pts); // a corner or a hand-drawn one lies off its centre
+  const [cx, cy] = [2, 1].map(i => { const v = local.filter(c => c.length > 1).map(c => c[c.length - i]); return (Math.min(...v) + Math.max(...v)) / 2; });
+  const cmds = transformCmds(local, (x, y) => [x - cx + size / 2, y - cy + size / 2]);
   const stroke = key === 'dot' ? '' : ` stroke="#000" stroke-width="${ICON_EDGE}" stroke-linejoin="round"`;
   const f = key === 'dot' ? '#000' : fill;
   return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><path d="${cmdsToD(cmds)}" fill="${f}"${stroke}/></svg>`;

@@ -257,7 +257,7 @@ function renderPanel() {
     pad = `<div class="dirpad">`;
     for (const d of ['nw', 'n', 'ne', 'w', 'c', 'e', 'sw', 's', 'se']) {
       pad += d === 'c'
-        ? `<div class="dircenter">${shapeIconSVG(real[0].shape, real[0].fill, 30)}</div>`
+        ? `<div class="dircenter">${shapeIconSVG(real[0].shape, real[0].fill, 30, real[0].shape === 'hand' ? real[0] : undefined)}</div>`
         : `<button class="dirbtn" data-action="addLeg" data-dir="${d}" title="Add leg ${d.toUpperCase()}"${LEG_KEYS[d] ? ` data-key="${LEG_KEYS[d]}"` : ''}>${ARROWS[d]}</button>`;
     }
     pad += `</div>`;
@@ -453,17 +453,17 @@ const ACTIONS = {
   straighten: () => straightenLegs(selLegs().map(l => l.id)),
   level: () => levelLegs(selLegs().map(l => l.id)),
   legHandles: () => { legHandleMode = !legHandleMode; },
-  copyLegStyle: () => {
+  copyLegStyle: el => { // el: the button; the keys say nothing
     const l = legById([...sel].filter(id => kindOf(id) === 'leg').pop());
     if (!l) return;
     legStyleClip = legStyle(l); clipboardFrag = null; // a copy replaces whatever was copied before
-    toast('Leg style copied');
+    if (el) toast('Leg style copied');
   },
-  pasteLegStyle: () => {
+  pasteLegStyle: el => {
     const ls = selLegs();
     if (!legStyleClip || !ls.length) return;
     ls.forEach(l => applyLegStyle(l, legStyleClip));
-    toast(ls.length === 1 ? 'Leg style pasted' : `Leg style pasted onto ${ls.length} legs`);
+    if (el) toast(ls.length === 1 ? 'Leg style pasted' : `Leg style pasted onto ${ls.length} legs`);
   },
   align: el => alignSelection(el.dataset.how),
   alignText: el => alignTexts(selTexts().map(x => x.id), el.dataset.how),
@@ -485,7 +485,7 @@ const ACTIONS = {
     const key = el.dataset.shape, def = getShapeDef(key);
     selTensors().filter(t => !isAnchor(t)).forEach(t => {
       const wasDot = isDot(t);
-      t.shape = key; t.w = def.w; t.h = def.h;
+      t.shape = key; t.w = def.w; t.h = def.h; delete t.pts;
       if (key === 'dot') { t.fill = BLACK; t.stroke = 'none'; }
       else if (wasDot) { t.fill = settings.newFill; t.stroke = settings.edge; }
     });
@@ -851,7 +851,7 @@ function addNetworkAt(type, at) {
 /* Misc: text, line, arrow, QR / SVD cut, rounded contract box, bracket, centred on `at` (the hand-drawn box is drawn
    instead) */
 function addMiscAt(kind, at, build = false) {
-  setDrawMode(false);
+  setDrawMode(null);
   const o = kind === 'text' ? addText({ x: at[0], y: at[1] }) : kind === 'box' ? addRectBox(at) : addLineAt(kind, at);
   if (build) return o; // just building a preview
   sel.clear(); sel.add(o.id); commit(); refreshAll();
@@ -916,6 +916,8 @@ function initAddDrag() {
   window.addEventListener('pointercancel', end);
 }
 
+/* Hand-drawn under Add tensor: an outline not quite closed, the pen at its end (as on the hand-drawn contract box) */
+const handTensorIcon = fill => `<svg width="30" height="30" viewBox="0 0 30 30"><path d="M18 24C11 26.5 4 23 3.5 16.5S7 9.5 9 6.5 16 2.5 20.5 5.5 26 11.5 24.5 17 21 22.5 18 24Z" fill="${fill}"/><path d="M11.5 25C6.5 23.8 3.8 20.5 3.5 16.5S7 9.5 9 6.5 16 2.5 20.5 5.5 26 11.5 24.5 17 21 22.5 18 24" fill="none" stroke="#000" stroke-width="${ICON_EDGE}" stroke-linecap="round"/><g transform="rotate(-50 18 24)"><path d="M18 24l3.4-1.7v3.4Z" fill="#222"/><rect x="21.4" y="22.3" width="9" height="3.4" rx="0.8" fill="tomato" stroke="#222" stroke-width="0.9"/></g></svg>`;
 let _leftKey = '';
 function renderLeft() {
   // only rebuild when something shown there changed (keeps drags & focus intact)
@@ -923,7 +925,8 @@ function renderLeft() {
   if (key === _leftKey) return;
   _leftKey = key;
   const lib = document.getElementById('shapeLib');
-  lib.innerHTML = LIB_SHAPES.map(k => `<button class="shapebtn" data-shape="${k}" title="${escXML(getShapeDef(k).name)} — click or drag onto the canvas">${shapeIconSVG(k, settings.newFill, 30)}</button>`).join('');
+  lib.innerHTML = LIB_SHAPES.map(k => `<button class="shapebtn" data-shape="${k}" title="${escXML(getShapeDef(k).name)} — click or drag onto the canvas">${shapeIconSVG(k, settings.newFill, 30)}</button>`).join('')
+    + `<button id="btnTensorHand" class="shapebtn${drawMode === 'tensor' ? ' on' : ''}" aria-label="Hand-drawn tensor" title="Draw a tensor by hand: its outline on the canvas, in one or more strokes, until it closes (↵ closes it, Esc cancels)">${handTensorIcon(settings.newFill)}</button>`;
   document.getElementById('newColor').innerHTML = colorRow('newFill', settings.newFill);
   document.querySelectorAll('#left .neticon').forEach(b => { b.innerHTML = netIconSVG(b.dataset.net); });
 }
@@ -931,7 +934,12 @@ function renderLeft() {
 function initLeftPanel() {
   const left = document.getElementById('left');
   const lib = document.getElementById('shapeLib');
+  const toggleDraw = (kind, hint) => {
+    setDrawMode(drawMode === kind ? null : kind);
+    if (drawMode) toast(`${hint}, in one or more strokes (↵ closes it, Esc cancels)`);
+  };
   lib.addEventListener('click', e => {
+    if (e.target.closest('#btnTensorHand')) { toggleDraw('tensor', 'Draw the outline of the tensor'); return; }
     const b = e.target.closest('[data-shape]');
     if (!b || addDrag.justDropped) return;
     const c = viewCenterWorld();
@@ -960,10 +968,7 @@ function initLeftPanel() {
 
   const centre = () => { const c = viewCenterWorld(); return settings.snap ? [snapV(c[0]), snapV(c[1])] : c; };
   document.getElementById('btnBoxRect').onclick = () => { if (!addDrag.justDropped) addMiscAt('box', centre()); };
-  document.getElementById('btnBoxHand').onclick = () => {
-    setDrawMode(!drawMode);
-    if (drawMode) toast('Drag a loop around the tensors (Esc cancels)');
-  };
+  document.getElementById('btnBoxHand').onclick = () => toggleDraw('box', 'Draw a loop around the tensors');
   for (const kind of ['line', 'arrow', 'cut']) {
     const b = document.getElementById({ line: 'btnLine', arrow: 'btnArrow', cut: 'btnCut' }[kind]);
     b.innerHTML = kind === 'cut' ? cutIconSVG() : LINE_ICONS[kind];

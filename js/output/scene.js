@@ -156,8 +156,8 @@ function itemSVG(it, editor) {
 }
 
 /* ---------- export filter ---------- */
-function exportFilter() {
-  if (!settings.selOnly || !sel.size) return null;
+function exportFilter(selOnly = settings.selOnly) {
+  if (!selOnly || !sel.size) return null;
   const tensors = new Set(), legs = new Set(), texts = new Set(), boxes = new Set(), lines = new Set();
   for (const id of sel) {
     const k = kindOf(id);

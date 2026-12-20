@@ -261,6 +261,7 @@ function renderOverlay() {
   const F = drag && drag.mode === 'rotate' ? turnFrame(drag.frame, drag.delta) : selectionFrame();
   if (F && Math.max(F.w, F.h) >= 1) o += boxSVG(F); // its handles over the legs' own where they meet
   if (drag && drag.guides) o += guidesSVG(drag.guides);
+  if (drawPts.length) o += drawnSVG();
   haloEl.innerHTML = h;
   boxHaloEl.innerHTML = bh;
   patchInner(overlayEl, o);
@@ -342,25 +343,85 @@ function dragLineLabel(d, m) {
   w.loff = Math.round(clamp(off, -LEG_LABEL_MAX_OFF, LEG_LABEL_MAX_OFF));
 }
 
-/* ---------- hand-drawn contract boxes: Misc > Hand-drawn, then draw a loop on the canvas ---------- */
-let drawMode = false;
-function setDrawMode(on) {
-  drawMode = !!on;
-  svgEl.classList.toggle('drawmode', drawMode);
-  const btn = document.getElementById('btnBoxHand');
-  if (btn) btn.classList.toggle('on', drawMode);
+/* ---------- hand-drawn contract boxes and tensors: their button, then draw a loop on the canvas ----------
+   In one or more strokes: each goes on from where the last one ended (pressed elsewhere: straight over to there). It ends by
+   itself when the loop closes: the pen back within CLOSE_PX of where it started; Enter closes it straight from where it is */
+const CLOSE_PX = 10; // on screen
+const DRAW_BUTTONS = { box: 'btnBoxHand', tensor: 'btnTensorHand' };
+let drawMode = null; // 'box' | 'tensor'
+let drawPts = [], drawStrokes = []; // the line so far, in the world, and where in it each stroke starts
+let drawUndone = []; // the points of the strokes taken back, the last one last
+function setDrawMode(kind) {
+  drawMode = kind || null;
+  if (drag && drag.mode === 'draw') drag = null;
+  if (drawPts.length || drawUndone.length) { drawPts = []; drawStrokes = []; drawUndone = []; renderOverlay(); updateUndoButtons(); }
+  svgEl.classList.toggle('drawmode', !!drawMode);
+  for (const k in DRAW_BUTTONS) {
+    const btn = document.getElementById(DRAW_BUTTONS[k]);
+    if (btn) btn.classList.toggle('on', drawMode === k);
+  }
+  if (drawMode && sel.size) { sel.clear(); refreshAll(); } // so no key meant for the line changes other objects
 }
-function finishDrawnBox(pts) {
-  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-  if (pts.length < 4 || Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) < 12) return null;
-  const s = smoothLoop(pts); // closed back to where it started, evenly spaced
-  if (s.length < 3) return null;
+/* the pen goes to m: drawing on the way there (down), or put down there */
+function drawTo(m, down) {
+  const start = drawPts[0], last = drawPts[drawPts.length - 1], px = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) * view.k;
+  if (last && px(m, last) < 2) return;
+  if (last && (down ? segDist(start, last, m) * view.k : px(m, start)) <= CLOSE_PX) {
+    // a loop by now: it has been well away from its start
+    if (drawPts.some(p => px(p, start) > 2 * CLOSE_PX) && closeDrawn()) return;
+  }
+  drawPts.push(m);
+  renderOverlay();
+  if (!last || drawUndone.length) { drawUndone = []; updateUndoButtons(); } // a new stroke: nothing to put back
+}
+/* ⌘Z while drawing: take back the last stroke (with the straight bit to where it was pressed); false: there is none */
+function undoStroke() {
+  if (!drawPts.length) return false;
+  if (drag && drag.mode === 'draw') drag = null;
+  let n = drawStrokes.pop();
+  while (n === drawPts.length) n = drawStrokes.pop(); // a press that drew nothing
+  drawUndone.push(drawPts.splice(n));
+  renderOverlay(); updateUndoButtons();
+  return true;
+}
+/* ⇧⌘Z while drawing: put back the last stroke taken back; false: there is none */
+function redoStroke() {
+  if (!drawUndone.length) return false;
+  drawStrokes.push(drawPts.length);
+  drawPts.push(...drawUndone.pop());
+  renderOverlay(); updateUndoButtons();
+  return true;
+}
+/* make the box or tensor of the line so far, straight back to its start; false: it is too small, or just a line there and back */
+function closeDrawn() {
+  if (!drawPts.length) return false;
+  const [x0, y0, x1, y1] = bbOf(drawPts);
+  if (Math.min(x1 - x0, y1 - y0) < 12) return false;
+  const o = finishDrawn(drawPts, drawMode, Math.max(x1 - x0, y1 - y0));
+  setDrawMode(null);
+  sel.clear(); sel.add(o.id); commit(); refreshAll();
+  return true;
+}
+/* the line so far, a ring where it closes and, with the pen up, a dot where it goes on */
+function drawnSVG() {
+  const dot = (p, cls, r) => `<circle class="${cls}" cx="${r2(p[0])}" cy="${r2(p[1])}" r="${r2(r / view.k)}"/>`;
+  return `<path class="drawpath" d="${cmdsToD(drawPts.map((p, i) => [i ? 'L' : 'M', p[0], p[1]]))}"/>` + dot(drawPts[0], 'drawstart', CLOSE_PX)
+    + (drag && drag.mode === 'draw' ? '' : dot(drawPts[drawPts.length - 1], 'drawend', 4));
+}
+function finishDrawn(pts, kind, size) {
+  // closed back to where it started, evenly spaced; a small tensor in smaller steps, to keep its shape
+  const s = kind === 'tensor' ? smoothLoop(pts, clamp(size / 16, 2, 6)) : smoothLoop(pts);
+  if (kind === 'tensor') {
+    const t = addHandTensor(s);
+    if (settings.snap) { t.x = snapV(t.x); t.y = snapV(t.y); }
+    return t;
+  }
   return addBox({ shape: 'hand', pts: s.map(p => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100]) });
 }
 
 /* three handles on a selected leg: where it leaves each tensor (or its free end) and its middle; in Handles mode
    (legHandleMode, the Handles button) also curve handles: one out of each end, two through the middle; all smaller on a short leg, for room */
-const LEG_HANDLE_PX = 5;
+const LEG_HANDLE_PX = 4; // radius on screen: small, so a selected network can be dragged between them
 let legHandleMode = false;
 function legHandlesSVG(l, g) {
   const A = tensorById(l.a), B = l.b ? tensorById(l.b) : null, mid = geomAt(g, 0.5).p;
@@ -662,7 +723,7 @@ function onDown(e) {
     svgEl.classList.add('panning');
     return;
   }
-  if (drawMode) { drag = { mode: 'draw', pts: [m], screen, moved: false }; return; }
+  if (drawMode) { drag = { mode: 'draw', screen, moved: false }; drawStrokes.push(drawPts.length); drawTo(m, false); return; }
   const wh = e.target.closest && e.target.closest('#overlay [data-wh]');
   if (wh) { startLineHandle(wh, m, screen); renderOverlay(); return; }
   const lh = e.target.closest && e.target.closest('#overlay [data-lh]');
@@ -817,12 +878,7 @@ function onMove(e) {
       renderCanvas();
       return;
     }
-    case 'draw': {
-      const last = drag.pts[drag.pts.length - 1];
-      if (Math.hypot(m[0] - last[0], m[1] - last[1]) * view.k >= 2) drag.pts.push(m);
-      overlayEl.innerHTML = `<path class="drawpath" d="${cmdsToD(drag.pts.map((p, i) => [i ? 'L' : 'M', p[0], p[1]]))}"/>`;
-      return;
-    }
+    case 'draw': drawTo(m, true); return;
     case 'slide':
       dragSlide(drag, m, snap);
       renderCanvas();
@@ -961,12 +1017,7 @@ function onUp(e) {
     }
   }
   if (d.mode === 'pan' && !d.moved && d.legRight) { rightClickLeg(d.legRight.id, d.legRight.m, e); return; }
-  if (d.mode === 'draw') {
-    setDrawMode(false);
-    const b = d.moved ? finishDrawnBox(d.pts) : null;
-    if (!b) { renderCanvas(); renderPanel(); return; }
-    sel.clear(); sel.add(b.id);
-  }
+  if (d.mode === 'draw') { renderOverlay(); return; } // the pen is up: the next stroke goes on from here
   if (!d.moved && d.collapseOnUp && d.id) { sel.clear(); sel.add(d.id); }
   if (d.moved && d.mode !== 'pan') commit();
   renderCanvas(); renderPanel();

@@ -4,8 +4,8 @@
    runs only the tests whose file or name contains "canvas".
    The test files follow the app's folders: a test goes with the file whose code it checks, also when it gets there by
    clicking buttons; integration/ is for what several layers do together. A new file goes into FILES.
-   Every test starts from an empty drawing with default settings and view (reset in helpers.js). Downloads, toasts and
-   saving are caught instead of happening, and localStorage is restored at the end. */
+   Every test starts from an empty drawing with default settings and view (reset in helpers.js). Downloads, toasts, the
+   system's clipboard and saving are caught instead of happening, and localStorage is restored at the end. */
 
 (() => {
   const FILES = [
@@ -48,6 +48,7 @@
     const saved = { downloadBlob, toast, autosave, saveSettings, saveViewSoon };
     window.downloadBlob = (blob, name) => downloads.push({ blob, name });
     window.toast = msg => toasts.push(msg);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write: async items => { copied.push(...items); }, writeText: async s => { copied.push(s); } } });
     window.autosave = window.saveSettings = window.saveViewSoon = () => {};
 
     const results = broken.slice();
@@ -64,7 +65,7 @@
     reset();
     Object.assign(view, v0); applyView();
     for (const [k, v] of backup) { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); }
-    Object.assign(window, saved);
+    Object.assign(window, saved); delete navigator.clipboard; // the browser's own again
     report(results);
   }
 

@@ -1,6 +1,9 @@
 'use strict';
 /* ---------- Levelling: straight legs in tidy, non-overlapping lanes; new links clear of tensors and other links ---------- */
 const LANE_GAP = 12; // distance between side-by-side legs, pt
+/* does v point right, or when steeper than 45° down? Lanes of open legs count that way on every side of a tensor, so
+   legs added above and below, or left and right, sit opposite each other */
+const rightOrDown = v => v[Math.abs(v[0]) + 1e-6 >= Math.abs(v[1]) ? 0 : 1] > 0;
 /* the free place nearest to want between lo and hi: in half-lane steps from it, LANE_GAP from the taken ones; where there
    is no room for that, as far from them as it gets (the middle of the widest gap, or an end) */
 function freeLane(want, taken, lo, hi) {
@@ -10,7 +13,7 @@ function freeLane(want, taken, lo, hi) {
     if (c >= lo - 1e-6 && c <= hi + 1e-6 && gap(c) >= LANE_GAP - 1e-6) return c;
   }
   const by = taken.slice().sort((a, b) => a - b);
-  return [lo, hi, ...by.slice(1).map((o, i) => (o + by[i]) / 2).filter(c => c > lo && c < hi)]
+  return [hi, lo, ...by.slice(1).map((o, i) => (o + by[i]) / 2).filter(c => c > lo && c < hi)]
     .reduce((a, b) => (gap(b) > gap(a) + 1e-6 || (gap(b) > gap(a) - 1e-6 && Math.abs(b - want) < Math.abs(a - want) - 1e-6) ? b : a));
 }
 /* new offsets for lines now at `want`, within ±lim, at least LANE_GAP from the `occupied` ones and each other (closer
@@ -42,13 +45,22 @@ function pickLanes(want, occupied, lim = Infinity) {
 const angleOf = v => Math.atan2(v[1], v[0]) * 180 / Math.PI;
 /* where a link can leave tensor t at a right angle to its edge: a round tensor anywhere from its centre ('round');
    a straight side straight out of it ('side'); a corner (the rounded meeting of two sides, a triangle's tip) in any
-   direction between its two sides' outward normals ('corner', from a point just inside it) */
-function emitters(t) {
+   direction between its two sides' outward normals ('corner', from a point just inside it).
+   A triangle or a corner tensor also leaves from its centre as a round tensor does, through a slanted side, and of its
+   corners only from its tip or right angle; a link to tensor `to` leaves a flat side level with the centre (mid) when
+   no leg to elsewhere leaves it */
+const TRIANGLES = { triangle: { flat: [2], tip: 0 }, corner: { flat: [1, 2], tip: 1 } }; // their flat sides; the side before the tip
+function emitters(t, to) {
   if (isAnchor(t)) return [];
-  const sides = tensorSides(t);
-  if (!sides.length) return [{ kind: 'round', c: [t.x, t.y] }];
+  const sides = tensorSides(t), centre = { kind: 'round', c: [t.x, t.y] }, tri = TRIANGLES[t.shape];
+  if (!sides.length) return [centre];
   const out = sides.map(sd => ({ kind: 'side', sd }));
+  if (tri) {
+    for (const flat of tri.flat.map(i => out[i])) if (!legsOnSide(t, flat.sd, q => q.a === to.id || q.b === to.id).length) flat.mid = [t.x, t.y];
+    out.push(centre);
+  }
   sides.forEach((s1, i) => {
+    if (tri && i !== tri.tip) return;
     const s2 = sides[(i + 1) % sides.length], den = s1.u[0] * s2.u[1] - s1.u[1] * s2.u[0];
     if (Math.abs(den) < 1e-9) return;
     const w = [s2.p[0] - s1.q[0], s2.p[1] - s1.q[1]], k = (w[0] * s2.u[1] - w[1] * s2.u[0]) / den;
@@ -79,8 +91,9 @@ function emitterLine(ta, ea, tb, eb, mid) {
     const u = sa.u, b0 = dot(sub(sb.p, sa.p), u), b1 = dot(sub(sb.q, sa.p), u);
     const lo = Math.max(0, Math.min(b0, b1)), hi = Math.min(sa.len, Math.max(b0, b1));
     if (lo > hi) return null; // they do not overlap
-    let s = clamp(dot(sub(mid, sa.p), u), lo, hi);
-    if (settings.snap) { const t = snapSideS(ta, sa, s); if (t >= lo - 1e-6 && t <= hi + 1e-6) s = t; }
+    const m = ea.mid || eb.mid, sm = m && dot(sub(m, sa.p), u), atMid = m && sm >= lo && sm <= hi;
+    let s = atMid ? sm : clamp(dot(sub(m || mid, sa.p), u), lo, hi);
+    if (settings.snap && !atMid) { const t = snapSideS(ta, sa, s); if (t >= lo - 1e-6 && t <= hi + 1e-6) s = t; }
     return { u, place: off => {
       const sA = clamp(s + off, 0, sa.len), P = [sa.p[0] + u[0] * sA, sa.p[1] + u[1] * sA];
       return [sideAim(ta, sa, sA), sideAim(tb, sb, clamp(dot(sub(P, sb.p), sb.u), 0, sb.len))];
@@ -112,7 +125,7 @@ function levelLinksSquare(a, b, ls, moving, from) {
   if (!g0) return false;
   const mid = geomAt(g0, 0.5).p, dot = (v, w) => v[0] * w[0] + v[1] * w[1];
   let best = null;
-  for (const ea of emitters(a)) for (const eb of emitters(b)) {
+  for (const ea of emitters(a, b)) for (const eb of emitters(b, a)) {
     const r = emitterLine(a, ea, b, eb, mid);
     if (!r) continue;
     const [ao, bo] = r.place(0), qa = [a.x + ao[0], a.y + ao[1]], qb = [b.x + bo[0], b.y + bo[1]];
@@ -239,7 +252,7 @@ function levelOpenLegs(ids, sideOf = null) {
       groups.get(best).push(l);
     }
     for (const [k, group] of groups) {
-      const ang = (rot + 45 * k) * Math.PI / 180, d = [Math.cos(ang), Math.sin(ang)], n = [-d[1], d[0]];
+      const ang = (rot + 45 * k) * Math.PI / 180, d = [Math.cos(ang), Math.sin(ang)], n = rightOrDown([-d[1], d[0]]) ? [-d[1], d[0]] : [d[1], -d[0]];
       const off = l => { const p = legGeom(l).p1; return (p[0] - t.x) * n[0] + (p[1] - t.y) * n[1]; };
       const fixed = fixedOpen.filter(l => slot(angleOf(l.end)) === k).map(off);
       let lanes;
@@ -261,26 +274,31 @@ function levelOpenLegs(ids, sideOf = null) {
     for (const [i, group] of onSides) placeOnSide(t, sides[i], group, new Set(ls.map(l => l.id)));
   }
 }
+/* how far along straight side sd of t its legs leave it, but for those skip(leg) is true of */
+function legsOnSide(t, sd, skip) {
+  const out = [];
+  for (const q of state.legs) {
+    if ((q.a !== t.id && q.b !== t.id) || skip(q)) continue;
+    const g = legGeom(q); if (!g) continue;
+    for (const p of q.a === t.id && q.b === t.id ? [g.p0, g.p1] : [q.a === t.id ? g.p0 : g.p1]) {
+      const hit = sideAt(t, p, 1);
+      if (hit && Math.hypot(hit.p[0] - sd.p[0], hit.p[1] - sd.p[1]) < 1e-6) out.push(hit.s);
+    }
+  }
+  return out;
+}
 /* open legs straight out of one straight side of t, each near where it leaves now (on the grid when snapping, but one
    leaving level with t's centre, as a new one does, stays there also when that is off the grid), LANE_GAP from each other
    and from the legs not being moved that leave the same side (closer when there is no room: freeLane) */
 function placeOnSide(t, sd, group, moving) {
-  const taken = [];
-  for (const q of state.legs) {
-    if (moving.has(q.id) || (q.a !== t.id && q.b !== t.id)) continue;
-    const g = legGeom(q); if (!g) continue;
-    for (const p of q.a === t.id && q.b === t.id ? [g.p0, g.p1] : [q.a === t.id ? g.p0 : g.p1]) {
-      const hit = sideAt(t, p, 1);
-      if (hit && Math.hypot(hit.p[0] - sd.p[0], hit.p[1] - sd.p[1]) < 1e-6) taken.push(hit.s);
-    }
-  }
+  const dir = rightOrDown(sd.u) ? 1 : -1, taken = legsOnSide(t, sd, q => moving.has(q.id)).map(s => dir * s); // places along the side, counted that way
   const mid = (t.x - sd.p[0]) * sd.u[0] + (t.y - sd.p[1]) * sd.u[1];
   group.map(x => ({ ...x, want: settings.snap && Math.abs(x.s - mid) > 0.01 ? snapSideS(t, sd, x.s) : x.s }))
-    .sort((x, y) => x.want - y.want)
+    .sort((x, y) => dir * (x.want - y.want))
     .forEach(({ l, want }) => {
-      const s = freeLane(want, taken, 0, sd.len);
+      const s = freeLane(dir * want, taken, Math.min(0, dir * sd.len), Math.max(0, dir * sd.len));
       taken.push(s);
-      const ao = sideAim(t, sd, s);
+      const ao = sideAim(t, sd, dir * s);
       l.aoA = ao; clearCurve(l);
       l.end = newLegEnd(t, sd.n, ao);
     });
@@ -331,7 +349,8 @@ function straightLink(l, square = false) {
 }
 /* a straight link that would run through another tensor or along another link is bent round them:
    the smallest bend, either side, that is clear, preferring fewer crossings with other legs.
-   Open legs are only crossed, never avoided (a link may lie on one, as drawn by hand) */
+   Open legs are only crossed, never avoided (a link may lie on one, as drawn by hand), but for those of tensor keepOff
+   (Contract: the kept tensor's) */
 const CLASH_GAP = LANE_GAP / 2; // a link closer than this to another tensor's outline or another leg touches it
 /* is point p of a line heading from p0 to p1 within CLASH_GAP of polyline o, going the same way (within ~20°)? */
 function runsAlong(p, p1, p0, o) {
@@ -360,9 +379,9 @@ function linkClash(l, others) {
   }
   return { bad: hits + along, cross };
 }
-function avoidClash(l) {
+function avoidClash(l, keepOff = null) {
   if (!l || !l.b || l.bend || l.tan) return l;
-  const others = state.legs.filter(o => o !== l).map(o => ({ o: legPoly(o), link: !!o.b })).filter(x => x.o.length);
+  const others = state.legs.filter(o => o !== l).map(o => ({ o: legPoly(o), link: !!o.b || o.a === keepOff })).filter(x => x.o.length);
   if (!linkClash(l, others).bad) return l;
   let best = null;
   for (let k = 1; k <= 8; k++) {

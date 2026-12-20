@@ -31,7 +31,9 @@
    - Labels: placeLegLabel(l, side) puts one beside its leg, clear of it; look at the render for clashes.
    Making things
      addTensor({x, y, shape, w, h, rot, fill, stroke, sw, label: {text, size, color, italic, font}})   shape: circle (48 × 48),
-       square (48), rect (72 × 48), triangle (48), dot (27, black), point (an anchor point: no outline, legs meet there)
+       square (48), rect (72 × 48), triangle (48), corner (72, a right triangle,
+       right angle at the bottom left, x, y its centroid), dot (27, black), point (an anchor point: no outline, legs meet there)
+     addHandTensor(pts, {fill, label, …})   a tensor with a smooth outline of its own through pts ([[x, y], …], every 5 pt or so)
      addLink(a, b, {label: {text, size, color, italic, font, t, off}, color, sw, dash})   a leg between tensors a and b (ids);
        a === b: a loop, needs tan (see contractTogether); label t: where along the leg (0…1), off: how far off it
      addOpenLeg(tid, dir, {len, label, color, sw, dash})   dir: 'n' 'ne' 'e' 'se' 's' 'sw' 'w' 'nw' or [dx, dy];
