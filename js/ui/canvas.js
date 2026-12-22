@@ -234,7 +234,6 @@ const HALO = 7; // how far the halo reaches past an object's edge, in pt
 function renderOverlay() {
   let h = '', o = '';
   for (const t of selTensors()) {
-    if (isAnchor(t)) { h += `<circle cx="${r2(t.x)}" cy="${r2(t.y)}" r="${r2(4.5 + HALO)}"/>`; continue; }
     h += `<path d="${cmdsToD(tensorCmds(t))}" stroke-width="${r2(t.sw + 2 * HALO)}"/>`;
   }
   let bh = ''; // a selected box's halo goes under the boxes (#boxHalo), behind its dashed edge
@@ -286,54 +285,17 @@ function patchInner(el, html) {
   patchScratch.innerHTML = '';
 }
 
-/* sliding a leg: the whole leg moves with the pointer, in any direction; its ends slide along the
-   tensor edges and the part in between keeps its shape. Works on aim points kept inside the shapes. */
-function aimForSlide(t, ao, toward) { // an aim point inside the shape that gives the same edge point
-  if (isAnchor(t) || (!ao[0] && !ao[1]) || outlineDepth(t, [t.x + ao[0], t.y + ao[1]]) > 0.5) return ao.slice();
-  const p = attachPoint(t, ao, toward), d = norm([toward[0] - p[0], toward[1] - p[1]]);
-  const aim = [p[0] - d[0] * 4 - t.x, p[1] - d[1] * 4 - t.y];
-  return outlineDepth(t, [t.x + aim[0], t.y + aim[1]]) > 0.5 ? aim : ao.slice();
-}
-function startSlide(l) {
-  const r = legAims(l);
-  const base = { aoA: aimForSlide(r.A, l.aoA, r.ta), aoB: r.B ? aimForSlide(r.B, l.aoB, r.tb) : l.aoB.slice() };
-  const need = [];
-  const keepIn = (t, ao) => { if (!isAnchor(t)) need.push({ t, ao, min: Math.min(3, outlineDepth(t, [t.x + ao[0], t.y + ao[1]])) - 1e-6 }); };
-  keepIn(r.A, base.aoA);
-  if (r.B) keepIn(r.B, base.aoB);
-  return { mode: 'slide', base, need, fixA: isAnchor(r.A), fixB: !!r.B && isAnchor(r.B), orig: { aoA: l.aoA.slice(), aoB: l.aoB.slice() } };
-}
-const slideOk = (d, v) => d.need.every(e => outlineDepth(e.t, [e.t.x + e.ao[0] + v[0], e.t.y + e.ao[1] + v[1]]) >= e.min);
-function slideFurthest(d, from, step) { // as far along step as the ends stay on their tensors
-  const at = f => [from[0] + step[0] * f, from[1] + step[1] * f];
-  if (slideOk(d, at(1))) return at(1);
-  let lo = 0, hi = 1;
-  for (let i = 0; i < 14; i++) { const mid = (lo + hi) / 2; if (slideOk(d, at(mid))) lo = mid; else hi = mid; }
-  return at(lo);
-}
-function dragSlide(d, m, snap) {
-  let want = [m[0] - d.start[0], m[1] - d.start[1]];
-  if (snap) { // whole half-lanes, so slid legs line up with levelled ones
-    const a = d.base.aoA, st = LANE_GAP / 2;
-    want = [Math.round((a[0] + want[0]) / st) * st - a[0], Math.round((a[1] + want[1]) / st) * st - a[1]];
-  }
-  let v = [0, 0];
-  for (let i = 0; i < 3; i++) { // stopped by an edge: keep sliding along it
-    v = slideFurthest(d, v, [want[0] - v[0], want[1] - v[1]]);
-    v = slideFurthest(d, v, [want[0] - v[0], 0]);
-    v = slideFurthest(d, v, [0, want[1] - v[1]]);
-  }
-  const l = legById(d.id), move = ao => { const w = [ao[0] + v[0], ao[1] + v[1]]; return Math.hypot(w[0], w[1]) < 1e-6 ? [0, 0] : w; };
-  l.aoA = d.fixA ? d.orig.aoA.slice() : move(d.base.aoA);
-  if (l.b) l.aoB = d.fixB ? d.orig.aoB.slice() : move(d.base.aoB);
-}
-
 /* a leg label goes along its leg and away from it, up to LEG_LABEL_MAX_OFF either side */
 function dragLabel(d, m) {
   setLegLabelAt(legById(d.id), [m[0] + d.grab[0], m[1] + d.grab[1]]);
 }
-/* the box of a leg label as drawn (an estimate before it is) */
-
+/* a tensor's label, inside its tensor; snapping: level with, above or (forgotten: automatic again) on the shape's middle */
+function dragTensorLabel(d, m, snap) {
+  const t = tensorById(d.id), p = [m[0] + d.grab[0], m[1] + d.grab[1]];
+  delete t.label.at;
+  const c = tensorLabelPos(t), on = [0, 1].map(i => snap && Math.abs(p[i] - c[i]) < SNAP_PX / view.k);
+  if (!on[0] || !on[1]) setTensorLabelAt(t, p.map((v, i) => (on[i] ? c[i] : v)));
+}
 /* a QR / SVD label goes along its cut and away from it, like a leg label */
 function dragLineLabel(d, m) {
   const w = lineById(d.id), p = [m[0] + d.grab[0], m[1] + d.grab[1]], g = lineGeom(w);
@@ -421,10 +383,10 @@ function finishDrawn(pts, kind, size) {
 
 /* three handles on a selected leg: where it leaves each tensor (or its free end) and its middle; in Handles mode
    (legHandleMode, the Handles button) also curve handles: one out of each end, two through the middle; all smaller on a short leg, for room */
-const LEG_HANDLE_PX = 4; // radius on screen: small, so a selected network can be dragged between them
+const LEG_HANDLE_PX = 5.5; // radius on screen: easy to grab, but small enough that a selected network can be dragged between them
 let legHandleMode = false;
 function legHandlesSVG(l, g) {
-  const A = tensorById(l.a), B = l.b ? tensorById(l.b) : null, mid = geomAt(g, 0.5).p;
+  const mid = geomAt(g, 0.5).p;
   const room = (Math.hypot(mid[0] - g.p0[0], mid[1] - g.p0[1]) + Math.hypot(mid[0] - g.p1[0], mid[1] - g.p1[1])) * view.k;
   const r = (legHandleMode ? Math.max(3, Math.min(LEG_HANDLE_PX, room / 11)) : LEG_HANDLE_PX) / view.k;
   const dot = (p, lh, cls = '') => `<circle class="leghandle${cls}" data-lh="${lh}" data-lid="${l.id}" cx="${r2(p[0])}" cy="${r2(p[1])}" r="${r2(r)}"/>`;
@@ -434,9 +396,7 @@ function legHandlesSVG(l, g) {
     s += line(g.p0, ka) + line(g.p1, kb) + line(ma, mb) + dot(ka, 'ka', ' hk') + dot(kb, 'kb', ' hk') + dot(ma, 'ma', ' hk') + dot(mb, 'mb', ' hk');
   }
   s += dot(mid, 'mid', ' mid');
-  if (!isAnchor(A)) s += dot(g.p0, 'a', ' edge');
-  if (B) { if (!isAnchor(B)) s += dot(g.p1, 'b', ' edge'); }
-  else s += dot(g.p1, 'end', ' endhandle');
+  s += dot(g.p0, 'a', ' edge') + (l.b ? dot(g.p1, 'b', ' edge') : dot(g.p1, 'end', ' endhandle'));
   return s;
 }
 /* three handles on a selected free line: its ends and its middle */
@@ -457,38 +417,12 @@ function startLegHandle(el, m, screen) {
   if (kind === 'end') drag = { mode: 'end', id, start: m, screen, orig: l.end.slice(), moved: false };
   else if (kind === 'mid') { // the middle moves freely (see 'bend'): from the handles the leg has now
     const g = legGeom(l);
-    drag = { mode: 'bend', id, start: m, screen, moved: false, k: legHandlePoints(g).map(p => p.slice()), mid0: geomAt(g, 0.5).p };
+    drag = { mode: 'bend', id, start: m, screen, moved: false, k: legHandlePoints(g).map(p => p.slice()), mid0: geomAt(g, 0.5).p, limit: middleLimit(g) };
   }
   else if (kind.length === 2) drag = { mode: 'legk', id, side: kind[1], middle: kind[0] === 'm', start: m, screen, moved: false }; // ka, kb, ma, mb
-  else drag = { mode: 'attach', id, side: kind, start: m, screen, moved: false, free: l.b ? null : legAims(l).q1 };
+  else drag = { mode: 'attach', id, side: kind, start: m, screen, moved: false };
   svgEl.classList.add('grabbing');
 }
-/* slide a leg's end around the tensor's edge; near the automatic spot it lets go and follows the tensors again */
-function dragAttach(d, m, snap) {
-  const l = legById(d.id), t = tensorById(d.side === 'a' ? l.a : l.b), key = d.side === 'a' ? 'aoA' : 'aoB';
-  let a = angleOf([m[0] - t.x, m[1] - t.y]);
-  // on a straight side the end goes where the pointer is along it (snapping: to the grid, in even steps all the way
-  // to its ends); on a round edge or a corner, towards the pointer from the centre (snapping: 15° steps)
-  const sd = sideAt(t, edgePoint(t, [Math.cos(a * Math.PI / 180), Math.sin(a * Math.PI / 180)]));
-  let e;
-  if (sd) {
-    const s = clamp((m[0] - sd.p[0]) * sd.u[0] + (m[1] - sd.p[1]) * sd.u[1], 0, sd.len);
-    e = snap ? snapOnSide(t, sd, s) : [sd.p[0] + sd.u[0] * s, sd.p[1] + sd.u[1] * s];
-  } else {
-    if (snap) a = (t.rot || 0) + Math.round((a - (t.rot || 0)) / 15) * 15;
-    e = edgePoint(t, [Math.cos(a * Math.PI / 180), Math.sin(a * Math.PI / 180)]);
-    if (snap && sideAt(t, e)) { // the 15° step would jump off this corner: the side nearest the pointer
-      const q = nearestSide(t, m);
-      e = snapOnSide(t, q, q.s);
-    }
-  }
-  const r = legAims(l);
-  const toward = (r.c || r.tan) ? (d.side === 'a' ? r.ta : r.tb) : d.free || (d.side === 'a' ? r.q1 : r.q0);
-  const auto = attachPoint(t, [0, 0], toward);
-  l[key] = Math.hypot(e[0] - auto[0], e[1] - auto[1]) < 4 ? [0, 0] : [e[0] - t.x, e[1] - t.y];
-  if (d.free) l.end = [d.free[0] - t.x - l.aoA[0], d.free[1] - t.y - l.aoA[1]]; // the free end stays put
-}
-
 /* ---------- selection box: resize handles on the frame, rotation just outside the corners ---------- */
 const HANDLES = { nw: [-1, -1], n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0] };
 const HANDLE_PX = 8;   // handle side on screen
@@ -580,11 +514,10 @@ function applyScale(d, k) {
   const f = p => { const l = frameLocal(F, p); return frameWorld(F, A[0] + sx * (l[0] - A[0]), A[1] + sy * (l[1] - A[1])); };
   if (F.legsOnly) { reshapeLegs(d, f); return; }
   const g = Math.sqrt(sx * sy);
-  const maps = new Map(); // tensor id -> how its attach points stretch
+  const maps = new Map(); // tensor id -> how the directions of its legs stretch
   for (const o of d.orig.tensors) {
     const t = tensorById(o.id);
     [t.x, t.y] = f([o.x, o.y]);
-    if (isAnchor(t)) { maps.set(t.id, v => v); continue; }
     const rel = ((((o.rot || 0) - F.ang) % 180) + 180) % 180;
     let fw = g, fh = g; // turned against the box: keep its proportions
     if (rel < 0.5 || rel > 179.5) { fw = sx; fh = sy; } else if (Math.abs(rel - 90) < 0.5) { fw = sy; fh = sx; }
@@ -595,22 +528,16 @@ function applyScale(d, k) {
       const p = (v[0] * u1[0] + v[1] * u1[1]) * fw, q = (v[0] * u2[0] + v[1] * u2[1]) * fh;
       return [u1[0] * p + u2[0] * q, u1[1] * p + u2[1] * q];
     });
+    settleEnds(t);
   }
   for (const o of d.orig.legs) {
     const l = legById(o.id), ma = maps.get(l.a), mb = l.b ? maps.get(l.b) : null;
-    if (ma) l.aoA = ma(o.aoA);
-    if (mb) l.aoB = mb(o.aoB);
-    if (ma && mb) l.bend = o.bend * g;
     const m1 = l.b ? mb : ma; // an open leg's free end goes with its tensor
     if (o.tan) l.tan = [ma ? norm(ma(o.tan[0])) : o.tan[0].slice(), m1 ? norm(m1(o.tan[1])) : o.tan[1].slice()];
     if (o.hk && (ma || mb)) l.hk = o.hk.map(h => h * g);
     if (o.mid && (ma || mb)) l.mid = o.mid.map(v => [v[0] * g, v[1] * g]);
-    if (d.free.has(l.id)) {
-      const A2 = tensorById(l.a), p = f(d.free.get(l.id));
-      l.end = [p[0] - A2.x - l.aoA[0], p[1] - A2.y - l.aoA[1]];
-    }
+    if (d.free.has(l.id)) freeEndAt(l, f(d.free.get(l.id)));
   }
-  keepOpenLegLengths(d.lens);
   const ts = k.corner ? g : k.axis === 'x' ? sx : sy;
   for (const o of d.orig.texts) {
     const x = textById(o.id);
@@ -619,71 +546,6 @@ function applyScale(d, k) {
   }
   for (const o of d.orig.boxes) boxById(o.id).pts = o.pts.map(f);
   for (const o of d.orig.lines) { const w = lineById(o.id); w.p0 = f(o.p0); w.p1 = f(o.p1); w.bend = Math.round(o.bend * g * 100) / 100; }
-}
-
-/* ---------- smart snapping (js/layout/snap.js) in the drags ---------- */
-const SNAP_PX = 6; // on screen: how near something must be to line up with it
-/* what the drag can line up: the lines of what it moves (ids) as they were at its start, and of the rest in view */
-function dragLines(moving) {
-  if (!drag.lines) {
-    const r = svgEl.getBoundingClientRect(), x0 = -view.x / view.k, y0 = -view.y / view.k;
-    const area = { x0, y0, x1: x0 + r.width / view.k, y1: y0 + r.height / view.k };
-    drag.lines = { moving, mine: snapLines(moving, true), theirs: snapLines(moving, false, area) };
-  }
-  return drag.lines;
-}
-/* the end p of line or leg id lined up with the lines of these kinds (and the extra ones), else at gridP */
-function snapPoint(p, id, kinds, gridP, extra = [[], []]) {
-  const theirs = dragLines(new Set([id])).theirs.map((T, i) => T.concat(extra[i]));
-  const linesAt = q => kinds.map(k => pointLines(q, [k, k])).reduce((a, b) => a.map((v, i) => v.concat(b[i])), [[], []]);
-  const mine = linesAt(p);
-  const q = p.map((v, i) => { const s = snapShift(mine[i], theirs[i], 0, SNAP_PX / view.k); return s === null ? gridP[i] : v + s; });
-  drag.guides = { lines: snapGuides(linesAt(q), theirs), steps: [[], []] };
-  return q;
-}
-/* the free end p of open leg id, snapped to the grid and / or to other objects */
-function snapLegEnd(p, id, grid, near) {
-  const gridP = grid ? snapEnd(p) : p;
-  return near ? snapPoint(p, id, ['mid', 'end'], gridP) : gridP;
-}
-/* where the box handle (from h0, now at p; factors k) goes to line the resized selection up with other objects, else
-   gridP; uniform: one factor for both axes */
-function snapHandle(L, h0, p, k, F, uniform, gridP) {
-  const A = frameWorld(F, k.A[0], k.A[1]), reach = [h0[0] - A[0], h0[1] - A[1]], pull = SNAP_PX / view.k;
-  const side = reach.map(v => (Math.abs(v) < 0.5 ? 0 : Math.sign(v)));
-  if (uniform) {
-    const len = Math.hypot(reach[0], reach[1]);
-    const s = pickSnap([0, 1].flatMap(i => stretchSnaps(L.mine[i], L.theirs[i], A[i], side[i], len).map(c => ({ ...c, key: i + c.key }))), k.sx * len, pull);
-    return s === null ? gridP : A.map((v, i) => v + reach[i] * s / len);
-  }
-  return p.map((v, i) => {
-    if (!side[i]) return v;
-    const s = pickSnap(stretchSnaps(L.mine[i], L.theirs[i], A[i], side[i], Math.abs(reach[i])), (v - A[i]) * side[i], pull);
-    return s === null ? gridP[i] : A[i] + side[i] * s;
-  });
-}
-/* the guides of a resize, along the axes it changes: what is lined up, or the rows at equal steps when they are and not
-   even two of their centres line up */
-function stretchGuides(L, h0, F, k) {
-  const A = frameWorld(F, k.A[0], k.A[1]), mine = snapLines(L.moving, true), out = { lines: [[], []], steps: [[], []] };
-  snapGuides(mine, L.theirs).forEach((g, i) => {
-    if (k.sx !== k.sy && Math.abs(h0[i] - A[i]) < 0.5) return; // this axis stays as it is
-    if (g.length < 2 || g[0].edge) out.steps[i] = equalSteps(mine[i], L.theirs[i]);
-    if (!out.steps[i].length) out.lines[i] = g;
-  });
-  return out;
-}
-/* guides: thin lines through what is lined up, a little past it; rows at equal steps as a line with a tick at each */
-function guidesSVG({ lines, steps }) {
-  const past = 8 / view.k, at = (i, v, o) => (i ? `${r2(o)} ${r2(v)}` : `${r2(v)} ${r2(o)}`);
-  const seg = (i, v, lo, hi) => `M${at(i, v, lo)}L${at(i, v, hi)}`;
-  let d = '';
-  lines.forEach((gs, i) => gs.forEach(g => { d += seg(i, g.v, g.lo - past, g.hi + past); }));
-  steps.forEach((rows, i) => rows.forEach(q => {
-    d += seg(1 - i, q.at, q.v, q.v + q.n * q.step);
-    for (let j = 0; j <= q.n; j++) d += seg(i, q.v + j * q.step, q.at - past, q.at + past);
-  }));
-  return d && `<path class="guide" d="${d}"/>`;
 }
 
 /* ---------- hit helpers ---------- */
@@ -695,7 +557,7 @@ function tensorAt(m, exclude) {
   for (let i = state.tensors.length - 1; i >= 0; i--) {
     const t = state.tensors[i];
     if (t.id === exclude) continue;
-    if (isAnchor(t) ? Math.hypot(m[0] - t.x, m[1] - t.y) <= Math.max(t.w, t.h) / 2 + 8 : flattenCmds(tensorCmds(t)).some(p => pointInPoly(m, p) || p.some((q, j) => segDist(m, q, p[(j + 1) % p.length]) <= t.sw / 2 + 4))) return t; // the real outline + 4 pt
+    if (flattenCmds(tensorCmds(t)).some(p => pointInPoly(m, p) || p.some((q, j) => segDist(m, q, p[(j + 1) % p.length]) <= t.sw / 2 + 4))) return t; // the real outline + 4 pt
   }
   return null;
 }
@@ -769,6 +631,15 @@ function onDown(e) {
     return;
   }
 
+  if (role === 'tlabel' && !add && !(sel.has(id) && sel.size > 1)) { // slid inside its tensor, like a leg label (a selected group moves)
+    sel.clear(); sel.add(id);
+    const lp = tensorLabelPos(tensorById(id));
+    drag = { mode: 'tlabel', id, start: m, screen, grab: [lp[0] - m[0], lp[1] - m[1]], moved: false };
+    svgEl.classList.add('grabbing');
+    renderOverlay(); renderPanel();
+    return;
+  }
+
   // tensors (incl. their labels), free texts, legs
   const objId = id;
   let collapseOnUp = false;
@@ -827,7 +698,7 @@ function onMove(e) {
       // inside, so an area drawn inside a box picks tensors without the box); legs as soon as one of their three
       // handles (either end or the middle) is inside
       for (const t of state.tensors) {
-        if (isAnchor(t) ? inside([t.x, t.y]) : flattenCmds(tensorCmds(t)).some(p => polyTouchesRect(p, R, true))) sel.add(t.id);
+        if (flattenCmds(tensorCmds(t)).some(p => polyTouchesRect(p, R, true))) sel.add(t.id);
       }
       for (const x of state.texts) if (inside([x.x, x.y])) sel.add(x.id);
       for (const b of state.boxes) if (b.pts.length && flattenCmds(boxCmds(b)).some(p => polyTouchesRect(p, R, false))) sel.add(b.id);
@@ -842,8 +713,13 @@ function onMove(e) {
       // lined up with other objects, or else moved by whole snap steps of the grid: an object on a snap point lands on
       // one, and one off them (e.g. a resized rectangle, whose centre is off) slides exactly sideways or up and down,
       // keeping its place on the other axis
-      const L = near ? dragLines(new Set(drag.orig.keys())) : null;
-      [dx, dy] = [dx, dy].map((d, i) => (L && d ? snapShift(L.mine[i], L.theirs[i], d, SNAP_PX / view.k) : null) ?? (snap ? snapV(d) : d));
+      const L = near ? dragLines(new Set(drag.orig.keys())) : null, pull = SNAP_PX / view.k;
+      const lined = (d, i) => (L && d ? snapShift(L.mine[i], L.theirs[i], d, pull) : null);
+      [dx, dy] = [dx, dy].map((d, i) => lined(d, i) ?? (snap ? snapV(d) : d));
+      const [[id0, c0]] = drag.orig; // a tensor on its own: first of all its centre on a leg it is dragged over, lined up along that
+      const lineUp = q => q.map((v, i) => { const s = lined(v - c0[i], i); return s === null ? null : c0[i] + s; });
+      const on = near && !e.shiftKey && drag.orig.size === 1 && kindOf(id0) === 'tensor' && snapOnLeg([c0[0] + m[0] - drag.start[0], c0[1] + m[1] - drag.start[1]], id0, pull, lineUp);
+      if (on) [dx, dy] = [dx, dy].map((d, i) => (on[i] === null ? d : on[i] - c0[i]));
       for (const [id, p] of drag.orig) {
         if (kindOf(id) === 'box') { const b = boxById(id); if (b) b.pts = p.map(q => [q[0] + dx, q[1] + dy]); continue; }
         if (kindOf(id) === 'line') { const w = lineById(id); if (w) [w.p0, w.p1] = p.map(q => [q[0] + dx, q[1] + dy]); continue; }
@@ -869,7 +745,7 @@ function onMove(e) {
       renderCanvas();
       return;
     case 'attach':
-      dragAttach(drag, m, snap);
+      dragAttach(drag, m, snap, near);
       renderCanvas();
       return;
     case 'legk': { // a curve handle (Handles mode) goes where the pointer is (snapped); the leg's middle stays
@@ -880,28 +756,25 @@ function onMove(e) {
     }
     case 'draw': drawTo(m, true); return;
     case 'slide':
-      dragSlide(drag, m, snap);
+      dragSlide(drag, m, snap, near);
       renderCanvas();
       return;
     case 'bend': {
       // the middle goes anywhere (snapped), the leg's shape as it was when the drag began reshaped from there
       const l = legById(drag.id);
-      if (!drag.pinned) pinLegEnds(l); // the ends stay where they are on their tensors' edges
-      drag.pinned = true;
       let want = [drag.mid0[0] + m[0] - drag.start[0], drag.mid0[1] + m[1] - drag.start[1]];
-      if (snap) want = [snapV(want[0]), snapV(want[1])];
-      legMiddleTo(l, want, drag.k, drag.mid0);
+      const g = legGeom(l), gridP = snap ? want.map(snapV) : want;
+      want = near ? snapLegDot(want, l.id, [g.p0, g.p1], gridP, true) : gridP;
+      const to = drag.limit(want);
+      if (Math.hypot(to[0] - want[0], to[1] - want[1]) > SNAP_SAME) drag.guides = null; // held back: not lined up
+      legMiddleTo(l, to, drag.k, drag.mid0);
       renderCanvas();
       return;
     }
     case 'end': {
       const l = legById(drag.id);
-      let end = [drag.orig[0] + m[0] - drag.start[0], drag.orig[1] + m[1] - drag.start[1]];
-      if (snap || near) {
-        const A = tensorById(l.a), base = [A.x + l.aoA[0], A.y + l.aoA[1]];
-        const p = snapLegEnd([base[0] + end[0], base[1] + end[1]], l.id, snap, near);
-        end = [p[0] - base[0], p[1] - base[1]];
-      }
+      const base = legEnds(l).p0, want = base.map((v, i) => v + drag.orig[i] + m[i] - drag.start[i]);
+      const p = snapLegEnd(want, l.id, tensorById(l.a), base, snap, near, e.shiftKey && { own: drag.orig }), end = [p[0] - base[0], p[1] - base[1]];
       if (Math.hypot(end[0], end[1]) < 4) return;
       l.end = end;
       const over = tensorAt(m, l.a);
@@ -914,6 +787,11 @@ function onMove(e) {
       renderCanvas();
       return;
     }
+    case 'tlabel': {
+      dragTensorLabel(drag, m, snap || near);
+      renderCanvas();
+      return;
+    }
     case 'wlabel': {
       dragLineLabel(drag, m);
       renderCanvas();
@@ -922,8 +800,9 @@ function onMove(e) {
     case 'placeleg': { // after a right-click: the new leg's free end follows the pointer, no button held
       const t = tensorById(drag.tid), l = legById(drag.legId);
       if (!t || !l) { drag = null; svgEl.classList.remove('grabbing', 'dropok'); return; }
-      const p = snapLegEnd(m, l.id, snap, near), v = [p[0] - t.x - l.aoA[0], p[1] - t.y - l.aoA[1]];
-      if (outlineDepth(t, m) < -4) l.end = v; // not back into its tensor
+      // a new leg swings about the tensor's centre; one that was there stays at its spot on the edge
+      const from = drag.orig ? legEnds(l).p0 : [t.x, t.y], p = snapLegEnd(m, l.id, t, from, snap, near, e.shiftKey && { own: drag.orig && drag.own });
+      if (outlineDepth(t, m) < -4) { if (drag.orig) freeEndAt(l, p); else swingLeg(l, from, p); } // not back into its tensor
       else drag.guides = null;
       svgEl.classList.toggle('dropok', !!tensorAt(m, t.id));
       renderCanvas();
@@ -934,19 +813,19 @@ function onMove(e) {
       const t = tensorById(drag.tid);
       if (!t) return;
       // it runs from where the tensor was pressed (a straight-sided one; a round one from its centre) to the pointer
-      if (!drag.ao) {
+      if (!drag.from) {
         const s = snap ? [snapV(drag.start[0]), snapV(drag.start[1])] : drag.start;
-        const at = !tensorSides(t).length ? null : [s, drag.start].find(q => outlineDepth(t, q) >= 1);
-        drag.ao = at ? [at[0] - t.x, at[1] - t.y] : [0, 0];
+        drag.from = tensorSides(t).length && [s, drag.start].find(q => outlineDepth(t, q) >= 1) || [t.x, t.y];
       }
-      const p = snapLegEnd(m, drag.legId, snap, near), v = [p[0] - t.x - drag.ao[0], p[1] - t.y - drag.ao[1]];
+      const p = snapLegEnd(m, drag.legId, t, drag.from, snap, near, e.shiftKey && {});
       if (!drag.legId) {
         if (outlineDepth(t, m) > -4) return; // still on (or just outside) its tensor
-        const l = addOpenLeg(t.id, norm(v), { len: Math.max(4, Math.hypot(v[0], v[1])), aoA: drag.ao.slice() });
+        const l = addOpenLeg(t.id, [p[0] - drag.from[0], p[1] - drag.from[1]]);
         drag.legId = l.id;
         sel.clear(); sel.add(l.id);
         svgEl.classList.add('grabbing');
-      } else if (Math.hypot(v[0], v[1]) >= 4) legById(drag.legId).end = v;
+      }
+      swingLeg(legById(drag.legId), drag.from, p);
       svgEl.classList.toggle('dropok', !!tensorAt(m, t.id));
       renderCanvas(); renderPanel();
       return;
@@ -994,7 +873,7 @@ function onUp(e) {
     const l = legById(d.id);
     const over = l && tensorAt(m, l.a);
     if (over) {
-      const n = contractViaLeg(l.id, over.id);
+      const n = contractViaLeg(l.id, over.id, d.orig); // the way it pointed before the drag
       sel.clear(); if (n) sel.add(n.id);
       toast('Leg contracted');
     }
@@ -1004,15 +883,15 @@ function onUp(e) {
     if (l) {
       // dropped on another tensor: a link to it; anywhere else: an open leg ending there
       const over = tensorAt(m, d.tid);
-      const n = over ? contractViaLeg(l.id, over.id) : null;
+      const n = over ? contractViaLeg(l.id, over.id, null, d.from) : null;
       sel.clear(); sel.add(n ? n.id : l.id);
       if (n) toast('Leg contracted');
-    } else if (t && !isAnchor(t)) {
+    } else if (t) {
       // a plain right-click: a leg of the usual length, pointing to where the tensor was clicked, that then
       // hangs on the pointer (no button held) until the next click drops it (finishPlaceLeg); Escape takes it back
       const v = [m[0] - t.x, m[1] - t.y], o = addOpenLeg(t.id, Math.hypot(v[0], v[1]) < 2 ? 'n' : norm(v));
       sel.clear(); sel.add(o.id);
-      drag = { mode: 'placeleg', tid: t.id, legId: o.id, screen: [e.clientX, e.clientY], moved: true };
+      drag = { mode: 'placeleg', tid: t.id, legId: o.id, screen: [e.clientX, e.clientY], moved: true, from: [t.x, t.y] };
       svgEl.classList.add('grabbing');
     }
   }
@@ -1036,10 +915,11 @@ function rightClickLeg(id, m, e) {
     toast('Link cut');
     return;
   }
-  const orig = deepClone(l);
+  // from: where the link comes from in the tensor it stays on, for a new link from there
+  const orig = deepClone(l), from = l.b ? aimPoint(l, zone === 'a' ? 'b' : 'a') : null;
   if (l.b) detachLegEnd(id, zone);
   sel.clear(); sel.add(id);
-  drag = { mode: 'placeleg', tid: l.a, legId: id, screen: [e.clientX, e.clientY], moved: true, orig };
+  drag = { mode: 'placeleg', tid: l.a, legId: id, screen: [e.clientX, e.clientY], moved: true, orig, from, own: l.end.slice() };
   svgEl.classList.add('grabbing');
   refreshAll();
 }
@@ -1051,7 +931,7 @@ function finishPlaceLeg(m) {
   svgEl.classList.remove('grabbing', 'dropok');
   const l = legById(d.legId);
   if (l) {
-    const over = m && tensorAt(m, d.tid), n = over ? contractViaLeg(l.id, over.id) : null;
+    const over = m && tensorAt(m, d.tid), n = over ? contractViaLeg(l.id, over.id, d.orig && !d.orig.b ? d.orig.end : null, d.from) : null;
     sel.clear(); sel.add(n ? n.id : l.id);
     if (n) toast('Leg contracted');
     commit();
@@ -1149,7 +1029,7 @@ function inplaceObj(d) {
 /* where the text sits and how it is set (as the scene draws it; also while it is empty) */
 function inplaceItem(d) {
   if (d.role === 'text') return textItem(textById(d.id));
-  const o = inplaceObj(d), p = d.role === 'llabel' ? legLabelPos(legById(d.id)) : [tensorById(d.id).x, tensorById(d.id).y];
+  const o = inplaceObj(d), p = d.role === 'llabel' ? legLabelPos(legById(d.id)) : tensorLabelPos(tensorById(d.id));
   return { role: d.role, x: p[0], y: p[1], size: o.size, color: o.color, italic: o.italic, font: o.font, rot: 0 };
 }
 function startInplace(id, role, m) {

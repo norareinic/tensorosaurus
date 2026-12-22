@@ -23,8 +23,8 @@ function polyDist(p, poly) {
 }
 const polyArea = pts => pts.reduce((s, p, i) => { const q = pts[(i + 1) % pts.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
 const bbOf = pts => { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
-/* half the smaller side of a tensor, edge line included (0 for anchor points) */
-const tensorHalf = t => isAnchor(t) ? 0 : Math.min(t.w, t.h) / 2 + (t.sw || 0) / 2;
+/* half the smaller side of a tensor, edge line included */
+const tensorHalf = t => Math.min(t.w, t.h) / 2 + (t.sw || 0) / 2;
 /* a tensor's outline in the world, edge line included */
 function outlinePoly(t, extra = 0) {
   const g = (t.sw || 0) / 2 + extra, poly = [];
@@ -37,7 +37,6 @@ function fitParts(ts, oldPts = null, lines = [], loops = new Set()) {
   const parts = [], ids = new Set(ts.map(t => t.id));
   const band = (line, r) => parts.push({ bb: bbOf(line), off: r, f: p => lineDist(p, line) - r });
   for (const t of ts) {
-    if (isAnchor(t)) { band([[t.x, t.y], [t.x, t.y]], BOX_PAD); continue; }
     const poly = outlinePoly(t);
     parts.push({ bb: bbOf(poly), off: BOX_PAD, solid: true, f: p => polyDist(p, poly) - BOX_PAD });
   }
@@ -131,7 +130,7 @@ function traceGrid(v, nx, ny, x0, y0, h) {
 function fitOutline(ts, oldPts = null, keepOut = [], lines = [], loops = new Set()) {
   const parts = fitParts(ts, oldPts, lines, loops), ids = new Set(ts.map(t => t.id));
   const out = state.tensors.filter(t => !ids.has(t.id) && !(oldPts && pointInPoly([t.x, t.y], oldPts)))
-    .map(t => ({ poly: isAnchor(t) ? null : outlinePoly(t), p: [t.x, t.y] }))
+    .map(t => ({ poly: outlinePoly(t), p: [t.x, t.y] }))
     .concat(keepOut.map(poly => ({ poly, p: poly[0] })));
   // fill bays, but never so much that a tensor left out ends up inside
   for (const R of [BOX_CLOSE, BOX_CLOSE / 2, 0]) {
@@ -167,13 +166,13 @@ function traceOutline(parts, out, R) {
   }
   // room around the tensors left out
   const lx = x0 + nx * h, ly = y0 + ny * h;
-  for (const { poly, p: c } of out) {
-    const bb = poly ? bbOf(poly) : [c[0], c[1], c[0], c[1]], reach = BOX_CARVE + 12;
+  for (const { poly } of out) {
+    const bb = bbOf(poly), reach = BOX_CARVE + 12;
     if (bb[2] + reach < x0 || bb[0] - reach > lx || bb[3] + reach < y0 || bb[1] - reach > ly) continue;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const p = P(i, j);
       if (p[0] < bb[0] - reach || p[0] > bb[2] + reach || p[1] < bb[1] - reach || p[1] > bb[3] + reach) continue;
-      const d = poly ? polyDist(p, poly) : Math.hypot(p[0] - c[0], p[1] - c[1]);
+      const d = polyDist(p, poly);
       const k = j * nx + i;
       shut[k] = fix(-sminK(-shut[k], -(BOX_CARVE - d), 8)); // smooth max: keep out of the room
     }

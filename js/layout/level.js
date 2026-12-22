@@ -51,7 +51,6 @@ const angleOf = v => Math.atan2(v[1], v[0]) * 180 / Math.PI;
    no leg to elsewhere leaves it */
 const TRIANGLES = { triangle: { flat: [2], tip: 0 }, corner: { flat: [1, 2], tip: 1 } }; // their flat sides; the side before the tip
 function emitters(t, to) {
-  if (isAnchor(t)) return [];
   const sides = tensorSides(t), centre = { kind: 'round', c: [t.x, t.y] }, tri = TRIANGLES[t.shape];
   if (!sides.length) return [centre];
   const out = sides.map(sd => ({ kind: 'side', sd }));
@@ -138,9 +137,8 @@ function levelLinksSquare(a, b, ls, moving, from) {
   const fixed = linksBetween(a.id, b.id).filter(l => !moving.has(l.id) && !isLoop(l)).map(off);
   const lanes = pickLanes(ls.map(off), fixed);
   ls.forEach((l, i) => {
-    const [ao, bo] = best.place(lanes[i]);
-    l.aoA = (l.a === a.id ? ao : bo).slice(); l.aoB = (l.a === a.id ? bo : ao).slice();
-    clearCurve(l);
+    const [ao, bo] = best.place(lanes[i]), qa = [a.x + ao[0], a.y + ao[1]], qb = [b.x + bo[0], b.y + bo[1]];
+    if (l.a === a.id) aimLink(l, qa, qb); else aimLink(l, qb, qa);
   });
   return true;
 }
@@ -165,8 +163,8 @@ function levelLinks(ids, from) {
     const fixed = linksBetween(a.id, b.id).filter(l => !set.has(l.id)).map(off);
     const lanes = pickLanes(ls.map(off), fixed);
     ls.forEach((l, i) => {
-      const o = lanes[i], v = Math.abs(o) < 1e-9 ? [0, 0] : [n[0] * o, n[1] * o];
-      l.aoA = v.slice(); l.aoB = v.slice(); clearCurve(l);
+      const at = id => { const t = tensorById(id); return [t.x + n[0] * lanes[i], t.y + n[1] * lanes[i]]; };
+      aimLink(l, at(l.a), at(l.b));
     });
   }
 }
@@ -200,22 +198,18 @@ function levelOpenLegs(ids, sideOf = null) {
   for (const [tid, ls] of byT) {
     const t = tensorById(tid), rot = t.rot || 0;
     const slot = a => ((Math.round((a - rot) / 45) % 8) + 8) % 8;
-    const linkSlots = new Set();
-    for (const l of state.legs) {
-      if (!l.b || (l.a !== tid && l.b !== tid)) continue;
-      const r = legAims(l); if (!r) continue;
-      for (const other of isLoop(l) ? [r.ta, r.tb] : [l.a === tid ? r.ta : r.tb]) linkSlots.add(slot(angleOf([other[0] - t.x, other[1] - t.y])));
-    }
+    // the ways link q leaves t (both of a loop's), as angles from t's centre to a point further along it
+    const linkAngles = q => ['a', 'b'].filter(side => q[side] === tid).map(side => {
+      const g = legGeom(q), [p, to] = side === 'a' ? [g.p0, g.p1] : [g.p1, g.p0], d = endDir(q, side, g), far = q.tan ? [p[0] + d[0] * 100, p[1] + d[1] * 100] : to;
+      return angleOf([far[0] - t.x, far[1] - t.y]);
+    });
+    const links = state.legs.filter(q => q.b && (q.a === tid || q.b === tid)), linkSlots = new Set(links.flatMap(linkAngles).map(slot));
     const fixedOpen = state.legs.filter(l => !l.b && l.a === tid && !set.has(l.id));
     const groups = new Map();
     // every other leg's direction out of this tensor: a leg from the centre with none of them near keeps its angle
-    const dirs = [];
-    for (const q of state.legs) {
-      if (q.a !== tid && q.b !== tid) continue;
-      if (!q.b) { dirs.push({ id: q.id, a: angleOf(q.end) }); continue; }
-      const r = legAims(q); if (!r) continue;
-      for (const other of isLoop(q) ? [r.ta, r.tb] : [q.a === tid ? r.ta : r.tb]) dirs.push({ id: q.id, a: angleOf([other[0] - t.x, other[1] - t.y]) });
-    }
+    const dirs = state.legs.filter(q => !q.b && q.a === tid).map(q => ({ id: q.id, a: angleOf(q.end) }))
+      .concat(links.flatMap(q => linkAngles(q).map(a => ({ id: q.id, a }))));
+    const fromCentre = l => { const { p0 } = legEnds(l), d = norm(l.end); return Math.abs((p0[0] - t.x) * d[1] - (p0[1] - t.y) * d[0]) < AT_CENTRE; };
     const alone = l => {
       const a = angleOf(l.end);
       return dirs.every(o => o.id === l.id || Math.abs((((o.a - a) % 360) + 540) % 360 - 180) >= 22.5);
@@ -236,9 +230,8 @@ function levelOpenLegs(ids, sideOf = null) {
       }
       // one already pointing out from the centre, with no other leg close to its direction, keeps its angle: just
       // straight, standard length (not when Contract places it by where it came from)
-      if (Math.hypot(l.aoA[0], l.aoA[1]) < 1e-6 && Math.hypot(l.end[0], l.end[1]) > 1e-6 && !(sideOf && sideOf.has(l.id)) && alone(l)) {
-        clearCurve(l);
-        l.end = newLegEnd(t, norm(l.end));
+      if (fromCentre(l) && Math.hypot(l.end[0], l.end[1]) > 1e-6 && !(sideOf && sideOf.has(l.id)) && alone(l)) {
+        placeOpenLeg(l, t, [t.x, t.y], norm(l.end));
         continue;
       }
       const a = angleOf(l.end);
@@ -256,7 +249,7 @@ function levelOpenLegs(ids, sideOf = null) {
       const off = l => { const p = legGeom(l).p1; return (p[0] - t.x) * n[0] + (p[1] - t.y) * n[1]; };
       const fixed = fixedOpen.filter(l => slot(angleOf(l.end)) === k).map(off);
       let lanes;
-      const e = isAnchor(t) ? 0 : Math.min(outlineExit(t, [t.x, t.y], n) || 0, outlineExit(t, [t.x, t.y], [-n[0], -n[1]]) || 0); // to the side of the face
+      const e = Math.min(outlineExit(t, [t.x, t.y], n) || 0, outlineExit(t, [t.x, t.y], [-n[0], -n[1]]) || 0); // to the side of the face
       if (sideOf && group.some(l => sideOf.has(l.id))) {
         // lean towards where each leg came from: up to half-way there
         const want = group.map(l => {
@@ -264,12 +257,8 @@ function levelOpenLegs(ids, sideOf = null) {
           return P ? clamp((P[0] - t.x) * n[0] + (P[1] - t.y) * n[1], -e / 2, e / 2) : 0;
         });
         lanes = nearLanes(want, fixed, Math.max(0, e - 6));
-      } else lanes = pickLanes(group.map(off), fixed, isAnchor(t) ? Infinity : Math.max(0, e - 6));
-      group.forEach((l, i) => {
-        const o = lanes[i], aim = Math.abs(o) < 1e-9 ? [0, 0] : [n[0] * o, n[1] * o];
-        l.aoA = aim; clearCurve(l);
-        l.end = newLegEnd(t, d, aim);
-      });
+      } else lanes = pickLanes(group.map(off), fixed, Math.max(0, e - 6));
+      group.forEach((l, i) => placeOpenLeg(l, t, [t.x + n[0] * lanes[i], t.y + n[1] * lanes[i]], d));
     }
     for (const [i, group] of onSides) placeOnSide(t, sides[i], group, new Set(ls.map(l => l.id)));
   }
@@ -299,14 +288,19 @@ function placeOnSide(t, sd, group, moving) {
       const s = freeLane(dir * want, taken, Math.min(0, dir * sd.len), Math.max(0, dir * sd.len));
       taken.push(s);
       const ao = sideAim(t, sd, dir * s);
-      l.aoA = ao; clearCurve(l);
-      l.end = newLegEnd(t, sd.n, ao);
+      placeOpenLeg(l, t, [t.x + ao[0], t.y + ao[1]], sd.n);
     });
+}
+/* open leg l of t as a new one: straight, from q inside t along d */
+function placeOpenLeg(l, t, q, d) {
+  const p = leaveFrom(t, q, d);
+  clearCurve(l); putEnd(l, 'a', p);
+  l.end = newLegEnd(t, d, p);
 }
 function levelLegs(ids) { levelLinks(ids); levelOpenLegs(ids); }
 /* straighten bent legs; links move into a free lane next to the straight ones already there */
 function straightenLegs(ids) {
-  const bent = ids.map(legById).filter(l => l && !isLoop(l) && (l.bend || l.tan));
+  const bent = ids.map(legById).filter(l => l && !isLoop(l) && l.tan);
   levelLinks(bent.filter(l => l.b).map(l => l.id));
   bent.filter(l => !l.b).forEach(clearCurve);
 }
@@ -339,12 +333,52 @@ function loopTan(l1, l2, dA, dB) {
   }
   return [norm([dA[0] + m[0] * w, dA[1] + m[1] * w]), norm([dB[0] + m[0] * w, dB[1] + m[1] * w])];
 }
-/* a new contraction leg is straight; next to links already between the same tensors it takes a free lane.
-   square (Connect): placed as Level does, straight out of a side it meets where it can */
-function straightLink(l, square = false) {
+const AT_CENTRE = 0.05; // a leg passing this close to its tensor's centre comes from it (a saved file rounds its end), pt
+/* the aim offset in tensor t for a leg running along direction d through c: on that line, as near the centre as is
+   deep enough inside; null when the line misses the tensor */
+function aimOnLine(t, c, d) {
+  const k = (t.x - c[0]) * d[0] + (t.y - c[1]) * d[1], q = [c[0] + d[0] * k - t.x, c[1] + d[1] * k - t.y];
+  if (Math.hypot(q[0], q[1]) < AT_CENTRE) return [0, 0];
+  for (let s = 0; s <= (t.w + t.h) / 2; s++) for (const m of s ? [s, -s] : [0]) {
+    const ao = [q[0] + d[0] * m, q[1] + d[1] * m];
+    if (outlineDepth(t, [t.x + ao[0], t.y + ao[1]]) >= 3) return ao;
+  }
+  return null;
+}
+/* a link made from an open leg that was aimed from q and ended at p stays where the leg was, straight along the
+   tensors' axis nearest its direction: through q, or, when that misses the other tensor, through p. On a link already
+   there it moves to the nearest free place (LANE_GAP away, half that when there is no room).
+   own: exactly along this direction, through q only.
+   false: no such line, or two round tensors and a leg from the centre (the centre line, as Level) */
+function linkAlongLeg(l, q, p, own = null) {
+  const A = tensorById(l.a), B = tensorById(l.b), sided = [A, B].filter(t => tensorSides(t).length);
+  if (!own && !sided.length && Math.hypot(q[0] - A.x, q[1] - A.y) < AT_CENTRE) return false;
+  const dir = norm([p[0] - q[0], p[1] - q[1]]), dot = (v, w) => v[0] * w[0] + v[1] * w[1];
+  const axes = own ? [own] : (sided.length ? sided.map(t => t.rot || 0) : [0]).flatMap(r => [0, 90, 180, 270].map(a => (a + r) * Math.PI / 180))
+    .map(a => [Math.cos(a), Math.sin(a)]).filter(d => dot(d, dir) > 0.5).sort((d, e) => dot(e, dir) - dot(d, dir));
+  const others = linksBetween(A.id, B.id).filter(o => o !== l).map(o => geomAt(legGeom(o), 0.5).p);
+  for (const d of axes) for (const c of own ? [q] : [q, p]) {
+    const n = [-d[1], d[0]], clear = o => Math.min(...others.map(m => Math.abs(dot([m[0] - c[0], m[1] - c[1]], n) - o)));
+    const at = o => {
+      const c1 = [c[0] + n[0] * o, c[1] + n[1] * o], [qa, qb] = [A, B].map(t => { const ao = aimOnLine(t, c1, d); return ao && [t.x + ao[0], t.y + ao[1]]; });
+      return qa && qb && dot([qb[0] - qa[0], qb[1] - qa[1]], d) > 0 ? [qa, qb] : null;
+    };
+    if (!at(0)) continue;
+    const st = LANE_GAP / 2, steps = Array.from({ length: Math.ceil((A.w + A.h) / st) }, (_, i) => i + 1).flatMap(i => [i * st, -i * st]);
+    const free = gap => steps.find(o => clear(o) >= gap - 1e-6 && at(o));
+    const o = clear(0) >= st - 1e-6 ? 0 : free(LANE_GAP) ?? free(st);
+    if (o === undefined) return false;
+    aimLink(l, ...at(o));
+    return true;
+  }
+  return false;
+}
+/* a new link is straight: placed as Level does (Connect), or, made from an open leg (along: where it was aimed from
+   and its free end; own: the direction it keeps), kept where that was */
+function straightLink(l, along = null, own = null) {
   if (!l) return l;
   clearCurve(l);
-  if (square || linksBetween(l.a, l.b).length > 1) levelLinks([l.id]);
+  if (!along || !linkAlongLeg(l, ...along, own)) levelLinks([l.id]);
   return avoidClash(l);
 }
 /* a straight link that would run through another tensor or along another link is bent round them:
@@ -380,20 +414,20 @@ function linkClash(l, others) {
   return { bad: hits + along, cross };
 }
 function avoidClash(l, keepOff = null) {
-  if (!l || !l.b || l.bend || l.tan) return l;
+  if (!l || !l.b || l.tan) return l;
   const others = state.legs.filter(o => o !== l).map(o => ({ o: legPoly(o), link: !!o.b || o.a === keepOff })).filter(x => x.o.length);
   if (!linkClash(l, others).bad) return l;
+  const aims = [aimPoint(l, 'a'), aimPoint(l, 'b')];
   let best = null;
   for (let k = 1; k <= 8; k++) {
     for (const s of [1, -1]) {
-      l.bend = s * k * LANE_GAP;
+      bendLink(l, s * k * LANE_GAP, aims);
       const c = linkClash(l, others);
       if (c.bad) continue;
       const score = c.cross * 2 + k; // a crossing is worth two steps of bend
-      if (!best || score < best.score) best = { bend: l.bend, score };
+      if (!best || score < best.score) best = { bend: s * k * LANE_GAP, score };
     }
     if (best && best.score <= k + 1) break; // no bigger bend can do better
   }
-  l.bend = best ? best.bend : 0;
-  return l;
+  return bendLink(l, best ? best.bend : 0, aims);
 }

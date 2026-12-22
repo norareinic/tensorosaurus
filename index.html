@@ -49,7 +49,7 @@ if (looksLikePhone()) document.documentElement.classList.add('phone');
   <div class="export">
     <span class="hlabel">EXPORT</span>
     <div class="hgroup">
-      <button id="btnCopy" class="hbtn" title="Copy a picture to the clipboard for Keynote, PowerPoint, Illustrator… (⇧-click: copy SVG code)">Copy</button>
+      <button id="btnCopy" class="hbtn" title="Copy a picture to the clipboard for Keynote, PowerPoint, Illustrator…">Copy</button>
       <button id="btnSVG" class="hbtn" title="Download SVG">SVG</button>
       <button id="btnPNG" class="hbtn" title="Download PNG (4× resolution)">PNG</button>
       <button id="btnPDF" class="hbtn" title="Download vector PDF">PDF</button>
@@ -144,9 +144,9 @@ if (looksLikePhone()) document.documentElement.classList.add('phone');
         <dt>Right-click leg</dt><dd>end: pick it up; click to drop it · middle: cut the link</dd>
         <dt>Double-click</dt><dd>tensor: select network · leg: add a circle there · text or label: type it there · empty: add a circle</dd>
         <dt>Drag a leg</dt><dd>slide it, keeping its shape</dd>
-        <dt>Drag leg end</dt><dd>move it; drop on a tensor to contract</dd>
+        <dt>Drag leg end</dt><dd>move it (⇧ keep direction, 15° steps); drop on a tensor to contract</dd>
         <dt>Hand-drawn</dt><dd>draw a loop on the canvas, lifting the pen as you like; it ends when it closes (↵ closes it straight, Esc cancels)</dd>
-        <dt>Drag label</dt><dd>move it along or off its leg</dd>
+        <dt>Drag label</dt><dd>move it along or off its leg, or inside its tensor</dd>
         <dt>Drag leg handle</dt><dd>end: slide on the edge · middle: bend</dd>
         <dt>Drag box handle</dt><dd>resize (⇧ keep shape)</dd>
         <dt>Drag past a corner</dt><dd>rotate (⇧ 15° steps)</dd>
@@ -155,7 +155,6 @@ if (looksLikePhone()) document.documentElement.classList.add('phone');
         <dt>⌫</dt><dd>delete</dd>
         <dt>⌘Z / ⇧⌘Z</dt><dd>undo / redo</dd>
         <dt>⌘C ⌘V ⌘D</dt><dd>copy (also as a picture for Keynote, PowerPoint, Illustrator…), paste, duplicate; with only legs: copy / paste a leg's style</dd>
-        <dt>⇧⌘C</dt><dd>copy picture only</dd>
         <dt>⌘S / ⌘O</dt><dd>save / open project</dd>
         <dt>Arrows</dt><dd>nudge (⇧ ×10)</dd>
         <dt>W A S D</dt><dd>add a leg ↑ ← ↓ →</dd>
@@ -214,7 +213,11 @@ if (looksLikePhone()) document.documentElement.classList.add('phone');
 <script src="js/base/util.js"></script>
 <script src="js/base/shapes.js"></script>
 <script src="js/model/doc.js"></script>
-<script src="js/model/legs.js"></script>
+<script src="js/model/legs/geometry.js"></script>
+<script src="js/model/legs/ends.js"></script>
+<script src="js/model/legs/join.js"></script>
+<script src="js/model/legs/style.js"></script>
+<script src="js/model/legs/upgrade.js"></script>
 <script src="js/model/lines.js"></script>
 <script src="js/model/boxes.js"></script>
 <script src="js/model/history.js"></script>
@@ -224,11 +227,12 @@ if (looksLikePhone()) document.documentElement.classList.add('phone');
 <script src="js/layout/boxfit.js"></script>
 <script src="js/layout/level.js"></script>
 <script src="js/layout/align.js"></script>
-<script src="js/layout/snap.js"></script>
 <script src="fonts/cm.js"></script>
 <script src="js/output/text.js"></script>
 <script src="js/output/scene.js"></script>
 <script src="js/output/export.js"></script>
+<script src="js/ui/snapping/snap.js"></script>
+<script src="js/ui/snapping/legdrag.js"></script>
 <script src="js/ui/canvas.js"></script>
 <script src="js/ui/panels.js"></script>
 <script src="js/ui/main.js"></script>

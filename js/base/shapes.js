@@ -1,7 +1,7 @@
 'use strict';
 /* ---------- Shape library ----------
    Every shape is described as path commands (M, L, C, Z) in local coordinates,
-   centred on (0,0) (a corner: its centroid there). The same commands drive the editor SVG, SVG/PNG export and the PDF writer. */
+   centred on (0,0) (a corner: its centroid there; mid: the centroid, in w and h, where it is elsewhere). The same commands drive the editor SVG, SVG/PNG export and the PDF writer. */
 
 const KAPPA = 0.5522847498;
 
@@ -49,12 +49,11 @@ const SHAPES = {
   circle:   { name: 'Circle', w: 48, h: 48, ellipse: true, cmds: (w, h) => ellipseCmds(w / 2, h / 2) },
   square:   { name: 'Square', w: 48, h: 48, cmds: (w, h) => roundedPolyCmds(scalePts([[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]], w, h), Math.min(w, h) * 0.16) },
   rect:     { name: 'Rectangle', w: 72, h: 48, cmds: (w, h) => roundedPolyCmds(scalePts([[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]], w, h), Math.min(w, h) * 0.22) },
-  triangle: { name: 'Isometry (triangle)', w: 48, h: 48, cmds: (w, h) => roundedPolyCmds(scalePts([[-.5, -.5], [.5, 0], [-.5, .5]], w, h), 1.2) },
+  triangle: { name: 'Isometry (triangle)', w: 60, h: 60, mid: [-1 / 6, 0], cmds: (w, h) => roundedPolyCmds(scalePts([[-.5, -.5], [.5, 0], [-.5, .5]], w, h), 1.2) },
   // a right triangle, its right angle at the bottom left; centred on its centroid, so its two straight sides are as far out as a square's
   corner:   { name: 'Corner', w: 72, h: 72, cmds: (w, h) => roundedPolyCmds(scalePts([[-1 / 3, -2 / 3], [2 / 3, 1 / 3], [-1 / 3, 1 / 3]], w, h), 1.2) },
   dot:      { name: 'Singular values (dot)', w: 27, h: 27, ellipse: true, cmds: (w, h) => ellipseCmds(w / 2, h / 2) },
-  hand:     { name: 'Hand-drawn', w: 48, h: 48, cmds: handCmds },
-  point:    { name: 'Anchor point', w: 0, h: 0, anchor: true, cmds: () => [] }
+  hand:     { name: 'Hand-drawn', w: 48, h: 48, cmds: handCmds }
 };
 const LIB_SHAPES = ['circle', 'square', 'rect', 'triangle', 'dot', 'corner']; // in the sidebars (and Hand-drawn, on the left)
 
@@ -66,6 +65,18 @@ function tensorXf(t) {
   const a = (t.rot || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
   const fx = t.fh ? -1 : 1, fy = t.fv ? -1 : 1;
   return (x, y) => { x *= fx; y *= fy; return [t.x + x * c - y * s, t.y + x * s + y * c]; };
+}
+/* where a tensor's label is centred: where it was dragged to (label.at, in w and h, so it turns, mirrors and stretches
+   with the shape), else the shape's own middle (a triangle's centroid, not the middle of its box) */
+function tensorLabelPos(t) {
+  const m = t.label.at || getShapeDef(t.shape).mid;
+  return m ? tensorXf(t)(m[0] * t.w, m[1] * t.h) : [t.x, t.y];
+}
+/* put it as near world point p as it may go: its middle stays inside the outline */
+function setTensorLabelAt(t, p) {
+  if (outlineDepth(t, p) < 0) p = nearestOutlinePoint(t, p);
+  const v = toLocalVec(t, [p[0] - t.x, p[1] - t.y]);
+  t.label.at = [v[0] / t.w, v[1] / t.h];
 }
 function transformCmds(cmds, f) {
   return cmds.map(cmd => {
@@ -80,38 +91,6 @@ const localCmds = t => getShapeDef(t.shape).cmds(t.w, t.h, t.pts);
 const tensorCmds = t => transformCmds(localCmds(t), tensorXf(t));
 function cmdsToD(cmds) {
   return cmds.map(c => c[0] + c.slice(1).map(r2).join(' ')).join('');
-}
-
-/* distance from centre to the shape edge along unit direction d (approximate) */
-function shapeExtent(t, d) {
-  const def = getShapeDef(t.shape);
-  if (def.anchor) return 0;
-  // direction in local frame
-  let v = rotVec(d, -(t.rot || 0));
-  const rx = t.w / 2, ry = t.h / 2;
-  if (def.ellipse) return 1 / Math.sqrt((v[0] / rx) ** 2 + (v[1] / ry) ** 2);
-  // sample the polygon outline: ray cast on flattened path
-  const cmds = localCmds(t);
-  if (t.fh) v = [-v[0], v[1]];
-  if (t.fv) v = [v[0], -v[1]];
-  let best = 0;
-  let prev = null, start = null;
-  const seg = (a, b) => {
-    // intersect ray (0,0)+s*v with segment a-b
-    const ex = b[0] - a[0], ey = b[1] - a[1];
-    const den = v[0] * ey - v[1] * ex;
-    if (Math.abs(den) < 1e-9) return;
-    const s = (a[0] * ey - a[1] * ex) / den;
-    const u = (a[0] * v[1] - a[1] * v[0]) / den;
-    if (s > 0 && u >= -1e-6 && u <= 1 + 1e-6) best = Math.max(best, s);
-  };
-  for (const c of cmds) {
-    if (c[0] === 'M') { prev = [c[1], c[2]]; start = prev; }
-    else if (c[0] === 'L') { const p = [c[1], c[2]]; seg(prev, p); prev = p; }
-    else if (c[0] === 'C') { const p = [c[5], c[6]]; seg(prev, p); prev = p; }
-    else if (c[0] === 'Z' && prev && start) { seg(prev, start); prev = start; }
-  }
-  return best || Math.max(rx, ry);
 }
 
 /* ---------- outline of a tensor as a polygon, for putting legs on its edge ---------- */
@@ -144,21 +123,21 @@ function toLocalVec(t, v) { // inverse of tensorXf without the translation
   const r = rotVec(v, -(t.rot || 0));
   return [t.fh ? -r[0] : r[0], t.fv ? -r[1] : r[1]];
 }
-/* how far from world point p along unit direction d the ray leaves the outline (null: it never meets it) */
+/* where the line through world point p along unit direction d crosses the outline, as distances from p in order: into
+   the shape, out of it, into it again … */
+function lineCrossings(t, p, d) {
+  const poly = localOutline(t), P = toLocalVec(t, [p[0] - t.x, p[1] - t.y]), D = toLocalVec(t, d), out = [];
+  const off = q => (q[0] - P[0]) * D[1] - (q[1] - P[1]) * D[0], along = q => (q[0] - P[0]) * D[0] + (q[1] - P[1]) * D[1];
+  poly.forEach((a, i) => {
+    const b = poly[(i + 1) % poly.length], oa = off(a), ob = off(b);
+    if ((oa > 0) !== (ob > 0)) out.push(along(a) + (along(b) - along(a)) * oa / (oa - ob));
+  });
+  return out.sort((x, y) => x - y);
+}
+/* how far from world point p along unit direction d the ray leaves the outline for good (null: it never meets it) */
 function outlineExit(t, p, d) {
-  const poly = localOutline(t);
-  if (poly.length < 3) return null;
-  const P = toLocalVec(t, [p[0] - t.x, p[1] - t.y]), D = toLocalVec(t, d);
-  let best = null;
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i], b = poly[(i + 1) % poly.length];
-    const e = [b[0] - a[0], b[1] - a[1]], den = D[0] * e[1] - D[1] * e[0];
-    if (Math.abs(den) < 1e-12) continue;
-    const w = [a[0] - P[0], a[1] - P[1]];
-    const s = (w[0] * e[1] - w[1] * e[0]) / den, u = (w[0] * D[1] - w[1] * D[0]) / den;
-    if (u >= -1e-9 && u <= 1 + 1e-9 && s >= -1e-9 && (best === null || s > best)) best = s;
-  }
-  return best;
+  const s = lineCrossings(t, p, d).pop();
+  return s === undefined || s < -1e-9 ? null : s;
 }
 /* how deep world point p lies inside the outline (negative: outside) */
 function outlineDepth(t, p) {
@@ -181,9 +160,8 @@ function edgePoint(t, d) {
   return [t.x + d[0] * (s || 0), t.y + d[1] * (s || 0)];
 }
 
-/* the point of t's outline nearest to world point p (an anchor: its own point) */
+/* the point of t's outline nearest to world point p */
 function nearestOutlinePoint(t, p) {
-  if (isAnchor(t)) return [t.x, t.y];
   const poly = localOutline(t), P = toLocalVec(t, [p[0] - t.x, p[1] - t.y]);
   let best = null, bd = Infinity;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -195,10 +173,10 @@ function nearestOutlinePoint(t, p) {
   return best ? tensorXf(t)(best[0], best[1]) : [t.x, t.y];
 }
 /* the straight sides of a tensor's outline in world coordinates (without the rounded corners): {p, q, u, n} with u the
-   unit direction p -> q and n the outward normal. Round shapes (circle, dot) and anchors have none */
+   unit direction p -> q and n the outward normal. Round shapes (circle, dot) have none */
 function tensorSides(t) {
   const def = getShapeDef(t.shape);
-  if (def.anchor || def.ellipse) return [];
+  if (def.ellipse) return [];
   const xf = tensorXf(t), segs = [];
   let start = null, prev = null;
   for (const c of localCmds(t)) {
@@ -229,21 +207,21 @@ function sideAt(t, p, tol = 0.75) {
   }
   return best;
 }
-/* a point on a straight side snapped to the grid along it: a side along x or y takes the grid's own lines (so legs
-   on different tensors line up), a slanted one steps of SNAP from where the centre faces it; within the side */
-function snapSideS(t, sd, s) {
+/* a point on a straight side snapped to the grid along it: a side along x or y takes the grid's own lines (every
+   step pt; so legs on different tensors line up), a slanted one steps from where the centre faces it; within the side */
+function snapSideS(t, sd, s, step = SNAP) {
   const axis = Math.abs(sd.u[0]) > 1 - 1e-6 ? 0 : Math.abs(sd.u[1]) > 1 - 1e-6 ? 1 : -1;
   if (axis >= 0) {
-    const v = sd.p[axis] + sd.u[axis] * s, w = snapV(v);
+    const v = sd.p[axis] + sd.u[axis] * s, w = Math.round(v / step) * step;
     s += (w - v) * sd.u[axis];
   } else {
     const c = (t.x - sd.p[0]) * sd.u[0] + (t.y - sd.p[1]) * sd.u[1];
-    s = c + Math.round((s - c) / SNAP) * SNAP;
+    s = c + Math.round((s - c) / step) * step;
   }
   return clamp(s, 0, sd.len);
 }
-function snapOnSide(t, sd, s) {
-  s = snapSideS(t, sd, s);
+function snapOnSide(t, sd, s, step) {
+  s = snapSideS(t, sd, s, step);
   return [sd.p[0] + sd.u[0] * s, sd.p[1] + sd.u[1] * s];
 }
 /* the straight side of t nearest to point p, with s = where p projects onto it (null for round shapes) */

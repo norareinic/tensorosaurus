@@ -424,14 +424,13 @@ body.adding, body.adding * { cursor: grabbing !important; }
 /* ---------- canvas items ---------- */
 #scene .hit { fill: none; stroke: transparent; stroke-width: 11; }
 #scene .endhit { fill: transparent; }
-#scene .anchor { fill: #fff; stroke: #999; stroke-width: 1.2; stroke-dasharray: 2 1.5; }
 /* drawing a contract box or a tensor: the little pen of the Hand-drawn button, its tip on the pointer */
 #canvas.drawmode, #canvas.drawmode * { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Cg transform='rotate(-50 3 23)'%3E%3Cpath d='M3 23l5-2.6v5.2Z' fill='%23222'/%3E%3Crect x='8' y='20.4' width='16' height='5.2' rx='1.2' fill='tomato' stroke='%23222' stroke-width='1.3'/%3E%3C/g%3E%3C/svg%3E") 3 23, crosshair !important; }
 #overlay .drawpath { fill: none; stroke: var(--sel); stroke-width: 2; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
 #overlay .drawstart { fill: var(--sel); fill-opacity: 0.18; stroke: var(--sel); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 #overlay .drawend { fill: var(--sel); }
 /* everything that can be dragged shows a hand, a closed one while dragging */
-#scene path[data-role], #scene .label, #scene .anchor, #scene .hit, #scene .endhit, #boxes path[data-role] { cursor: grab; }
+#scene path[data-role], #scene .label, #scene .hit, #scene .endhit, #boxes path[data-role] { cursor: grab; }
 #canvas.grabbing, #canvas.grabbing * { cursor: grabbing !important; }
 #canvas.dropok, #canvas.dropok * { cursor: copy !important; }
 #canvas.xform, #canvas.xform * { cursor: var(--xcur) !important; }

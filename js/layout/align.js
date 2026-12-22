@@ -1,8 +1,7 @@
 'use strict';
 /* ---------- Align: objects, texts and leg labels lined up or spread (Align, Align labels, Place label) ---------- */
-/* bounding box of a tensor's outline (anchors are a point) */
+/* bounding box of a tensor's outline */
 function tensorBox(t) {
-  if (isAnchor(t)) return { x0: t.x, y0: t.y, x1: t.x, y1: t.y };
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const c of tensorCmds(t)) for (let i = 1; i < c.length; i += 2) {
     x0 = Math.min(x0, c[i]); x1 = Math.max(x1, c[i]); y0 = Math.min(y0, c[i + 1]); y1 = Math.max(y1, c[i + 1]);

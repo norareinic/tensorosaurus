@@ -87,7 +87,7 @@ test('PDF with text and no font falls back to printing', async () => {
 test('exports measure and colour without the browser (render.js): the box as getBBox gives it, colours from a table', () => {
   addNet('mps');
   const a = addTensor({ x: 300, y: 0 }), b = addTensor({ x: 400, y: 60, shape: 'triangle', rot: 30 });
-  addLink(a.id, b.id, { bend: 30 });
+  bendLink(addLink(a.id, b.id), 30);
   addLine({ kind: 'arrow', p0: [0, 100], p1: [200, 140], bend: -40 });
   const items = buildScene(null, true), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   document.body.appendChild(svg);

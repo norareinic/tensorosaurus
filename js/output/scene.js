@@ -106,14 +106,14 @@ function buildScene(filter, forExport) {
   }
   for (const t of state.tensors) {
     if (!inc('tensors', t.id)) continue;
-    if (isAnchor(t)) { if (!forExport) items.push({ kind: 'anchor', id: t.id, x: t.x, y: t.y }); continue; }
     items.push({ kind: 'path', id: t.id, role: 'tensor', cmds: tensorCmds(t), fill: t.fill, stroke: t.stroke, sw: t.sw, dash: null });
   }
   // free lines over the tensors (a cut goes across one), under all text
   for (const w of state.lines) if (inc('lines', w.id)) items.push(...lineItems(w));
   for (const t of state.tensors) {
     if (!inc('tensors', t.id) || !t.label || !t.label.text) continue;
-    text({ kind: 'text', id: t.id, role: 'tlabel', x: t.x, y: t.y, size: t.label.size, color: t.label.color, italic: t.label.italic, font: t.label.font, lines: [parseRich(t.label.text)] });
+    const [x, y] = tensorLabelPos(t);
+    text({ kind: 'text', id: t.id, role: 'tlabel', x, y, size: t.label.size, color: t.label.color, italic: t.label.italic, font: t.label.font, lines: [parseRich(t.label.text)] });
   }
   for (const l of state.legs) {
     if (!inc('legs', l.id) || !l.label || !l.label.text) continue;
@@ -148,9 +148,6 @@ function itemSVG(it, editor) {
     const cmds = !editor && it.font === 'cm' && textOutline(it);
     if (cmds) return `<path d="${cmdsToD(cmds)}" fill="${it.color}"/>`;
     return textSVG(it, editor ? ` data-id="${it.id}" data-role="${it.role}" class="label"` : '');
-  }
-  if (it.kind === 'anchor' && editor) {
-    return `<circle cx="${r2(it.x)}" cy="${r2(it.y)}" r="4.5" class="anchor" data-id="${it.id}" data-role="tensor"/>`;
   }
   return '';
 }

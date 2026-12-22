@@ -130,17 +130,11 @@ async function exportPNG() {
 }
 
 /* ---------- clipboard ---------- */
-/* the picture as PNG and SVG (the program pasted into takes its pick), or the SVG's code as text; quiet (the keys): only
-   a failure is told */
-async function copyToClipboard(asSvgText, filter = exportFilter(), quiet = false) {
+/* the picture as PNG and SVG (the program pasted into takes its pick); quiet (the keys): only a failure is told */
+async function copyToClipboard(filter = exportFilter(), quiet = false) {
   if (!prepareExport(filter)) return nothingToExport();
   const svgText = svgPrep(filter).then(prep => svgDocument(prep));
   try {
-    if (asSvgText) {
-      await navigator.clipboard.writeText(await svgText);
-      if (!quiet) toast('SVG code copied — paste into Illustrator, Inkscape, Figma…');
-      return;
-    }
     const pngPromise = renderPNG(3, filter).then(r => r.blob);
     const data = { 'image/png': pngPromise };
     if (window.ClipboardItem && ClipboardItem.supports && ClipboardItem.supports('image/svg+xml')) {

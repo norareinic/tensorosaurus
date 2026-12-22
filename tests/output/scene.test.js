@@ -11,3 +11,15 @@ test('tensor text is black unless given a colour: never white by itself on a dar
   $(`#colorPop .sw[data-color="${WHITE}"]`).click();
   eq(ink(tensorById(t.id)), WHITE, 'white when chosen');
 });
+
+test('a tensor\'s label is in the middle of its shape: a triangle\'s centroid, turned, mirrored and resized with it', () => {
+  const at = props => {
+    const t = addTensor({ x: 100, y: 50, label: { text: 'U' }, ...props }), q = buildScene(null, true).find(o => o.role === 'tlabel' && o.id === t.id);
+    return [q.x - 100, q.y - 50];
+  };
+  for (const [props, x, y] of [[{}, -10, 0], [{ fh: true }, 10, 0], [{ rot: 90 }, 0, -10], [{ rot: -90 }, 0, 10], [{ w: 96, h: 120 }, -16, 0]]) {
+    const p = at({ shape: 'triangle', ...props });
+    near(p[0], x, 1e-6, JSON.stringify(props)); near(p[1], y, 1e-6, JSON.stringify(props));
+  }
+  for (const shape of ['circle', 'square', 'rect', 'corner']) eq(at({ shape, rot: 90 }), [0, 0], shape);
+});

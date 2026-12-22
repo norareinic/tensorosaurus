@@ -11,11 +11,11 @@
   const FILES = [
     'index', 'css/style',
     'base/util', 'base/shapes',
-    'model/doc', 'model/legs', 'model/lines', 'model/boxes', 'model/history', 'model/model', 'model/transform',
-    'model/presets',
-    'layout/boxfit', 'layout/level', 'layout/align', 'layout/snap',
+    'model/doc', 'model/legs/geometry', 'model/legs/ends', 'model/legs/join', 'model/legs/style', 'model/lines',
+    'model/boxes', 'model/history', 'model/model', 'model/transform', 'model/presets',
+    'layout/boxfit', 'layout/level', 'layout/align',
     'output/text', 'output/scene', 'output/export', 'rendering/raster',
-    'ui/canvas', 'ui/panels', 'ui/main',
+    'ui/snapping/snap', 'ui/snapping/legdrag', 'ui/canvas', 'ui/panels', 'ui/main',
     'integration/files', 'integration/objects'
   ].map(f => `tests/${f}.test.js`);
 

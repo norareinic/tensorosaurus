@@ -129,10 +129,10 @@ test('⌘C / ⌘X also put a picture of the selection on the system\'s clipboard
     const size = svg.match(/width="(\d+)" height="(\d+)"/).slice(1).map(Number);
     eq([png.width, png.height], size.map(v => 3 * v), k + ': the PNG the same picture, at 3×');
   }
-  key('c', { metaKey: true, shiftKey: true }); await new Promise(r => { setTimeout(r, 50); });
-  eq([copied.length, toasts.length], [2, 0], '⇧⌘C the picture only; the keys show no message');
+  await new Promise(r => { setTimeout(r, 50); });
+  eq([copied.length, toasts.length], [1, 0], 'the keys show no message');
   $('#btnCopy').click(); await new Promise(r => { setTimeout(r, 50); });
-  ok(toasts.pop().startsWith('Copied'), 'the Copy button does');
+  ok(toasts.pop().startsWith('Copied') && copied.length === 2 && copied[1].types.includes('image/png'), 'the Copy button does, and copies the picture');
   eq(state.tensors.map(t => t.id), [b.id], 'cut');
   cmdKey('v'); eq([state.tensors.length, state.tensors[1].fill, openLegs().filter(l => l.a !== b.id).length], [2, TOMATO, 1], 'the objects pasted here');
   // nothing selected: what was copied stays; only legs: their style, no picture
@@ -238,20 +238,20 @@ test('W A S D add a leg up, left, down, right on each selected tensor; R turns t
 });
 
 test('Enter levels the selected legs whenever Level is offered (with tensors too); without legs it does nothing', () => {
-  const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 192, y: 0 }), l = addLink(a.id, b.id, { bend: 30 }), m = addLink(a.id, b.id, { bend: -40 });
+  const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 192, y: 0 }), l = bendLink(addLink(a.id, b.id), 30), m = bendLink(addLink(a.id, b.id), -40);
   commit(); refreshAll();
   select(l.id);
   key('Enter');
-  ok(!legById(l.id).bend && !legById(l.id).tan, 'one leg: levelled');
+  ok(!legById(l.id).tan, 'one leg: levelled');
   ok(!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#right')), 'no text box');
-  undo(); ok(legById(l.id).bend, 'one undo step');
+  undo(); ok(legById(l.id).tan, 'one undo step');
   select(l.id, m.id); key('Enter');
-  ok(!legById(l.id).bend && !legById(l.id).tan && !legById(m.id).tan, 'two legs: levelled together');
+  ok(!legById(l.id).tan && !legById(m.id).tan, 'two legs: levelled together');
   eq(state.legs.map(q => q.id).sort(), [l.id, m.id].sort(), 'still both');
   undo(); refreshAll();
   select(a.id, l.id); key('Enter');
   ok($('#right [data-action="level"]'), 'Level is offered for a tensor and a leg');
-  ok(!legById(l.id).bend && !legById(l.id).tan, 'with a tensor: levelled too');
+  ok(!legById(l.id).tan, 'with a tensor: levelled too');
   ok(!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#right')), 'no text box');
   select(a.id); key('Enter');
   ok(!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#right')), 'no legs: nothing, no text box');

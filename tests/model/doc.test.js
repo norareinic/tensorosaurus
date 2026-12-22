@@ -15,13 +15,13 @@ test('a short hand-written file loads: defaults filled in, missing ids given, ne
 });
 
 test('the defaults saved files leave out are frozen: changing one needs a DOC_VERSION bump and an upgradeDoc step', () => {
-  eq(DOC_VERSION, 1);
+  eq(DOC_VERSION, 2);
   const style = { italic: true, font: 'cm' }, lab = { text: '', size: 28, color: BLACK, ...style };
   eq(['circle', 'rect', 'dot'].map(shape => docDefaults('tensors', { shape })), [[48, 48], [72, 48], [16, 16]].map(([w, h], i) => ({
     x: 0, y: 0, shape: 'circle', w, h, rot: 0, fh: false, fv: false, fill: i === 2 ? BLACK : SLATEBLUE, stroke: i === 2 ? 'none' : BLACK, sw: 4, label: lab })), 'tensors');
-  eq(['square', 'triangle', 'corner', 'hand', 'point', 'hexagon'].map(shape => docDefaults('tensors', { shape })).map(o => [o.w, o.h]), [[48, 48], [48, 48], [72, 72], [48, 48], [0, 0], [48, 48]], 'tensor sizes');
-  eq([docDefaults('legs', {}), docDefaults('legs', { b: 't2' })], [null, 't2'].map(b => Object.assign(b ? { end: null } : {}, { b: null, aoA: [0, 0], aoB: [0, 0],
-    bend: 0, tan: null, hk: null, mid: null, color: BLACK, sw: 4, dash: false, label: { text: '', t: b ? 0.5 : 0.78, off: 24, size: 28, color: BLACK, ...style } })), 'open legs and links');
+  eq(['square', 'triangle', 'corner', 'hand', 'hexagon'].map(shape => docDefaults('tensors', { shape })).map(o => [o.w, o.h]), [[48, 48], [48, 48], [72, 72], [48, 48], [48, 48]], 'tensor sizes');
+  eq([docDefaults('legs', {}), docDefaults('legs', { b: 't2' })], [null, 't2'].map(b => Object.assign(b ? { end: null } : {}, { b: null, atA: null, atB: null,
+    tan: null, hk: null, mid: null, color: BLACK, sw: 4, dash: false, label: { text: '', t: b ? 0.5 : 0.78, off: 24, size: 28, color: BLACK, ...style } })), 'open legs and links');
   eq(['tensors', 'legs'].map(k => docDefaults(k, { label: { text: 'A' } }).label).map(q => [q.italic, q.font]), [[false, 'sans'], [false, 'sans']], 'labels of files from before there were two fonts: as they were');
   eq([docDefaults('texts', {}), docDefaults('lines', {}), docDefaults('lines', { kind: 'cut' }), docDefaults('boxes', {})], [
     { x: 0, y: 0, text: '', size: 28, color: BLACK, italic: false, font: 'sans', align: 'center', rot: 0 },
@@ -31,7 +31,7 @@ test('the defaults saved files leave out are frozen: changing one needs a DOC_VE
 
 /* A file saved by version 1 and the picture it had. If this fails, files people have saved now open looking different:
    do not just update the picture, bump DOC_VERSION and have upgradeDoc change older files so they look as before */
-const SAVED_FILE = '{"version":1,"tensors":[{"id":"t1","label":{"text":"A","italic":true,"font":"cm"}},{"id":"t2","x":120,"shape":"square","rot":30,"fh":true},{"id":"t3","x":240,"shape":"rect"},{"id":"t4","x":360,"shape":"triangle","rot":30,"fh":true},{"id":"t5","x":480,"shape":"dot","w":27,"h":27},{"id":"t6","x":600,"shape":"corner","rot":30,"fh":true},{"id":"t7","x":730,"shape":"hand","w":60,"h":60,"pts":[[-30,-20],[20,-30],[30,30],[-20,20]]}],"legs":[{"a":"t1","end":[0,-66],"label":{"text":"i","italic":true,"font":"cm"}},{"a":"t6","end":[-90,0]},{"a":"t1","b":"t2"},{"a":"t2","b":"t3","bend":24,"label":{"text":"j","italic":true,"font":"cm"}},{"a":"t6","b":"t7"},{"a":"t1","b":"t1","aoA":[-24,0],"aoB":[0,24],"tan":[[-1,0],[0,1]]},{"a":"t3","b":"t5","aoA":[0,24],"aoB":[0,13.5],"tan":[[0,1],[0,1]]},{"a":"t4","b":"t5","aoA":[27.71,0],"aoB":[-13.5,0],"tan":[[0.3002,-0.9539],[-0.5567,-0.8307]],"hk":[55.91,64.2]}],"texts":[{"x":500,"y":180,"text":"hi","rot":30}],"boxes":[{"pts":[[550,150],[650,150],[650,210],[550,210]]},{"shape":"hand","pts":[[700,150],[760,160],[750,210],[705,200]]}],"lines":[{"p0":[0,150],"p1":[0,220]},{"kind":"arrow","p0":[60,150],"p1":[60,220],"bend":12},{"kind":"cut","p0":[120,150],"p1":[120,220],"label":"QR"},{"kind":"round","p0":[180,150],"p1":[180,220],"bend":12},{"kind":"square","p0":[240,150],"p1":[240,220],"bend":12},{"kind":"curly","p0":[300,150],"p1":[300,220],"bend":12}]}';
+const SAVED_FILE = '{"version":1,"tensors":[{"id":"t1","label":{"text":"A","italic":true,"font":"cm"}},{"id":"t2","x":120,"shape":"square","rot":30,"fh":true},{"id":"t3","x":240,"shape":"rect"},{"id":"t4","x":360,"shape":"triangle","rot":30,"fh":true,"label":{"text":"T","italic":true,"font":"cm"}},{"id":"t5","x":480,"shape":"dot","w":27,"h":27},{"id":"t6","x":600,"shape":"corner","rot":30,"fh":true},{"id":"t7","x":730,"shape":"hand","w":60,"h":60,"pts":[[-30,-20],[20,-30],[30,30],[-20,20]]}],"legs":[{"a":"t1","end":[0,-66],"label":{"text":"i","italic":true,"font":"cm"}},{"a":"t6","end":[-90,0]},{"a":"t1","b":"t2"},{"a":"t2","b":"t3","bend":24,"label":{"text":"j","italic":true,"font":"cm"}},{"a":"t6","b":"t7"},{"a":"t1","b":"t1","aoA":[-24,0],"aoB":[0,24],"tan":[[-1,0],[0,1]]},{"a":"t3","b":"t5","aoA":[0,24],"aoB":[0,13.5],"tan":[[0,1],[0,1]]},{"a":"t4","b":"t5","aoA":[27.71,0],"aoB":[-13.5,0],"tan":[[0.3002,-0.9539],[-0.5567,-0.8307]],"hk":[55.91,64.2]}],"texts":[{"x":500,"y":180,"text":"hi","rot":30}],"boxes":[{"pts":[[550,150],[650,150],[650,210],[550,210]]},{"shape":"hand","pts":[[700,150],[760,160],[750,210],[705,200]]}],"lines":[{"p0":[0,150],"p1":[0,220]},{"kind":"arrow","p0":[60,150],"p1":[60,220],"bend":12},{"kind":"cut","p0":[120,150],"p1":[120,220],"label":"QR"},{"kind":"round","p0":[180,150],"p1":[180,220],"bend":12},{"kind":"square","p0":[240,150],"p1":[240,220],"bend":12},{"kind":"curly","p0":[300,150],"p1":[300,220],"bend":12}]}';
 const SAVED_PICTURE = [
   'box M550 168C550 156 556 150 568 150L632 150C644 150 650 156 650 168L650 192C650 204 644 210 632 210L568 210C556 210 550 204 550 192Z',
   'box M700 150C710.04 142.7 750.93 149.12 760 160C767.6 169.12 759.63 203 750 210C741.3 216.33 712.97 209.57 705 200C696.31 189.57 691.71 156.03 700 150Z',
@@ -64,16 +64,20 @@ const SAVED_PICTURE = [
   'line M240 150L228 150L228 220L240 220',
   'line M300 150C296.69 150 294 155.37 294 162L294 173C294 179.63 291.31 185 288 185C291.31 185 294 190.37 294 197L294 208C294 214.63 296.69 220 300 220',
   'tlabel 0 0',
+  'tlabel 360 0',
   'llabel 24 -56.76',
   'llabel 180.17 9.83',
   'text 500 180'];
 test('a saved file keeps its picture: every shape, leg, line and box is drawn as when it was saved', () => {
+  const picture = () => buildScene(null, true).map(it => `${it.role || it.kind} ${it.kind === 'text' ? `${r2(it.x)} ${r2(it.y)}` : cmdsToD(it.cmds)}`);
   loadDoc(SAVED_FILE);
-  const pic = buildScene(null, true).map(it => `${it.role || it.kind} ${it.kind === 'text' ? `${r2(it.x)} ${r2(it.y)}` : cmdsToD(it.cmds)}`);
+  const pic = picture();
   const form = s => s.replace(/-?[\d.]+/g, '#'), nums = s => (s.match(/-?[\d.]+/g) || []).map(Number);
   eq(pic.map(form), SAVED_PICTURE.map(form), 'the same objects and kinds of outline');
   pic.forEach((p, i) => nums(p).forEach((v, j) => near(v, nums(SAVED_PICTURE[i])[j], 0.1, p.split(' ')[0] + ' ' + i)));
-  eq(Object.keys(SHAPES).filter(k => k !== 'point' && !state.tensors.some(t => t.shape === k)), [], 'every shape is in it');
+  eq(Object.keys(SHAPES).filter(k => !state.tensors.some(t => t.shape === k)), [], 'every shape is in it');
+  loadDoc(saveDoc());
+  eq(picture()[pic.indexOf('tlabel 360 0')], 'tlabel 360 0', 'the triangle’s label (centred on its box before version 2) stays there when saved again');
 });
 
 test('colours in files: names and #rgb become #rrggbb, \'none\' stays, anything else gets the default', () => {
@@ -97,7 +101,7 @@ test('ids in files are the kind\'s letter and a number, others are refused', () 
 /* ---------- older files ---------- */
 /* objects as older versions saved them */
 const oldTensor = (props = {}, label = {}) => ({ id: 't1', x: 0, y: 0, shape: 'circle', w: 48, h: 48, rot: 0, fill: 'tomato', stroke: '#222', sw: 4, ...props, label: { text: 'A', size: 22, color: null, ...label } });
-const oldLeg = (props = {}, label = {}) => ({ id: 'l2', a: 't1', b: null, aoA: [0, 0], aoB: [0, 0], end: [0, -48], bend: 0, color: '#222', sw: 4, dash: false, ...props, label: { text: 'i', t: 0.78, off: 16, size: 22, color: '#222', ...label } });
+const oldLeg = () => ({ id: 'l2', a: 't1', b: null, aoA: [0, 0], aoB: [0, 0], end: [0, -48], bend: 0, color: '#222', sw: 4, dash: false, label: { text: 'i', t: 0.78, off: 16, size: 22, color: '#222' } });
 const oldText = (props = {}) => ({ id: 'x4', x: 0, y: 80, text: 'hi', size: 22, color: '#222', ...props });
 
 test('older files: shapes there are no more, custom shapes', () => {
@@ -105,6 +109,11 @@ test('older files: shapes there are no more, custom shapes', () => {
   eq(getShapeDef('hexagon'), SHAPES.circle, 'unknown shapes fall back to the circle');
   ok(tensorCmds(state.tensors[0]).length > 0, 'still draws');
   eq(state.tensors[0].sw, 1.6, 'old line width kept');
+  // an anchor point, of no size: an ordinary circle, its legs on the edge
+  for (const v of [{ v: 9 }, { version: 1 }, { version: 2 }]) for (const size of [{ w: 0, h: 0 }, {}]) {
+    loadDoc({ ...v, tensors: [{ id: 't1' }, { id: 't2', x: 144, shape: 'point', ...size }], legs: [{ a: 't1', b: 't2' }] });
+    eq([state.tensors[1].w, state.tensors[1].h, legGeom(state.legs[0]).p1.map(r2)], [48, 48, [120, 0]], JSON.stringify([v, size]));
+  }
 });
 
 test('older files: sizes and colours stay as they were, also near-blacks and automatic text', () => {
@@ -125,9 +134,8 @@ test('older files: contract boxes keep their pale look; a colour in a new file i
   for (const v of [{ version: 1 }, {}]) eq(colors(v), [TOMATO, TOMATO, paleOf(SLATEBLUE), 'none'], 'today');
 });
 
-test('older files: legs from before curves, hand-set handles and middles of their own get tan, hk and mid: null', () => {
-  for (const [v, props, field] of [[5, {}, 'tan'], [6, { tan: null }, 'hk'], [8, { tan: null, hk: null }, 'mid']]) {
-    loadDoc({ v, tensors: [oldTensor()], legs: [oldLeg(props)], texts: [], nextId: 5 });
-    eq(state.legs[0][field], null, `${field}, from v ${v}`);
-  }
+test('older files: a triangle’s label stays in the middle of its box', () => {
+  const at = v => { loadDoc({ ...v, tensors: [oldTensor({ shape: 'triangle' })], legs: [] }); const q = buildScene(null, true).find(o => o.role === 'tlabel'); return [q.x, q.y]; };
+  for (const v of [{ v: 9 }, { version: 1 }]) eq(at(v), [0, 0], JSON.stringify(v));
+  for (const v of [{ version: 2 }, {}]) eq(at(v), [-8, 0], 'a file of today: in the triangle’s own middle');
 });

@@ -70,6 +70,19 @@ const openLegs = () => state.legs.filter(l => !l.b);
 const links = () => state.legs.filter(l => l.b);
 const freeEnd = l => legGeom(l).p1;
 const legLen = l => { const g = legGeom(l); return Math.hypot(g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]); };
+/* where a leg's end is on its tensor, from the tensor's centre */
+const endOff = (l, side = 'a') => { const t = tensorById(l[side]), e = legEnds(l), p = side === 'a' ? e.p0 : e.p1; return [r2(p[0] - t.x), r2(p[1] - t.y)]; };
+/* a leg coming from v (from the centre) in its tensor: an open one, its free end going along, or a straight link (w: in its b) */
+const legFrom = (l, v, w = v) => {
+  const at = (t, o) => [t.x + o[0], t.y + o[1]], A = tensorById(l.a);
+  if (l.b) aimLink(l, at(A, v), at(tensorById(l.b), w)); else putEnd(l, 'a', leaveFrom(A, at(A, v), norm(l.end)));
+  return l;
+};
+// a loop leaves from its two ends and stays clear of its tensor in between
+const loopClear = (l, msg) => {
+  const A = tensorById(l.a), pts = legPoly(l, 64).slice(4, -4);
+  ok(pts.every(p => outlineDepth(A, p) < -1), `${msg}: clear of the tensor`);
+};
 const row3 = () => [-96, 0, 96].map(x => addTensor({ x, y: 0 }));
 const boxBBox = b => { const xs = b.pts.map(p => p[0]), ys = b.pts.map(p => p[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
 
@@ -116,6 +129,16 @@ const dragTurn = (h, c, deg, mods) => {
   canvasDrag(rotzone(h), from, toClient([c[0] + v[0], c[1] + v[1]]), mods);
 };
 const dragLegHandle = (l, lh, to) => { const el = legHandle(l, lh); canvasDrag(el, center(el), toClient(to)); };
+/* a leg's own hit area; drag the leg by it, from one world point to another */
+const legBody = l => $(`#scene path.hit[data-id="${l.id}"]`);
+const slideLeg = (l, from, to) => canvasDrag(legBody(l), toClient(from), toClient(to));
+/* press on tensor t and move it by d (pt), without letting go */
+const holdMove = (t, d, mods) => {
+  const c = toClient([t.x, t.y]), to = [c[0] + d[0] * view.k, c[1] + d[1] * view.k];
+  pointer('pointerdown', tensorEl(t.id), c); pointer('pointermove', svgEl, to, mods);
+  return () => pointer('pointerup', svgEl, to, mods);
+};
+const guide = () => $('#overlay .guide');
 /* a key press; with ⌘ */
 const key = (k, mods = {}) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...mods }));
 const cmdKey = k => key(k, { metaKey: true });

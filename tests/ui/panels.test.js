@@ -416,11 +416,11 @@ test('a leg added beside others goes into a free lane; the legs already there st
   const t = addTensor({ x: 0, y: 0 }); select(t.id);
   $('#right .dirbtn[data-dir="n"]').click(); const a0 = JSON.stringify(openLegs()[0]); $('#right .dirbtn[data-dir="n"]').click();
   const [a, b] = openLegs();
-  ok(Math.abs(a.aoA[0] - b.aoA[0]) > 5, 'different attachment points'); eq(JSON.stringify(a), a0, 'the first one stays');
+  ok(Math.abs(endOff(a)[0] - endOff(b)[0]) > 5, 'different attachment points'); eq(JSON.stringify(a), a0, 'the first one stays');
   // a tall rectangle with a link in the middle of its left side and an open leg lower down: a new left leg goes
   // beside the link, and the open leg stays where it was
   const r = addTensor({ shape: 'rect', x: 300, y: 0 }); r.h = 240; addLink(addTensor({ x: 156, y: 0 }).id, r.id);
-  const o = addOpenLeg(r.id, 'w'); o.aoA = [0, 96]; const p0 = legGeom(o).p0; select(r.id);
+  const o = legFrom(addOpenLeg(r.id, 'w'), [0, 96]); const p0 = legGeom(o).p0; select(r.id);
   $('#right .dirbtn[data-dir="w"]').click();
   const n = state.legs[state.legs.length - 1], q = legGeom(n).p0;
   eq(legGeom(o).p0, p0, 'the lower leg stays');

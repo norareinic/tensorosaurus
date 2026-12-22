@@ -88,7 +88,7 @@ function initBanner() {
   snapObjects.onchange = () => { settings.snapObjects = snapObjects.checked; saveSettings(); };
   white.onchange = () => { settings.white = white.checked; saveSettings(); };
   selOnly.onchange = () => { settings.selOnly = selOnly.checked; saveSettings(); };
-  document.getElementById('btnCopy').onclick = e => copyToClipboard(e.altKey || e.shiftKey);
+  document.getElementById('btnCopy').onclick = () => copyToClipboard();
   document.getElementById('btnSVG').onclick = exportSVG;
   document.getElementById('btnPNG').onclick = exportPNG;
   document.getElementById('btnPDF').onclick = exportPDF;
@@ -107,7 +107,7 @@ function typingInField(e) {
 function copySelection() {
   clipboardFrag = fragmentOf([...sel]); legStyleClip = null;
   const filter = exportFilter(true);
-  if (prepareExport(filter)) copyToClipboard(false, filter, true); // only anchor points: no picture
+  if (prepareExport(filter)) copyToClipboard(filter, true); // nothing to see (an empty text): no picture
 }
 function initKeys() {
   window.addEventListener('keydown', e => {
@@ -154,10 +154,9 @@ function initKeys() {
       refreshAll(); return;
     }
     if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelection(); commit(); refreshAll(); return; }
-    if (mod && e.key.toLowerCase() === 'c') {
+    if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'c') {
       if (window.getSelection && String(window.getSelection())) return;
       e.preventDefault();
-      if (e.shiftKey) { copyToClipboard(e.altKey, exportFilter(), true); return; }
       if (sel.size && selLegs().length === sel.size) { ACTIONS.copyLegStyle(); refreshAll(); return; } // only legs: their style
       if (sel.size) copySelection();
       return;
@@ -206,7 +205,7 @@ function initKeys() {
     if (k === 't') { if (sel.size) { e.preventDefault(); focusTextField(); } return; }
     // W A S D: a leg up / left / down / right on each selected tensor
     const wasd = { w: 'n', a: 'w', s: 's', d: 'e' };
-    if (wasd[k] && selTensors().some(t => !isAnchor(t))) { e.preventDefault(); ACTIONS.addLeg({ dataset: { dir: wasd[k] } }); commit(); refreshAll(); return; }
+    if (wasd[k] && selTensors().length) { e.preventDefault(); ACTIONS.addLeg({ dataset: { dir: wasd[k] } }); commit(); refreshAll(); return; }
     if (k === 'r' && selTensors().length) { (e.shiftKey ? ACTIONS.rotL : ACTIONS.rotR)(); commit(); refreshAll(); return; }
     if (k === 'c' && selTensors().length >= 2) { ACTIONS.connect(); commit(); refreshAll(); return; }
     if (k === 'm' && selTensors().length >= 2) { ACTIONS.merge(); commit(); refreshAll(); return; }

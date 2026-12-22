@@ -175,7 +175,6 @@ function renderPanel() {
   const right = document.getElementById('right');
   const ts = selTensors(), ls = selLegs(), xs = selTexts(), bs = selBoxes(), ws = selLines();
   if (!ls.length) legHandleMode = false; // Handles mode ends with the leg selection
-  const real = ts.filter(t => !isAnchor(t));
   let h = '';
 
   /* SELECTION */
@@ -187,8 +186,7 @@ function renderPanel() {
       or empty canvas to add a circle.</li></ul>`;
   } else {
     const parts = [];
-    if (real.length) parts.push(plural(real.length, 'tensor'));
-    if (ts.length - real.length) parts.push(plural(ts.length - real.length, 'anchor'));
+    if (ts.length) parts.push(plural(ts.length, 'tensor'));
     const open = ls.filter(l => !l.b).length;
     if (open) parts.push(plural(open, 'open leg'));
     if (ls.length - open) parts.push(plural(ls.length - open, 'link'));
@@ -205,32 +203,29 @@ function renderPanel() {
     selActs.push(actionBtn('duplicate', 'Duplicate', `title="Duplicate (${MOD_KEY}D)"`), actionBtn('delete', DELETE_ICON, 'data-danger aria-label="Delete" title="Delete (⌫)"'));
     s += group('selection', 'Selection', selActs);
     const tActs = [];
-    if (real.length >= 2) {
+    if (ts.length >= 2) {
       tActs.push(actionBtn('merge', 'Contract', 'title="Contract the selected tensors into the one selected last (it keeps its shape and place)" data-key="M"'));
       tActs.push(actionBtn('matchSize', 'Match size', 'title="Scale the selected tensors to the size of the one selected first, keeping their proportions"'));
     }
     s += group('tensor', 'Tensor', tActs);
     const lActs = [];
-    if (ts.length >= 2) lActs.push(actionBtn('connect', 'Connect', 'title="Connect the selected tensors with legs, from tensor to tensor in the order you selected them" data-key="Space"')); // anchors too
+    if (ts.length >= 2) lActs.push(actionBtn('connect', 'Connect', 'title="Connect the selected tensors with legs, from tensor to tensor in the order you selected them" data-key="Space"'));
     const openLs = ls.filter(l => !l.b);
     // two open legs: alone (Space), or with 2+ tensors (Connect legs, beside Connect); with one tensor, nothing
     if (ls.length === 2 && openLs.length === 2 && ts.length !== 1) lActs.push(actionBtn('contractTogether', ts.length >= 2 ? 'Connect legs' : 'Connect', `title="Join the two open legs into one link, from where they leave their tensors (a loop when they are on one tensor)"${ts.length ? '' : ' data-key="Space"'}`));
     if (canContractVia()) lActs.push(actionBtn('contractVia', 'Contract via this leg', 'title="Make the open leg a link to the selected tensor" data-key="Space"'));
     // selected tensors lying on selected legs: put on them where they are (any number); else one tensor and one link:
     // the tensor moves to the link's middle
-    const through = legsThrough(ts.map(t => t.id), ls.map(l => l.id)), many = new Set(through.map(p => p[0])).size > 1;
+    const through = legsThrough(ts.map(t => t.id), ls.map(l => l.id)), many = new Set(through.map(p => p.t)).size > 1;
     if (through.length)
       lActs.push(actionBtn('putOnLink', many ? 'Put tensors on links' : 'Put tensor on link', 'title="Put the selected tensors on the selected legs they lie on, where they are"'));
     else if (ls.length === 1 && ls[0].b && ts.length === 1 && ts[0].id !== ls[0].a && ts[0].id !== ls[0].b)
       lActs.push(actionBtn('putOnLink', 'Put tensor on link', 'title="Move the selected tensor to the middle of the link and put it in between"'));
-    if (ls.length === 1 && ls[0].b && !ts.length) {
-      lActs.push(actionBtn('splitTensor', 'Add tensor on link'));
-      lActs.push(actionBtn('splitAnchor', 'Add anchor point', 'title="Insert a bend point you can drag around"'));
-    }
+    if (ls.length === 1 && ls[0].b && !ts.length) lActs.push(actionBtn('splitTensor', 'Add tensor on link'));
     if (ls.length === 1 && !ls[0].b && !ts.length) lActs.push(actionBtn('splitTensor', 'Add tensor on leg', 'title="Put a new tensor on this open leg, linked to its tensor, with the open leg carrying on from it"'));
     if (ls.length) {
       lActs.push(actionBtn('level', 'Level', 'title="Straighten the selected legs and line them up neatly, next to the legs that are not selected (Enter)" data-key="↵"'));
-      if (ls.some(l => !isLoop(l) && (l.bend || l.tan))) lActs.push(actionBtn('straighten', 'Straighten'));
+      if (ls.some(l => !isLoop(l) && l.tan)) lActs.push(actionBtn('straighten', 'Straighten'));
       lActs.push(`<button class="btn toggle${legHandleMode ? ' on' : ''}" data-action="legHandles" title="${legHandleMode ? 'Done shaping: hide the handles (the shape stays)' : 'Shape the leg with handles at its ends and its middle'}">Handles</button>`);
     }
     if (ls.some(l => l.b)) lActs.push(actionBtn('cut', 'Cut', 'title="Cut each selected link into two open legs"'));
@@ -239,7 +234,7 @@ function renderPanel() {
     if (ls.length && legStyleClip) lActs.push(actionBtn('pasteLegStyle', 'Paste style', `title="Give the selected legs the copied leg's look, curve and end positions (from open leg to open leg also its length and direction)" data-key="${MOD_KEY}V"`));
     s += group('leg', 'Leg', lActs);
     const bActs = [];
-    if (real.length >= 2 && !bs.length) bActs.push(actionBtn('boxFit', 'Contract box', 'title="Draw a contract box snugly around the selected tensors"'));
+    if (ts.length >= 2 && !bs.length) bActs.push(actionBtn('boxFit', 'Contract box', 'title="Draw a contract box snugly around the selected tensors"'));
     const loopOut = l => isLoop(l) && !legPoly(l, 16).every(p => pointInPoly(p, bs[0].pts));
     if (bs.length === 1 && (ts.some(t => !pointInPoly([t.x, t.y], bs[0].pts)) || ls.some(loopOut)))
       bActs.push(actionBtn('boxAdd', 'Add to box', 'title="Stretch the contract box to take in the selected tensors and loops outside it"'));
@@ -253,11 +248,11 @@ function renderPanel() {
 
   /* ADD A LEG and ALIGN (side by side when both are shown) */
   let pad = '', align = '';
-  if (real.length) {
+  if (ts.length) {
     pad = `<div class="dirpad">`;
     for (const d of ['nw', 'n', 'ne', 'w', 'c', 'e', 'sw', 's', 'se']) {
       pad += d === 'c'
-        ? `<div class="dircenter">${shapeIconSVG(real[0].shape, real[0].fill, 30, real[0].shape === 'hand' ? real[0] : undefined)}</div>`
+        ? `<div class="dircenter">${shapeIconSVG(ts[0].shape, ts[0].fill, 30, ts[0].shape === 'hand' ? ts[0] : undefined)}</div>`
         : `<button class="dirbtn" data-action="addLeg" data-dir="${d}" title="Add leg ${d.toUpperCase()}"${LEG_KEYS[d] ? ` data-key="${LEG_KEYS[d]}"` : ''}>${ARROWS[d]}</button>`;
     }
     pad += `</div>`;
@@ -272,14 +267,14 @@ function renderPanel() {
   else if (align) h += section('Align', align);
 
   /* TENSOR */
-  if (real.length) {
-    const t = real[0];
+  if (ts.length) {
+    const t = ts[0];
     let x = optionRow('Shape', shapeGrid(t.shape, 'setShape'));
-    if (real.length === 1) x += optionRow('Size', `${num('w', t.w, 'min="0" step="2" title="Width"', '')}<span class="x">×</span>${num('h', t.h, 'min="0" step="2" title="Height"')}`);
+    if (ts.length === 1) x += optionRow('Size', `${num('w', t.w, 'min="0" step="2" title="Width"', '')}<span class="x">×</span>${num('h', t.h, 'min="0" step="2" title="Height"')}`);
     x += optionRow('Color', colorRow('fill', t.fill)) + edgeRow('Edge', 'stroke', t.stroke, num('sw', t.sw, 'min="0" step="0.2" title="Width"'));
     x += optionRow('Turn', `<div class="iconrow">${iconBtn('rotL', 'rotL', 'Rotate left 90° (⇧R)')}${iconBtn('rotR', 'rotR', 'Rotate right 90° (R)')}${iconBtn('flipV', 'flipV', 'Reflect vertically')}${iconBtn('flipH', 'flipH', 'Reflect horizontally')}${num('rot', t.rot || 0, 'step="15" class="angle" title="Angle in degrees"', '°')}</div>`);
     x += textRows(textField('tlabel', t.label.text, 'e.g. U^\\dagger'), colorChip('tlabel', t.label.color), num('tsize', t.label.size, 'min="4" step="1" title="Font size"'), t.label, 'tlabel');
-    h += section(real.length > 1 ? `Tensors (${real.length})` : 'Tensor', x);
+    h += section(ts.length > 1 ? `Tensors (${ts.length})` : 'Tensor', x);
   }
 
   /* LEG */
@@ -351,7 +346,7 @@ function renderPanel() {
 
 /* ---------- applying values ---------- */
 const COLOR_FIELDS = {
-  fill: c => selTensors().filter(t => !isAnchor(t)).forEach(t => (t.fill = c)),
+  fill: c => selTensors().forEach(t => (t.fill = c)),
   stroke: c => selTensors().forEach(t => (t.stroke = c)),
   tlabel: c => selTensors().forEach(t => (t.label.color = c)),
   legColor: c => selLegs().forEach(l => (l.color = c)),
@@ -366,17 +361,16 @@ const COLOR_FIELDS = {
 };
 
 const PROPS = {
-  // as resizeTensor: legs pinned on the edge stay on it, open legs keep their length outside it
-  w: v => selTensors().filter(t => !isAnchor(t)).forEach(t => resizeTensor(t, Math.max(MIN_SIDE, +v || 0), t.h)),
-  h: v => selTensors().filter(t => !isAnchor(t)).forEach(t => resizeTensor(t, t.w, Math.max(MIN_SIDE, +v || 0))),
+  w: v => selTensors().forEach(t => resizeTensor(t, Math.max(MIN_SIDE, +v || 0), t.h)),
+  h: v => selTensors().forEach(t => resizeTensor(t, t.w, Math.max(MIN_SIDE, +v || 0))),
   sw: v => selTensors().forEach(t => (t.sw = Math.max(0, +v))),
   rot: v => {
-    if (!selIsGroup()) return setRotation(selTensors().map(t => t.id), +v || 0);
+    if (!selIsGroup()) return setRotation(selTensors().map(t => t.id), +v || 0, legsTurnToo());
     // a group turns as a whole, so that the first tensor ends up at this angle
-    const t0 = selTensors().find(t => !isAnchor(t)) || selTensors()[0], deg = (+v || 0) - (t0.rot || 0);
+    const t0 = selTensors()[0], deg = (+v || 0) - (t0.rot || 0);
     if (Math.abs(deg) > 1e-9) turnSelection(deg);
   },
-  tlabel: v => selTensors().filter(t => !isAnchor(t)).forEach(t => (t.label.text = v)),
+  tlabel: v => selTensors().forEach(t => (t.label.text = v)),
   tsize: v => selTensors().forEach(t => (t.label.size = Math.max(4, +v || settings.textSize))),
   llabel: v => selLegs().forEach(l => (l.label.text = v)),
   lsize: v => selLegs().forEach(l => (l.label.size = Math.max(4, +v || settings.textSize))),
@@ -419,12 +413,12 @@ const ACTIONS = {
     ids.forEach(id => sel.delete(id)); made.forEach(o => sel.add(o.id));
   },
   merge: () => {
-    const order = selOrder().filter(t => !isAnchor(t));
+    const order = selOrder();
     const m = mergeTensors(order.map(t => t.id), order.length ? order[order.length - 1].id : null);
     sel.clear(); if (m) sel.add(m.id);
   },
   matchSize: () => {
-    const order = selOrder().filter(t => !isAnchor(t));
+    const order = selOrder();
     // each keeps its own proportions; its longer side becomes as long as the first one's longer side
     const side = Math.max(order[0].w, order[0].h);
     order.slice(1).forEach(t => { const k = side / Math.max(t.w, t.h); resizeTensor(t, t.w * k, t.h * k); });
@@ -434,10 +428,9 @@ const ACTIONS = {
   splitTensor: () => { const l = selLegs()[0], t = l.b ? splitLink(l.id, 'circle') : splitOpenLeg(l.id, 'circle'); sel.clear(); if (t) sel.add(t.id); },
   putOnLink: () => {
     const tids = selTensors().map(t => t.id), lids = selLegs().map(l => l.id);
-    const done = legsThrough(tids, lids).length ? putOnLegsHere(tids, lids) : [putOnLink(tids[0], lids[0])].filter(Boolean);
+    const here = putOnLegsHere(tids, lids), done = here.length ? here : [putOnLink(tids[0], lids[0])].filter(Boolean);
     sel.clear(); done.forEach(t => sel.add(t.id));
   },
-  splitAnchor: () => { const t = splitLink(selLegs()[0].id, 'point'); sel.clear(); if (t) sel.add(t.id); },
   // QR / SVD: the label picked (picked again: none), turning about each cut's middle
   cutLabel: el => {
     const cuts = selLines().filter(w => w.kind === 'cut'), L2 = el.dataset.label;
@@ -483,18 +476,19 @@ const ACTIONS = {
   delete: () => { deleteIds([...sel]); sel.clear(); },
   setShape: el => {
     const key = el.dataset.shape, def = getShapeDef(key);
-    selTensors().filter(t => !isAnchor(t)).forEach(t => {
+    selTensors().forEach(t => {
       const wasDot = isDot(t);
-      t.shape = key; t.w = def.w; t.h = def.h; delete t.pts;
+      keepLegs(t, () => { t.shape = key; t.w = def.w; t.h = def.h; delete t.pts; });
+      delete t.label.at;
       if (key === 'dot') { t.fill = BLACK; t.stroke = 'none'; }
       else if (wasDot) { t.fill = settings.newFill; t.stroke = settings.edge; }
     });
   },
   // one object turns in place; a group turns / reflects as a whole about its centre
-  rotL: () => selIsGroup() ? turnSelection(-90) : rotateTensors(selTensors().map(t => t.id), -90),
-  rotR: () => selIsGroup() ? turnSelection(90) : rotateTensors(selTensors().map(t => t.id), 90),
-  flipH: () => selIsGroup() ? flipSelection('h') : flipTensors(selTensors().map(t => t.id), 'h'),
-  flipV: () => selIsGroup() ? flipSelection('v') : flipTensors(selTensors().map(t => t.id), 'v'),
+  rotL: () => selIsGroup() ? turnSelection(-90) : rotateTensors(selTensors().map(t => t.id), -90, legsTurnToo()),
+  rotR: () => selIsGroup() ? turnSelection(90) : rotateTensors(selTensors().map(t => t.id), 90, legsTurnToo()),
+  flipH: () => selIsGroup() ? flipSelection('h') : flipTensors(selTensors().map(t => t.id), 'h', legsTurnToo()),
+  flipV: () => selIsGroup() ? flipSelection('v') : flipTensors(selTensors().map(t => t.id), 'v', legsTurnToo()),
   selectNetwork: () => { const net = networkToSelect(); if (net) selectNetwork(net); }
 };
 

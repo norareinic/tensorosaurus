@@ -7,7 +7,7 @@ const boxRing = t => {
   const out = [];
   for (let i = 0; i < 32; i++) {
     const a = i / 32 * 2 * Math.PI, d = [Math.cos(a), Math.sin(a)];
-    const e = isAnchor(t) ? [t.x, t.y] : edgePoint(t, d), g = BOX_PAD + (isAnchor(t) ? 0 : (t.sw || 0) / 2);
+    const e = edgePoint(t, d), g = BOX_PAD + (t.sw || 0) / 2;
     out.push([e[0] + d[0] * g, e[1] + d[1] * g]);
   }
   return out;
@@ -61,7 +61,7 @@ test('Contract box keeps every leg between its tensors inside, with room, and ke
   const bot = [-240, -72, 72, 240].map(x => addTensor({ x, y: 288 }));
   addLink(top.id, al.id); addLink(top.id, be.id);
   addLink(al.id, bot[0].id); addLink(al.id, bot[1].id); addLink(be.id, bot[2].id); addLink(be.id, bot[3].id);
-  const bent = addLink(top.id, be.id); bent.bend = 40; // a curvy leg inside the box too
+  bendLink(addLink(top.id, be.id), 40); // a curvy leg inside the box too
   const pick = [top, be, bot[1], bot[2], bot[3]];
   select(...pick.map(t => t.id)); clickRight('boxFit');
   const b = state.boxes[0], ids = new Set(pick.map(t => t.id));

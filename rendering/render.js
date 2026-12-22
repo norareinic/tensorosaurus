@@ -31,13 +31,14 @@
    - Labels: placeLegLabel(l, side) puts one beside its leg, clear of it; look at the render for clashes.
    Making things
      addTensor({x, y, shape, w, h, rot, fill, stroke, sw, label: {text, size, color, italic, font}})   shape: circle (48 × 48),
-       square (48), rect (72 × 48), triangle (48), corner (72, a right triangle,
-       right angle at the bottom left, x, y its centroid), dot (27, black), point (an anchor point: no outline, legs meet there)
+       square (48), rect (72 × 48), triangle (60), corner (72, a right triangle,
+       right angle at the bottom left, x, y its centroid), dot (27, black)
      addHandTensor(pts, {fill, label, …})   a tensor with a smooth outline of its own through pts ([[x, y], …], every 5 pt or so)
+     A leg's ends stay at their spots on the edges: place the tensors first, then their legs.
      addLink(a, b, {label: {text, size, color, italic, font, t, off}, color, sw, dash})   a leg between tensors a and b (ids);
        a === b: a loop, needs tan (see contractTogether); label t: where along the leg (0…1), off: how far off it
      addOpenLeg(tid, dir, {len, label, color, sw, dash})   dir: 'n' 'ne' 'e' 'se' 's' 'sw' 'w' 'nw' or [dx, dy];
-       len from the centre (default: LEG_OUT = 42 pt past the edge, its end on the 6 pt steps in the eight named directions)
+       len from the centre (default: LEG_OUT = 42 pt from the edge, its end on the 6 pt steps in the eight named directions)
      addText({x, y, text, size, color, italic, font, align: 'left'|'center'|'right', rot})   text: '\n' for new lines;
        LaTeX-like A_i^{\dagger}, \chi, \hat{m} (also \bar \tilde \dot \vec, over several letters too), d m^3 t^2 (a space is a space); italic (true): the whole text, as in labels;
        font: 'cm' (Computer Modern) or 'sans' (DejaVu Sans). Labels start as 'cm' italic, as in LaTeX; texts as 'sans'
@@ -48,7 +49,7 @@
        rectangle (color: its fill, as a rule a pale one: paleOf(TOMATO), or 'none'); 'hand' smooths the points into a curve that bulges past them
      addPreset({type: 'mps'|'mpo'|'peps'|'ttn', at: [x, y] (needed), fill, n | lx, ly | depth})   the new tensor ids
    Shaping legs (l: a leg object; points in pt)
-     legEndAt(l, 'a'|'b', p)   that end on its tensor's edge at the point nearest p (pinned there)
+     legEndAt(l, 'a'|'b', p)   that end on its tensor's edge at the point nearest p
      freeEndAt(l, p)            an open leg's free end at p
      legMiddleTo(l, p)          bend the leg so its middle goes through p (ends stay)
      levelLegs(ids)             the app's Level: straight, side by side, straight out of straight sides
@@ -57,7 +58,8 @@
    Editing as in the app
      connectChain(tids)   links in that order; contractTogether(l1id, l2id)   two open legs → a link (one tensor: a loop)
      contractViaLeg(lid, tid); cutLinks(ids); splitLink(lid, shape, at); mergeTensors(tids, keepId) (Contract)
-     rotateTensors(tids, deg); flipTensors(tids, 'h'|'v'); resizeTensor(t, w, h); deleteIds(ids)
+     rotateTensors(tids, deg); flipTensors(tids, 'h'|'v') (each in place, its legs staying where they are; a third argument
+       true turns the legs too); resizeTensor(t, w, h); deleteIds(ids)
      selection-based ones: sel.clear(); ids.forEach(id => sel.add(id)); then alignSelection('left'|'hcenter'|…|'dh'|'dv'),
        turnSelection(deg), flipSelection('h'|'v') (about the middle of the tensors); selectNetwork(tids) selects whole networks
    Looking things up: state.tensors / legs / texts / lines / boxes, tensorById(id), legById(id), legGeom(l) ({p0, p1,

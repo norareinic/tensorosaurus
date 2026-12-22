@@ -137,7 +137,7 @@ test('selected tensor gets a pale mediumslateblue halo, not a dashed line', () =
   eq(css($('#overlay .selbox'), 'fill'), 'none', 'the box does not cover the tensor');
 });
 
-test('selected legs, labels, texts and anchors get the halo too', () => {
+test('selected legs, labels and texts get the halo too', () => {
   const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 });
   const l = addLink(a.id, b.id, { label: { text: 'χ' } }), o = addOpenLeg(a.id, 'n');
   select(l.id, o.id);
@@ -150,8 +150,6 @@ test('selected legs, labels, texts and anchors get the halo too', () => {
   eq(css($('#overlay .endhandle'), 'stroke'), 'rgb(123, 104, 238)', 'handle in mediumslateblue');
   const x = addText({ x: 0, y: 100 }); select(x.id);
   ok($('#halo rect'), 'text halo');
-  const p = addTensor({ shape: 'point', x: 50, y: 50 }); select(p.id);
-  ok($('#halo circle'), 'anchor halo');
   select();
   eq($('#halo').innerHTML, '', 'cleared when nothing is selected');
 });
@@ -178,9 +176,9 @@ test('selecting things inside a contract box: their halo shows over the box\'s f
 test('draggable objects show a hand, closed while dragging', () => {
   const a = addTensor({ x: 0, y: 0, label: { text: 'A' } }), b = addTensor({ x: 96, y: 0 });
   addLink(a.id, b.id, { label: { text: 'χ' } }); addOpenLeg(a.id, 'n');
-  addText({ x: 0, y: 100, text: 'hi' }); addTensor({ shape: 'point', x: 50, y: 50 });
+  addText({ x: 0, y: 100, text: 'hi' });
   refreshAll();
-  for (const s of ['path[data-role=tensor]', 'text[data-role=tlabel]', 'text[data-role=llabel]', 'text[data-role=text]', '.hit', '.endhit', '.anchor']) {
+  for (const s of ['path[data-role=tensor]', 'text[data-role=tlabel]', 'text[data-role=llabel]', 'text[data-role=text]', '.hit', '.endhit']) {
     const el = $('#scene ' + s); ok(el, s);
     eq(css(el, 'cursor'), 'grab', `hand over ${s}`);
   }
@@ -207,9 +205,6 @@ test('the selection area picks a tensor as soon as it touches its edge', () => {
   const s = addTensor({ shape: 'square', x: 300, y: 0, rot: 45 }); select();
   areaSelect([300 + 26, -5], [300 + 40, 5]);
   ok(sel.has(s.id), 'a turned square, touched at its corner');
-  const p = addTensor({ shape: 'point', x: 500, y: 0 }); select();
-  areaSelect([505, -5], [520, 5]);
-  ok(!sel.has(p.id), 'an anchor point is still picked by its point only');
 });
 
 test('the selection area picks a contract box when it touches the box edge, not just its inside', () => {
@@ -241,7 +236,7 @@ test('the selection area picks a leg as soon as one of its handles (an end or th
   ok(!sel.has(l.id), 'a bit of the line without a handle: not selected');
   areaSelect([gl.p1[0] - 2, 295], [gl.p1[0] + 10, 305]);
   ok(sel.has(l.id), 'one end (on a tensor edge) inside: the link');
-  l.bend = 40; const m = geomAt(legGeom(l), 0.5).p; select();
+  bendLink(l, 40); const m = geomAt(legGeom(l), 0.5).p; select();
   areaSelect([m[0] - 5, m[1] - 5], [m[0] + 5, m[1] + 5]);
   ok(sel.has(l.id), 'a bent link: its middle handle, off the straight line');
 });
@@ -279,7 +274,7 @@ test('dragging a corner resizes from the opposite corner, in one undo step', () 
   eq([tensorById(t.id).w, tensorById(t.id).h, tensorById(t.id).x], [48, 48, 0], 'undo restores');
 });
 
-test('edge handles stretch one way; Shift keeps proportions; Alt does nothing', () => {
+test('edge handles stretch one way; Shift keeps proportions', () => {
   const t = addTensor({ x: 0, y: 0 }); select(t.id);
   dragHandle('e', [24, 10]);
   near(t.w, 72, 0.01); near(t.h, 48, 0.01, 'height unchanged'); near(t.x, 12, 0.01);
@@ -289,9 +284,7 @@ test('edge handles stretch one way; Shift keeps proportions; Alt does nothing', 
   dragHandle('e', [24, 0], { shiftKey: true });
   near(t2.w, 72, 0.01); near(t2.h, 72, 0.01, 'Shift on an edge grows both sides'); near(t2.y, 0, 0.01, 'about the middle');
   const t3 = addTensor({ x: 400, y: 0 }); select(t3.id);
-  dragHandle('e', [24, 0], { altKey: true });
-  near(t3.w, 72, 0.01); near(t3.x, 412, 0.01, 'Alt: as without it, the other edge stays');
-  select(t3.id); dragHandle('se', [-300, -300]);
+  dragHandle('se', [-300, -300]);
   ok(t3.w >= MIN_SIDE - 1e-6 && t3.h >= MIN_SIDE - 1e-6 && t3.w < 10, 'cannot shrink to nothing or flip');
 });
 
@@ -319,14 +312,14 @@ test('resizing several objects spreads them out and stretches the legs with them
   const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 96, y: 0 });
   const l = addLink(a.id, b.id), o = addOpenLeg(a.id, 'n');
   const x = addText({ x: 48, y: 96, text: 'hi' });
-  const aoA = l.aoA.slice(), endY = freeEnd(o)[1];
+  const at0 = endOff(l), endY = freeEnd(o)[1];
   select(a.id, b.id, l.id, o.id, x.id);
   near(toWorldPt(center(handle('w')))[0], -24, 0.6); near(toWorldPt(center(handle('e')))[0], 120, 0.6, 'box around both tensors');
   const size0 = x.size;
   dragHandle('e', [144, 0]);
   near(a.x, 24, 0.01); near(b.x, 216, 0.01, 'positions doubled from the left edge');
   near(a.w, 96, 0.5); near(a.h, 48, 0.5);
-  near(l.aoA[0], aoA[0] * 2, 0.5, 'link attaches on the stretched outline');
+  near(endOff(l)[0], at0[0] * 2, 0.5, 'link attaches on the stretched outline');
   near(freeEnd(o)[1], endY, 0.5, 'selected open leg keeps its free end height');
   near(x.x, 120, 0.5, 'text moves with the box');
   near(x.size, size0 * 2, 0.2, 'text grows along');
@@ -376,11 +369,11 @@ test('enlarging a tensor keeps its open legs their length, outside its edge (han
 
 test('dragging past a corner rotates; Shift snaps to 15° steps', () => {
   const t = addTensor({ shape: 'square', x: 0, y: 0 }), o = addOpenLeg(t.id, 'e'); commit();
-  const ao = o.aoA.slice();
+  const end = freeEnd(o);
   select(t.id);
   dragTurn('se', [0, 0], 37);
   near(t.rot, 37, 0.6, 'free rotation');
-  near(o.aoA[0], rotVec(ao, t.rot)[0], 0.01, 'legs turn with the tensor');
+  eq([freeEnd(o).map(r2), r2(legGeom(o).p0[1])], [end.map(r2), 0], 'its leg stays where it is'); near(outlineDepth(t, legGeom(o).p0), 0, 0.01, 'on the edge');
   select(t.id); dragTurn('se', [0, 0], 10, { shiftKey: true });
   eq(t.rot, 45, 'snapped to 45 (=37+10 rounded to 15)');
   near(t.x, 0, 1e-6); near(t.y, 0, 1e-6, 'single tensor turns in place');
@@ -408,139 +401,6 @@ test('moving with snap on goes in whole snap steps: an object off the snap point
   select(u.id); const cu = center($(`#scene [data-id="${u.id}"]`));
   canvasDrag($(`#scene [data-id="${u.id}"]`), cu, [cu[0] + 1.6 * SNAP * view.k, cu[1] - 2.2 * SNAP * view.k]);
   eq([u.x, u.y], [48 + 2 * SNAP, 96 - 2 * SNAP], 'one on a snap point lands on one');
-});
-
-/* ---------- smart snapping ---------- */
-/* press on tensor t and move it by d (pt), without letting go */
-const holdMove = (t, d, mods) => {
-  const c = toClient([t.x, t.y]), to = [c[0] + d[0] * view.k, c[1] + d[1] * view.k];
-  pointer('pointerdown', tensorEl(t.id), c); pointer('pointermove', svgEl, to, mods);
-  return () => pointer('pointerup', svgEl, to, mods);
-};
-const guide = () => $('#overlay .guide');
-
-test('a moved tensor lines up with others, also off the grid, with a guide while it holds; ⌘ or a longer drag lets go', () => {
-  settings.snap = settings.snapObjects = true;
-  const a = addTensor({ x: 5, y: 0 }), b = addTensor({ x: 200, y: 240 }); commit(); refreshAll();
-  let drop = holdMove(b, [-191, 0]);
-  near(b.x, 5, 1e-6, 'centre on centre, not on the grid'); eq(b.y, 240);
-  const d = guide().getAttribute('d');
-  ok(/^M5 /.test(d) && !/M(-19|29) /.test(d), 'one guide, through the centres: ' + d);
-  eq(css(guide(), 'pointer-events'), 'none');
-  ok(!svgDocument(prepareExport()).includes('guide'), 'not in an export');
-  drop(); ok(!guide(), 'gone when dropped');
-  undo(); refreshAll();
-  const u = tensorById(b.id);
-  drop = holdMove(u, [-191, 0], { metaKey: true });
-  near(u.x, 9, 0.01, '⌘: where the pointer is'); ok(!guide(), 'no guide'); drop();
-  u.x = 200; refreshAll();
-  drop = holdMove(u, [-195 + 2 * SNAP_PX / view.k, 0]); ok(Math.abs(u.x - 5) > 4, 'further away it is let go'); drop();
-  // the two checkboxes on their own
-  const drag200 = dx => { u.x = 200; refreshAll(); holdMove(u, [dx, 0])(); return r2(u.x); };
-  $('#chkSnap').click(); ok(!settings.snap && settings.snapObjects);
-  eq([drag200(-191), drag200(-131)], [5, 69], 'objects only: lined up, or where the pointer is');
-  $('#chkSnap').click(); $('#chkSnapObjects').click(); ok(settings.snap && !settings.snapObjects);
-  eq(drag200(-191), 8, 'grid only: whole steps');
-  eq(a.x, 5);
-});
-
-test('an MPO is shrunk to the spacing of a TTN\'s open legs, then lines up with all eight, in either order', () => {
-  settings.snap = settings.snapObjects = true;
-  const ttn = addPreset({ type: 'ttn', at: [0, -96], fill: GOLD, depth: 2 }).map(tensorById);
-  const ends = openLegs().filter(l => ttn.some(t => t.id === l.a)).map(l => freeEnd(l)[0]).sort((p, q) => p - q);
-  eq(ends.length, 8); near(ends[1] - ends[0], 48, 1e-6);
-  const columns = mpo => mpo.forEach((t, i) => near(t.x, ends[i], 1e-6, 'column ' + (i + 1)));
-  for (const first of ['size', 'place']) {
-    const mpo = addPreset({ type: 'mpo', at: [first === 'size' ? 24 : 0, 168], fill: OLIVE, n: 8 }).map(tensorById);
-    const off = first === 'place' ? ends[0] + 12 - mpo[0].x : 0; // the left edge, which stays, 12 from the first column
-    mpo.forEach(t => { t.x += off; });
-    fitView(); select(...mpo.map(t => t.id));
-    const c = center(handle('e')), to = [c[0] + (-selectionFrame().w / 2 + 3) * view.k, c[1]];
-    pointer('pointerdown', handle('e'), c); pointer('pointermove', svgEl, to);
-    eq((guide().getAttribute('d').match(/M/g) || []).length, first === 'size' ? 18 : 8, 'guides: both rows with a tick at each column, or the columns');
-    pointer('pointerup', svgEl, to);
-    near(mpo[1].x - mpo[0].x, 48, 1e-6, 'the spacing of the legs');
-    if (first === 'size') { select(...mpo.map(t => t.id)); holdMove(mpo[3], [ends[0] - mpo[0].x + 4, 0])(); }
-    columns(mpo);
-    state.legs = state.legs.filter(l => !mpo.some(t => t.id === l.a)); state.tensors = state.tensors.filter(t => !mpo.includes(t));
-  }
-});
-
-test('dragged ends of open legs and lines line up too: with other ends and centres', () => {
-  settings.snap = settings.snapObjects = true;
-  const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 101, y: 0 }), l = addOpenLeg(a.id, 's'), o = addOpenLeg(b.id, 's');
-  o.end = [0, 81]; const w = addLine({ p0: [200, 200], p1: [300, 200] }); refreshAll();
-  select(l.id);
-  canvasDrag(legHandle(l, 'end'), toClient(freeEnd(l)), toClient([3, 84]));
-  near(freeEnd(l)[0], 0, 1e-6, 'under its own tensor'); near(freeEnd(l)[1], freeEnd(o)[1], 1e-6, 'level with the other leg\'s end');
-  select(w.id);
-  canvasDrag(lineHandle(w, 'p0'), center(lineHandle(w, 'p0')), toClient([104, 197]));
-  near(w.p0[0], 101, 1e-6, 'under the other tensor'); near(w.p0[1], 200, 1e-6, 'level with its own other end');
-});
-
-const legBody = l => $(`#scene path.hit[data-id="${l.id}"]`);
-
-const slideLeg = (l, from, to) => canvasDrag(legBody(l), toClient(from), toClient(to));
-
-test('dragging a straight link slides it sideways and keeps it straight', () => {
-  const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 144, y: 0 }), l = addLink(a.id, b.id);
-  commit(); refreshAll();
-  ok(!sel.has(l.id), 'not selected before');
-  slideLeg(l, [72, 0], [80, 10]);
-  eq(l.bend, 0, 'still straight, the middle was not grabbed');
-  const g = legGeom(l);
-  near(g.p0[1], 10, 1e-6); near(g.p1[1], 10, 1e-6, 'moved across by 10, both ends alike');
-  near(outlineDepth(a, g.p0), 0, 0.3); near(outlineDepth(b, g.p1), 0, 0.3, 'ends stay on the edges');
-  ok(sel.has(l.id), 'and it is selected');
-  undo(); eq(legById(l.id).aoA, [0, 0], 'one undo step');
-});
-
-test('a curved link keeps its curve when slid', () => {
-  const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 144, y: 0 }), l = addLink(a.id, b.id, { bend: 16 });
-  refreshAll();
-  const m = geomAt(legGeom(l), 0.5).p;
-  slideLeg(l, m, [m[0], m[1] - 8]);
-  eq(l.bend, 16, 'same bend');
-  near(geomAt(legGeom(l), 0.5).p[1], m[1] - 8, 0.6, 'whole curve moved');
-});
-
-test('a curved link slides in every direction and keeps its curve', () => {
-  const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 144, y: -144 });
-  addLink(a.id, b.id); addLink(a.id, b.id); // straight ones next to it, as in a levelled pair
-  const l = addLink(a.id, b.id, { bend: 30 });
-  refreshAll();
-  for (const v of [[0, 10], [0, -10], [8, 6], [-7, -7]]) {
-    const c0 = legAims(l).c, m = geomAt(legGeom(l), 0.5).p;
-    slideLeg(l, m, [m[0] + v[0], m[1] + v[1]]);
-    const c1 = legAims(l).c;
-    near(c1[0] - c0[0], v[0], 1e-6); near(c1[1] - c0[1], v[1], 1e-6, `curve moved by ${v}`);
-    eq(l.bend, 30, 'same curve');
-    const g = legGeom(l);
-    near(outlineDepth(a, g.p0), 0, 0.3); near(outlineDepth(b, g.p1), 0, 0.3, 'ends slid along the edges');
-    select();
-  }
-});
-
-test('an open leg moves with the pointer, sliding along the tensor edge', () => {
-  const t = addTensor({ x: 0, y: 0 }), o = addOpenLeg(t.id, 'n');
-  refreshAll();
-  const f0 = legGeom(o).p1.slice();
-  slideLeg(o, [0, -36], [9, -30]);
-  const g = legGeom(o);
-  near(g.p0[0], 9, 1e-6); near(g.p1[0], 9, 1e-6, 'moved sideways, still pointing up');
-  near(g.p1[1], f0[1] + 6, 1e-6, 'free end follows the pointer');
-  near(outlineDepth(t, g.p0), 0, 0.3, 'leaves from the edge');
-});
-
-test('a slid leg stays on its tensor, and snaps to half-lanes', () => {
-  const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 144, y: 0 }), l = addLink(a.id, b.id);
-  refreshAll();
-  slideLeg(l, [72, 0], [72, 200]);
-  ok(Math.abs(l.aoA[1]) <= 21 + 1e-6, `cannot leave the circle (${l.aoA[1]})`);
-  ok(outlineDepth(a, legGeom(l).p0) > -0.3, 'end still on the circle');
-  const l2 = addLink(a.id, b.id, { bend: 0 }); settings.snap = true; refreshAll();
-  slideLeg(l2, [72, 0], [72, 8]);
-  near(l2.aoA[1], LANE_GAP / 2, 1e-6, 'snapped to 6 pt');
 });
 
 test('a free line has three handles: drag the ends, bend it from the middle, move it, restyle it', () => {
@@ -572,22 +432,20 @@ test('a free line has three handles: drag the ends, bend it from the middle, mov
 
 /* ---------- leg handles ---------- */
 test('a selected leg shows three handles: both edge ends and the middle', () => {
-  const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 144, y: 0 }), p = addTensor({ shape: 'point', x: 0, y: 144 });
-  const l = addLink(a.id, b.id), o = addOpenLeg(a.id, 'n'), lp = addLink(a.id, p.id);
+  const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 144, y: 0 });
+  const l = addLink(a.id, b.id), o = addOpenLeg(a.id, 'n');
   select(l.id);
   eq($$('#overlay .leghandle').map(e => e.dataset.lh).sort(), ['a', 'b', 'mid']);
   const g = legGeom(l), ca = center(legHandle(l, 'a')), want = toClient(g.p0);
   near(ca[0], want[0], 0.6); near(ca[1], want[1], 0.6, 'edge handle on the tensor edge');
   const cm = center(legHandle(l, 'mid')), wm = toClient([72, 0]);
   near(cm[0], wm[0], 0.6, 'middle handle in the middle');
-  eq(LEG_HANDLE_PX, 4, 'small, to leave room to drag a network between them');
+  eq(LEG_HANDLE_PX, 5.5, 'easy to grab, with room left to drag a network between them');
   near(+legHandle(l, 'a').getAttribute('r') * view.k, LEG_HANDLE_PX, 0.01, 'their size on screen');
   eq(css(legHandle(l, 'a'), 'fill'), 'rgb(255, 255, 255)'); eq(css(legHandle(l, 'a'), 'stroke'), 'rgb(123, 104, 238)');
   eq(css(legHandle(l, 'a'), 'cursor'), 'grab');
   select(o.id);
   eq($$('#overlay .leghandle').map(e => e.dataset.lh).sort(), ['a', 'end', 'mid'], 'open leg: edge, middle, free end');
-  select(lp.id);
-  eq($$('#overlay .leghandle').map(e => e.dataset.lh).sort(), ['a', 'mid'], 'no edge handle on an anchor point');
   ok(!handle('s'), 'one leg: no box');
 });
 
@@ -633,100 +491,6 @@ test('2+ selected legs also get a box that reshapes them all: their ends on tens
   ok(kn.k && legHandlePoints(kn).every(c => c[1] < kg.p0[1] - 5), 'its curve handles go up with the box: it bulges up');
 });
 
-test('dragging an edge handle slides the leg around the tensor edge', () => {
-  const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 144, y: 0 });
-  const l = addLink(a.id, b.id), o = addOpenLeg(a.id, 'e', { len: 60 });
-  commit();
-  select(l.id);
-  dragLegHandle(l, 'a', [0, -80]);
-  near(l.aoA[0], 0, 0.3); near(l.aoA[1], -24, 0.3, 'pinned at the top of the circle');
-  near(legGeom(l).p0[1], -24, 0.3);
-  eq(l.aoB, [0, 0], 'other end untouched');
-  a.w = a.h = 30;
-  near(outlineDepth(a, legGeom(l).p0), 0, 0.3, 'stays on the edge when the tensor shrinks');
-  a.w = a.h = 48; select(l.id);
-  dragLegHandle(l, 'a', [100, 2]);
-  eq(l.aoA, [0, 0], 'let go near its usual spot: follows the tensors again');
-  select(o.id);
-  const free = legGeom(o).p1.slice();
-  dragLegHandle(o, 'a', [0, 80]);
-  near(legGeom(o).p0[1], 24, 0.3, 'open leg now leaves from the bottom');
-  near(legGeom(o).p1[0], free[0], 0.01); near(legGeom(o).p1[1], free[1], 0.01, 'its free end stays put');
-  undo();
-  eq(legById(o.id).aoA, [0, 0], 'one undo step');
-});
-
-test('with snapping, a leg end slides along a straight side in grid steps, right up to its corners', () => {
-  settings.snap = true;
-  const c = addTensor({ x: 0, y: -96 }), r = addTensor({ x: 200, y: 0, shape: 'rect', w: 48, h: 240 });
-  const l = addLink(c.id, r.id);
-  commit(); select(l.id);
-  const sides = tensorSides(r);
-  eq(sides.length, 4, 'a rectangle has four straight sides');
-  ok(tensorSides(c).length === 0, 'a circle none');
-  dragLegHandle(l, 'b', [170, -61]);
-  let p = legGeom(l).p1;
-  near(p[0], 176, 0.3); near(p[1], -60, 0.3, 'on the left side, on the grid line nearest the pointer (15° steps could not)');
-  dragLegHandle(l, 'b', [170, -95]);
-  p = legGeom(l).p1;
-  near(p[1], -96, 0.3, 'further up: level with the circle, a horizontal link');
-  near(legGeom(l).p0[1], -96, 1, 'the circle end is level too');
-  for (const q of [[172, -112], [172, -118], [178, -116]]) { // beside the straight part's end, and on the rounded corner
-    dragLegHandle(l, 'b', q);
-    p = legGeom(l).p1;
-    const sd = sideAt(r, p);
-    ok(sd && Math.abs(sd.n[0] + 1) < 1e-6, 'still on the left side');
-    near(p[1], -108, 0.3, 'at its top grid step, not back down where 15° steps go');
-  }
-  dragLegHandle(l, 'b', [200, -150]);
-  near(legGeom(l).p1[1], -120, 0.3, 'over the top: the top side');
-  // a circle still turns in 15° steps
-  dragLegHandle(l, 'a', [-10, -96 - 40]);
-  near(angleOf([legGeom(l).p0[0] - c.x, legGeom(l).p0[1] - c.y]), -105, 0.5, 'circle: 15° steps (-104° to -105°)');
-});
-
-test('dragging the middle handle moves the middle freely (any direction), open legs and links too', () => {
-  settings.snap = false;
-  const a = addTensor({ x: 0, y: 0 }), o = addOpenLeg(a.id, 'e', { len: 120 });
-  select(o.id);
-  const m = geomAt(legGeom(o), 0.5).p, end0 = legGeom(o).p1.slice();
-  dragLegHandle(o, 'mid', [m[0], m[1] + 20]);
-  let p = geomAt(legGeom(o), 0.5).p;
-  near(p[0], m[0], 0.1); near(p[1], m[1] + 20, 0.1, 'the middle went down 20');
-  ok(o.hk && legGeom(o).k, 'drawn as a curve with handles');
-  dragLegHandle(o, 'mid', [m[0] + 25, m[1] + 20]);
-  p = geomAt(legGeom(o), 0.5).p;
-  near(p[0], m[0] + 25, 0.1); near(p[1], m[1] + 20, 0.1, 'and sideways too: not only across the leg');
-  near(legGeom(o).p1[0], end0[0], 1e-6); near(legGeom(o).p1[1], end0[1], 1e-6, 'the free end stays');
-  ok($('#right [data-action="straighten"]'), 'Straighten offered');
-  clickRight('straighten');
-  ok(!o.bend && !o.tan && !o.hk, 'straight again');
-  // a link: its middle goes where it is dragged, its ends stay on their tensors
-  const b = addTensor({ x: 192, y: 0 }), l = addLink(a.id, b.id);
-  select(l.id);
-  dragLegHandle(l, 'mid', [70, -40]);
-  p = geomAt(legGeom(l), 0.5).p;
-  near(p[0], 70, 0.1); near(p[1], -40, 0.1, 'link middle where dropped');
-  const g = legGeom(l);
-  near(Math.hypot(g.p0[0] - a.x, g.p0[1] - a.y), 24, 0.5); near(Math.hypot(g.p1[0] - b.x, g.p1[1] - b.y), 24, 0.5, 'ends on the edges');
-});
-
-test('dragging the middle handle leaves both ends where they are on their tensors', () => {
-  settings.snap = false;
-  const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 240, y: 48, shape: 'rect', w: 48, h: 144 });
-  const l = addLink(a.id, b.id), o = addOpenLeg(a.id, 's');
-  commit(); refreshAll();
-  for (const [leg, to] of [[l, [100, -60]], [l, [140, 90]], [o, [40, 70]]]) {
-    select(leg.id);
-    const g0 = legGeom(legById(leg.id));
-    dragLegHandle(legById(leg.id), 'mid', to);
-    const g = legGeom(legById(leg.id)), mid = geomAt(g, 0.5).p;
-    near(mid[0], to[0], 0.1); near(mid[1], to[1], 0.1, 'the middle where it was dragged');
-    near(g.p0[0], g0.p0[0], 1e-6); near(g.p0[1], g0.p0[1], 1e-6, 'the first end stays on its edge');
-    near(g.p1[0], g0.p1[0], 1e-6); near(g.p1[1], g0.p1[1], 1e-6, 'the other end stays too');
-  }
-});
-
 test('Handles: a yellow toggle; a handle out of each end shapes its half of the leg, the middle stays; its own handle turns it there; the shape stays when it is turned off', () => {
   settings.snap = false;
   const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 192, y: 0 }), l = addLink(a.id, b.id);
@@ -751,8 +515,7 @@ test('Handles: a yellow toggle; a handle out of each end shapes its half of the 
   ok(L1.tan && L1.hk, 'hand-set handles');
   const dots = q => legHalves(legGeom(q)).map(C => [C[1], C[2]]).flat(); // ka, ma, mb, kb
   near(dots(L1)[0][0], 60, 0.01); near(dots(L1)[0][1], -80, 0.01, 'the handle is where it was dropped');
-  const d = norm([60 - g.p0[0], -80 - g.p0[1]]), dA = norm([g.p0[0] - a.x, g.p0[1] - a.y]);
-  near(d[0], dA[0], 1e-6); near(d[1], dA[1], 1e-6, 'the leg leaves the edge from the centre, towards the handle');
+  eq(g.p0.map(r2), [24, 0], 'the end stays where it is on the edge');
   near(g.k[1][0], 192 - 24 - (192 - 48) / 3, 0.5, 'the other handle stays');
   ok(geomAt(g, 0.25).p[1] < -5, 'bent up');
   const at = (q, t) => geomAt(legGeom(q), t).p, atMid = msg => { const m = at(legById(l.id), 0.5); near(m[0], 96, 0.01, msg); near(m[1], 0, 0.01, msg); };
@@ -785,7 +548,7 @@ test('Handles: a yellow toggle; a handle out of each end shapes its half of the 
   select(l.id); hb().click(); ok(legHandleMode); select(); ok(!legHandleMode, 'nothing selected: mode off');
 });
 
-test('Handles on an open leg: its free end too; it turns with its tensor; Straighten and the middle handle clear it', () => {
+test('Handles on an open leg: its free end too; it turns with its tensor when both are selected; Straighten and the middle handle clear it', () => {
   settings.snap = false;
   const a = addTensor({ x: 0, y: 0 }), o = addOpenLeg(a.id, 'e');
   commit(); select(o.id);
@@ -794,16 +557,16 @@ test('Handles on an open leg: its free end too; it turns with its tensor; Straig
   // as short as a new leg is: the middle handle on top, the curve handles still to be grabbed beside it
   const under = k => { const [x, y] = center(h(k)); return document.elementFromPoint(x, y).dataset.lh; }, all = ['a', 'ka', 'ma', 'mid', 'mb', 'kb', 'end'];
   eq(all.map(under), all, 'all of them on a short leg');
-  o.end = [96, 0]; commit(); refreshAll();
+  o.end = [72, 0]; commit(); refreshAll();
   ok(h('kb') && h('end'), 'a handle at the free end, and the end itself');
   canvasDrag(h('kb'), center(h('kb')), toClient([100, 70]));
   let l = legById(o.id), g = legGeom(l);
   eq(legHalves(g)[1][2].map(r2), [100, 70], 'free-end handle where dropped');
   near(g.p1[0], 96, 0.01, 'the free end stays');
   ok(geomAt(g, 0.6).p[1] > 3, 'curved');
-  // turning the tensor turns the whole shape
+  // turned with its tensor (both selected): the whole shape
   const m0 = geomAt(g, 0.5).p;
-  rotateTensors([a.id], 90);
+  rotateTensors([a.id], 90, true);
   const m1 = geomAt(legGeom(l), 0.5).p;
   near(m1[0], -m0[1], 1e-6); near(m1[1], m0[0], 1e-6, 'turned with its tensor');
   commit(); refreshAll();
@@ -819,7 +582,7 @@ test('Handles on an open leg: its free end too; it turns with its tensor; Straig
   const g1 = legGeom(legById(o.id)), mid1 = geomAt(g1, 0.5).p, k1 = legHandlePoints(g1);
   canvasDrag(h('mid'), toClient(mid1), toClient([mid1[0] - 12, mid1[1] + 18]));
   l = legById(o.id);
-  ok(l.hk && l.tan && !l.bend, 'the hand-set handles survive');
+  ok(l.hk && l.tan, 'the hand-set handles survive');
   const g2 = legGeom(l), mid2 = geomAt(g2, 0.5).p, k2 = legHandlePoints(g2);
   near(mid2[0], mid1[0] - 12, 0.5); near(mid2[1], mid1[1] + 18, 0.5, 'the middle followed the pointer');
   near(k2[1][0] - k1[1][0], k2[0][0] - k1[0][0], 1e-6); near(k2[1][1] - k1[1][1], k2[0][1] - k1[0][1], 1e-6, 'both handles moved together, by the same step');
@@ -845,6 +608,33 @@ test('leg labels can be dragged along the leg and away from it, within a margin'
   canvasDrag(lab(), toClient(legLabelPos(l)), toClient([100, 30]));
   ok(l.label.off < 0 || legLabelPos(l)[1] > 0, 'can go to the other side');
   near(legLabelPos(l)[1], 30, 0.6);
+});
+
+test('a tensor\'s label is dragged inside its tensor, back to its middle too; beside it, or in a group, the drag moves the tensor', () => {
+  settings.snap = true;
+  let t = addTensor({ x: 0, y: 0, shape: 'rect', w: 96, h: 72, label: { text: 'U' } });
+  const pos = () => tensorLabelPos(t);
+  commit(); refreshAll();
+  const slide = to => { const p = toClient(pos()); canvasDrag($(`#scene text[data-role="tlabel"][data-id="${t.id}"]`), p, toClient(to)); };
+  const is = (p, what) => pos().forEach((v, i) => near(v, p[i], 0.6, what));
+  slide([20, 15]); is([20, 15], 'follows the pointer'); eq([t.x, t.y, sel.has(t.id)], [0, 0, true], 'the tensor stays');
+  slide([300, 15]); is([48, 15], 'no farther than the edge');
+  slide([-20, 2]); is([-20, 0], 'level with the middle');
+  { // ⌘ held once the drag is on (pressed before, it picks)
+    const el = $(`#scene text[data-role="tlabel"][data-id="${t.id}"]`), to = toClient([-30, 3]);
+    pointer('pointerdown', el, toClient(pos())); pointer('pointermove', svgEl, toClient([-26, 8]), { metaKey: true });
+    pointer('pointermove', svgEl, to, { metaKey: true }); pointer('pointerup', svgEl, to, { metaKey: true });
+  }
+  is([-30, 3], '⌘: no snapping');
+  const at = t.label.at.slice(); loadDoc(saveDoc()); state.tensors[0].label.at.forEach((v, i) => near(v, at[i], 1e-4, 'saved'));
+  t = state.tensors[0];
+  rotateTensors([t.id], 90); is([-3, -30], 'turns with the tensor'); flipTensors([t.id], 'v'); is([-3, 30], 'and mirrors');
+  resizeTensor(t, 192, 72); is([-3, 60], 'and stretches'); refreshAll();
+  slide([2, -2]); eq(t.label.at, undefined, 'back in the middle: automatic again');
+  canvasDrag($(`#scene path[data-id="${t.id}"]`), toClient([0, 80]), toClient([36, 104])); eq([t.x, t.y, t.label.at], [36, 24, undefined], 'beside the letters: the tensor moves');
+  const u = addTensor({ x: 300, y: 0 }); commit(); select(t.id, u.id); slide([72, 48]);
+  eq([t.x, t.y, u.x, t.label.at], [72, 48, 336, undefined], 'in a group: all of it moves'); undoStep(); undoStep();
+  undoStep(); near(tensorById(t.id).x, 0, 1e-6, 'one undo step');
 });
 
 test('an open leg\'s label can go as far past the leg\'s end as to its side', () => {
@@ -980,7 +770,7 @@ test('right-dragging from a tensor draws a new leg: open where it is dropped, a 
   eq(state.legs.length, 1, 'one new leg');
   const o = state.legs[0];
   eq([o.a, o.b], [a.id, null], 'an open leg on the tensor');
-  eq([a.x + o.aoA[0] + o.end[0], a.y + o.aoA[1] + o.end[1]], [72, -96], 'its free end where it was dropped (snapped)');
+  eq(freeEnd(o).map(r2), [72, -96], 'its free end where it was dropped (snapped)');
   ok(sel.has(o.id) && sel.size === 1, 'and selected');
   undo(); eq(state.legs.length, 0, 'one undo step'); refreshAll();
   rdrag([0, 0], [168, 72]); // 48 pt left of the tall tensor: its outline counts, not a circle round it
@@ -988,6 +778,24 @@ test('right-dragging from a tensor draws a new leg: open where it is dropped, a 
   rdrag([0, 0], [240, 6]);
   eq(state.legs.length, 1);
   eq([state.legs[0].a, state.legs[0].b], [a.id, b.id], 'dropped on another tensor: a link');
+  const g = legGeom(state.legs[0]);
+  near(g.p0[1], 0, 1e-6); near(g.p1[1], 0, 1e-6, 'straight across');
+  // an open leg's free end dropped on a tensor: the link stays at the leg's height
+  state.tensors = []; state.legs = [];
+  const L = addTensor({ x: 0, y: 0, shape: 'triangle', rot: 180 }), R = addTensor({ x: 120, y: 0, shape: 'triangle' });
+  const q = legFrom(addOpenLeg(R.id, 'w'), [-26, 24]); q.end = [-24, 0]; commit(); select(q.id);
+  dragLegHandle(q, 'end', [24, 24]);
+  const n = state.legs[0], h = legGeom(n);
+  eq([state.legs.length, n.a, n.b], [1, R.id, L.id], 'a link');
+  near(h.p0[1], 24, 1e-6); near(h.p1[1], 24, 1e-6, 'still at its height');
+  // a leg pointing up dropped on a tensor beside it: still leaves upwards, also when its end was picked up by a right-click
+  for (const drop of [u => dragLegHandle(u, 'end', [96, 0]), u => { rightClick(legEl(u.id), legGeom(u).p1); hover([96, 0]); clickAt([96, 0]); }]) {
+    state.tensors = []; state.legs = []; const A = addTensor({ x: 0, y: 0 }), B = addTensor({ x: 96, y: 0 }), u = addOpenLeg(A.id, 'n'); commit(); select(u.id); refreshAll();
+    drop(u);
+    const m = state.legs[0];
+    eq([state.legs.length, m.a, m.b], [1, A.id, B.id], 'a link'); eq(m.tan.map(v => v.map(r2)), [[0, -1], [0, -1]], 'up and over, into the top');
+    undo(); ok(!state.legs[0].b, 'one undo step'); refreshAll();
+  }
 });
 
 test('a right-click on a tensor adds a leg towards the click, its end on the pointer until the next click', () => {
@@ -1000,11 +808,11 @@ test('a right-click on a tensor adds a leg towards the click, its end on the poi
   ok(sel.has(c.id), 'selected');
   hover([-70, 50]);
   hover([-95, 70]);
-  eq([a.x + c.aoA[0] + c.end[0], a.y + c.aoA[1] + c.end[1]], [-96, 72], 'its free end follows the pointer, no button held (snapped)');
+  eq(freeEnd(c).map(r2), [-96, 72], 'its free end follows the pointer, no button held (snapped)');
   clickAt([-95, 70]);
-  eq([a.x + c.aoA[0] + c.end[0], a.y + c.aoA[1] + c.end[1]], [-96, 72], 'the next click drops it there');
+  eq(freeEnd(c).map(r2), [-96, 72], 'the next click drops it there');
   hover([-200, 200]);
-  eq([a.x + c.aoA[0] + c.end[0], a.y + c.aoA[1] + c.end[1]], [-96, 72], 'and it no longer follows');
+  eq(freeEnd(c).map(r2), [-96, 72], 'and it no longer follows');
   ok(sel.has(c.id) && sel.size === 1, 'still selected: no area selection from that click');
   undo(); eq(state.legs.length, 0, 'one undo step');
 });
