@@ -181,12 +181,13 @@ function deleteIds(ids) {
   cleanSel();
 }
 
-/* copy a fragment (tensors + legs touching only them + texts) */
+/* a copy of these objects: tensors with all their legs, texts, boxes, lines. A link to a tensor that is not copied becomes an
+   open leg, shaped as it was (takeOff) */
 function fragmentOf(ids) {
   const set = new Set(ids);
   const tensors = state.tensors.filter(t => set.has(t.id));
   const tset = new Set(tensors.map(t => t.id));
-  const legs = state.legs.filter(l => tset.has(l.a) && (!l.b || tset.has(l.b)));
+  const legs = state.legs.filter(l => tset.has(l.a) || tset.has(l.b)).map(deepClone).map(l => (!l.b || tset.has(l.a) === tset.has(l.b) ? l : takeOff(l, tset.has(l.a) ? 'b' : 'a', true)));
   const texts = state.texts.filter(x => set.has(x.id));
   const boxes = state.boxes.filter(b => set.has(b.id));
   const lines = state.lines.filter(w => set.has(w.id));

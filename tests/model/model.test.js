@@ -133,7 +133,15 @@ test('duplicate copies tensors with their legs; delete removes the tensor’s op
   const ab = addLink(a.id, b.id, { color: TOMATO }); addOpenLeg(a.id, 'n');
   select(a.id, b.id); clickRight('duplicate');
   eq(state.tensors.length, 4); eq(state.legs.length, 4);
-  const g = legGeom(ab), edge = g.p0.slice();
+  // one of them: its link comes along as an open leg, as long, in the same style, and the original stays a link
+  const legs0 = state.legs.length;
+  select(b.id); clickRight('duplicate');
+  const c = selTensors()[0], cl = state.legs[legs0];
+  eq([state.legs.length, state.tensors.length, cl.a, cl.b, cl.color], [legs0 + 1, 5, c.id, null, TOMATO], 'a copied tensor brings its link, without the other tensor');
+  const e = legGeom(ab), f = legGeom(cl);
+  [[e.p1, f.p0], [e.p0, f.p1]].forEach(([p, q]) => { near(q[0] - p[0], c.x - b.x, 1e-6); near(q[1] - p[1], c.y - b.y, 1e-6, 'where it was, moved with the copy'); });
+  eq([ab.a, ab.b], [a.id, b.id], 'the link itself stays'); undo(); eq(state.tensors.length, 4);
+  const g = legGeom(legById(ab.id)), edge = g.p0.slice();
   select(a.id); clickRight('delete');
   eq(state.tensors.length, 3);
   eq(state.legs.length, 3, 'only a’s open leg is gone');
@@ -147,7 +155,10 @@ test('duplicate copies tensors with their legs; delete removes the tensor’s op
   const shapes = { hand: l => { legMiddleTo(l, [40, 420]); setLegHandle(l, 'a', [20, 440], 2); }, joined: l => { l.tan = [[0, -1], [-1, 0]]; }, bent: l => bendLink(l, 20) };
   for (const [name, shape] of Object.entries(shapes)) for (const which of ['a', 'b']) {
     const p = addTensor({ x: 0, y: 500 }), q = addTensor({ x: 100, y: 450 }), l = addLink(p.id, q.id); shape(l);
-    const pts = () => [0, 0.2, 0.5, 0.8, 1].map(u => geomAt(legGeom(l), which === 'a' && !l.b ? 1 - u : u).p), P = pts();
+    const pts = (q1 = l) => [0, 0.2, 0.5, 0.8, 1].map(u => geomAt(legGeom(q1), which === 'a' && !q1.b ? 1 - u : u).p), P = pts(), saved = JSON.stringify(l);
+    const n = state.legs.length, stays = l[which === 'a' ? 'b' : 'a']; pasteFragment(fragmentOf([stays]), 300, 0); // copied without that tensor
+    pts(state.legs[n]).forEach((v, i) => { near(v[0] - 300, P[i][0], 0.01, `${name}, copied without ${which}: the same curve`); near(v[1], P[i][1], 0.01, `${name}, copied without ${which}: the same curve`); });
+    eq(JSON.stringify(l), saved, 'the original untouched');
     deleteIds([l[which]]);
     ok(!l.b && l.a === (which === 'a' ? q : p).id, 'an open leg of the other tensor');
     pts().forEach((v, i) => { near(v[0], P[i][0], 0.01, `${name}, ${which} deleted: the same curve`); near(v[1], P[i][1], 0.01, `${name}, ${which} deleted: the same curve`); });

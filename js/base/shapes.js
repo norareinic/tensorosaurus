@@ -172,6 +172,31 @@ function nearestOutlinePoint(t, p) {
   }
   return best ? tensorXf(t)(best[0], best[1]) : [t.x, t.y];
 }
+/* a tensor's outline as a way to go along, s = how far along it (pt, round and round): at(s) the point there, dir(s) and
+   out(s) the way on and the outward normal (over 2 pt, so that they turn smoothly), near(p) the s nearest to p */
+function outlineWay(t) {
+  const xf = tensorXf(t), P = localOutline(t).map(q => xf(q[0], q[1])), next = i => P[(i + 1) % P.length], S = [0];
+  P.forEach((p, i) => S.push(S[i] + Math.hypot(next(i)[0] - p[0], next(i)[1] - p[1])));
+  const L = S[P.length], turn = Math.sign(P.reduce((sum, p, i) => sum + p[0] * next(i)[1] - next(i)[0] * p[1], 0)) || 1;
+  const at = s => {
+    const x = ((s % L) + L) % L;
+    let i = 0, j = P.length;
+    while (j - i > 1) { const k = (i + j) >> 1; if (S[k] <= x) i = k; else j = k; }
+    const f = (x - S[i]) / (S[i + 1] - S[i] || 1);
+    return P[i].map((v, k) => v + (next(i)[k] - v) * f);
+  };
+  const dir = s => { const a = at(s - 1), b = at(s + 1); return norm([b[0] - a[0], b[1] - a[1]]); };
+  const near = p => {
+    let best = null;
+    P.forEach((a, i) => {
+      const e = [next(i)[0] - a[0], next(i)[1] - a[1]], l = S[i + 1] - S[i] || 1, f = clamp(((p[0] - a[0]) * e[0] + (p[1] - a[1]) * e[1]) / (l * l), 0, 1);
+      const far = Math.hypot(a[0] + e[0] * f - p[0], a[1] + e[1] * f - p[1]);
+      if (!best || far < best.far) best = { far, s: S[i] + l * f };
+    });
+    return best.s;
+  };
+  return { at, dir, out: s => { const u = dir(s); return [u[1] * turn, -u[0] * turn]; }, near };
+}
 /* the straight sides of a tensor's outline in world coordinates (without the rounded corners): {p, q, u, n} with u the
    unit direction p -> q and n the outward normal. Round shapes (circle, dot) have none */
 function tensorSides(t) {

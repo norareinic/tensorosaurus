@@ -229,20 +229,88 @@ test('dragging a straight link slides it sideways and keeps it straight', () => 
   undo(); eq(endOff(legById(l.id)), [24, 0], 'one undo step');
 });
 
-test('a curved link slides in every direction and keeps its curve', () => {
+test('a curved link slides with the pointer, its ends along the edges, and keeps its curve', () => {
   const a = addTensor({ x: 0, y: 0 }), b = addTensor({ x: 144, y: -144 });
   addLink(a.id, b.id); addLink(a.id, b.id); // straight ones next to it, as in a levelled pair
   const l = bendLink(addLink(a.id, b.id), 30), was = JSON.stringify([l.tan, l.hk]);
   refreshAll();
   for (const v of [[0, 10], [0, -10], [8, 6], [-7, -7]]) {
-    const g0 = legGeom(l), m = geomAt(g0, 0.5).p, n = l.tan.map(d => [-d[1], d[0]]);
+    const g0 = legGeom(l), m = geomAt(g0, 0.5).p;
     slideLeg(l, m, [m[0] + v[0], m[1] + v[1]]);
-    const g = legGeom(l); // each end on the leg's own line there, moved by v
-    [[g0.p0, g.p0], [g0.p1, g.p1]].forEach(([p, q], i) => near((q[0] - p[0] - v[0]) * n[i][0] + (q[1] - p[1] - v[1]) * n[i][1], 0, 1e-6, `end ${i + 1} moved by ${v}`));
+    const g = legGeom(l);
+    [[g0.p0, g.p0], [g0.p1, g.p1]].forEach(([p, q], i) => ok((q[0] - p[0]) * v[0] + (q[1] - p[1]) * v[1] > 0, `end ${i + 1} goes along with ${v}`));
     eq(JSON.stringify([l.tan, l.hk]), was, 'same handles');
     near(outlineDepth(a, g.p0), 0, 0.3); near(outlineDepth(b, g.p1), 0, 0.3, 'ends slid along the edges');
     select();
   }
+});
+
+test('a curved link slides down an edge it leaves almost along, and in between the tensors it hangs under', () => {
+  // from the side of a tall rectangle over to the upper left of a hand-drawn tensor, which it leaves nearly straight up
+  const r = addTensor({ x: 0, y: 0, shape: 'rect', w: 48, h: 144 }), c = addHandTensor(Array.from({ length: 40 }, (_, i) => { const w = i / 20 * Math.PI; return [90 + 24 * Math.cos(w), 60 * Math.sin(w)]; }));
+  const l = addLink(r.id, c.id || c), C = tensorById(l.b);
+  legEndAt(l, 'a', [24, -36]); legEndAt(l, 'b', [69, -30]); Object.assign(l, handlesOf(legEnds(l).p0, [50, -50], [67, -50], legEnds(l).p1));
+  refreshAll();
+  const g0 = legGeom(l), m = geomAt(g0, 0.5).p;
+  slideLeg(l, m, [m[0], m[1] + 24]);
+  let g = legGeom(l);
+  near(g.p0[1] - g0.p0[1], 24, 0.01, 'the end on the straight side: as far as the pointer'); near(g.p1[1] - g0.p1[1], 24, 1.5, 'the other one too');
+  near(geomAt(g, 0.5).p[1] - m[1], 24, 2, 'and the middle'); near(outlineDepth(C, g.p1), 0, 0.01, 'on the edge');
+  // hanging under two tensors
+  for (const shape of ['circle', 'square']) for (const snap of [false, true]) {
+    state = newState(); settings.snap = snap;
+    const a = addTensor({ x: 0, y: 0, shape }), b = addTensor({ x: 120, y: 0, shape }), u = addLink(a.id, b.id), what = `${shape}, snap ${snap}`;
+    legEndAt(u, 'a', [0, 24]); legEndAt(u, 'b', [120, 24]); u.tan = [[0, 1], [0, 1]]; refreshAll();
+    const at = () => [endOff(u), endOff(u, 'b')], bottom = () => geomAt(legGeom(u), 0.5).p, slide = (dx, dy) => { const p = bottom(); slideLeg(u, p, [p[0] + dx, p[1] + dy]); };
+    slide(0, 30); eq(at(), [[0, 24], [0, 24]], `${what}: pulled down, it stays`);
+    slide(12, 0); near(at()[0][0], 12, 0.05); near(at()[1][0], 12, 0.05, `${what}: sideways, both ends alike`);
+    slide(-12, 0); near(at()[0][0], 0, 1); undo(); undo();
+    const y0 = bottom()[1], v = legById(u.id), end = side => endOff(v, side), mid = () => geomAt(legGeom(v), 0.5).p;
+    slideLeg(v, mid(), [60, y0 - 36]);
+    ok(end('a')[0] > 18 && end('b')[0] < -18, `${what}: pushed up, its ends come round to the sides that face each other`);
+    near(end('a')[0], -end('b')[0], 0.05); near(end('a')[1], end('b')[1], 0.05, `${what}: both alike`);
+    ok(mid()[1] < y0 - 15, `${what}: it moved up`);
+    for (const [t, i] of [[a, 0], [b, 1]]) { const w = tensorById(t.id), e = i ? legGeom(v).p1 : legGeom(v).p0, p = [e[0] + 3 * v.tan[i][0], e[1] + 3 * v.tan[i][1]]; ok(outlineDepth(w, p) < -1, `${what}: leaves its tensor, not into it`); }
+  }
+});
+
+test('a tensor moved with its link selected: the link keeps its angle, its other end sliding along the tensor that stays', () => {
+  const T = addTensor({ x: 0, y: 0, shape: 'triangle' }), c = addTensor({ x: 0, y: 0 }), l = addLink(T.id, c.id);
+  // out of the triangle's upper slanted side, square to it, as far as a circle's edge
+  const side = tensorSides(T).find(s => s.n[1] < -0.3 && s.n[0] > 0), p = [0, 1].map(i => (side.p[i] + side.q[i]) / 2);
+  const home = [p[0] + side.n[0] * 64, p[1] + side.n[1] * 64], along = side.u[0] > 0 ? side.u : side.u.map(v => -v);
+  const place = () => { [c.x, c.y] = home; aimLink(l, [p[0] - side.n[0] * 6, p[1] - side.n[1] * 6], home); };
+  const angle = () => { const g = legGeom(l); return angleOf([g.p1[0] - g.p0[0], g.p1[1] - g.p0[1]]); };
+  place(); const a0 = angle(), on0 = endOff(l, 'b'), len0 = legLen(l), at0 = endOff(l);
+  const move = (v, ...ids) => { place(); select(...ids); holdMove(c, v)(); return legGeom(l); };
+  let g = move([along[0] * 10, along[1] * 10], c.id, l.id);
+  near(angle(), a0, 0.01, 'along the side: the same angle'); near(legLen(l), len0, 0.01, 'as long');
+  near(g.p0[0] - p[0], along[0] * 10, 0.01); near(g.p0[1] - p[1], along[1] * 10, 0.01, 'its end slid along the side'); eq(endOff(l, 'b'), on0, 'and stayed on the circle');
+  g = move([0, 12], c.id, l.id);
+  near(angle(), a0, 0.01, 'down: the same angle'); near(legLen(l), len0 + 12 * side.n[1], 0.01, 'shorter'); near(outlineDepth(T, g.p0), 0, 0.01, 'on the edge');
+  move([side.n[0] * 30, side.n[1] * 30], c.id, l.id);
+  near(angle(), a0, 0.01); near(legLen(l), len0 + 30, 0.01, 'away: longer'); eq(endOff(l), at0, 'from the same place');
+  g = move([200, 0], c.id, l.id);
+  ok(Math.abs(angle() - a0) > 10, 'too far to the right: it tilts'); near(outlineDepth(T, g.p0), 0, 0.01); ok(g.p0[0] > p[0] + 10, 'from as far along as it got');
+  g = move([0, 200], c.id, l.id);
+  ok(Math.abs(angle() - a0) > 10, 'down past the triangle: it tilts'); near(outlineDepth(T, g.p0), 0, 0.01, 'from where the two met'); near(sideAt(T, g.p0).off, 0, 0.01);
+  // there and back in one drag; one undo step
+  place(); commit(); select(c.id, l.id); const q = toClient([c.x, c.y]), pt = v => [q[0] + v[0] * view.k, q[1] + v[1] * view.k];
+  pointer('pointerdown', tensorEl(c.id), q); for (const v of [[0, 90], [200, 40], [0, 0]]) pointer('pointermove', svgEl, pt(v));
+  near(angle(), a0, 0.01, 'back again: as it was'); eq(endOff(l), at0);
+  pointer('pointermove', svgEl, pt([6, 3])); pointer('pointerup', svgEl, pt([6, 3])); undo(); eq(endOff(legById(l.id)), at0, 'one undo step');
+});
+
+test('moving with links selected: as ever without them or with both tensors; arrow keys and curved links too', () => {
+  const a = addTensor({ x: 0, y: 0, shape: 'rect', w: 48, h: 144 }), b = addTensor({ x: 144, y: 0 }), l = addLink(a.id, b.id);
+  const back = () => { b.x = 144; b.y = 0; a.x = 0; a.y = 0; aimLink(l, [0, 0], [144, 0]); };
+  select(b.id); holdMove(b, [0, 30])(); eq([endOff(l), endOff(l, 'b')], [[24, 0], [-24, 0]], 'the tensor alone: both ends on their spots');
+  back(); select(b.id, l.id); holdMove(b, [0, 30])(); eq([endOff(l), endOff(l, 'b')], [[24, 30], [-24, 0]], 'with the link: still level');
+  back(); select(a.id, b.id, l.id); holdMove(b, [0, 30])(); eq([endOff(l), endOff(l, 'b')], [[24, 0], [-24, 0]], 'both tensors: all as one');
+  back(); select(b.id, l.id); key('ArrowDown'); key('ArrowDown'); eq([b.y, endOff(l)], [2, [24, 2]], 'arrow keys');
+  back(); legMiddleTo(l, [72, -40]); select(b.id, l.id); const was = JSON.stringify([l.tan, l.hk]), y0 = endOff(l)[1], far = endOff(l, 'b');
+  holdMove(b, [0, 30])();
+  near(endOff(l)[1], y0 + 30, 0.05, 'a curve: its other end goes along'); eq([endOff(l, 'b'), JSON.stringify([l.tan, l.hk])], [far, was], 'and keeps its shape');
 });
 
 test('an open leg slides along the tensor edge with the pointer and stays as long, whichever way it is dragged', () => {

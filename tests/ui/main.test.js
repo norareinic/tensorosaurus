@@ -125,7 +125,7 @@ test('⌘C / ⌘X also put a picture of the selection on the system\'s clipboard
     const item = copied[0], svg = await svgOf(item), png = await createImageBitmap(await item.getType('image/png'));
     eq([copied.length, item.types.includes('image/png')], [1, true], k + ': one picture');
     ok(svg.includes(TOMATO) && !svg.includes(OLIVE), k + ': just the selection, as it was before ⌘X');
-    eq((svg.match(/<path/g) || []).length, 3, k + ': tensor, open leg and label');
+    eq((svg.match(/<path/g) || []).length, 4, k + ': tensor, open leg, link and label, not the tensor the link goes to');
     const size = svg.match(/width="(\d+)" height="(\d+)"/).slice(1).map(Number);
     eq([png.width, png.height], size.map(v => 3 * v), k + ': the PNG the same picture, at 3×');
   }
@@ -134,7 +134,7 @@ test('⌘C / ⌘X also put a picture of the selection on the system\'s clipboard
   $('#btnCopy').click(); await new Promise(r => { setTimeout(r, 50); });
   ok(toasts.pop().startsWith('Copied') && copied.length === 2 && copied[1].types.includes('image/png'), 'the Copy button does, and copies the picture');
   eq(state.tensors.map(t => t.id), [b.id], 'cut');
-  cmdKey('v'); eq([state.tensors.length, state.tensors[1].fill, openLegs().filter(l => l.a !== b.id).length], [2, TOMATO, 1], 'the objects pasted here');
+  cmdKey('v'); eq([state.tensors.length, state.tensors[1].fill, openLegs().filter(l => l.a !== b.id).length], [2, TOMATO, 2], 'the objects pasted here, the link as an open leg');
   // nothing selected: what was copied stays; only legs: their style, no picture
   copied.length = 0; sel.clear(); cmdKey('c'); cmdKey('x'); cmdKey('v'); eq([state.tensors.length, copied.length], [3, 0], 'nothing selected');
   select(openLegs()[0].id); cmdKey('c'); ok(legStyleClip && !copied.length, 'a leg\'s style');

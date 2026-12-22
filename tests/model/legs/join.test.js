@@ -17,6 +17,28 @@ test('Connect joins a selected open leg to a selected tensor', () => {
   select(la.id, b.id); clickRight('contractVia');
   eq(openLegs().length, 0); eq(links().length, 1);
   eq([links()[0].a, links()[0].b], [a.id, b.id]);
+  // any number of legs: each as it would be on its own, one undo step; not with a leg of the tensor itself, or a link
+  const setup = () => {
+    state = newState(); const t = addTensor({ x: 240, y: 72, shape: 'rect', w: 48, h: 192 });
+    const legs = [0, 72, 144].map(y => addOpenLeg(addTensor({ x: 0, y }).id, 'e')).concat(addOpenLeg(addTensor({ x: 96, y: 264 }).id, 'e', { color: TOMATO }));
+    commit(); refreshAll(); return { t, legs };
+  };
+  const shapes = () => links().map(l => { const g = legGeom(l); return [l.color, ...[0, 0.5, 1].flatMap(u => geomAt(g, u).p.map(r2))].join(); }).sort();
+  let S = setup(); S.legs.forEach(l => contractViaLeg(l.id, S.t.id)); const want = shapes();
+  for (const press of [() => clickRight('contractVia'), () => key(' ')]) {
+    S = setup(); select(S.t.id, ...S.legs.map(l => l.id));
+    eq($('#right [data-action="contractVia"]').textContent.includes('Contract via these legs'), true, 'the button');
+    press();
+    eq([openLegs().length, links().length, links().every(l => l.b === S.t.id && sel.has(l.id)), sel.size], [0, 4, true, 4], 'all linked to the tensor and selected');
+    eq(shapes(), want, 'each placed as on its own');
+    undo(); eq([openLegs().length, links().length], [4, 0], 'one undo step');
+  }
+  // the nearest leg first: a row of five above a circle comes out the same on both sides, each link at its own place
+  state = newState(); const row = [2, 0, 4, 1, 3].map(i => addTensor({ x: 96 * i, y: 0 })), c = addTensor({ x: 192, y: 168 });
+  const ends = contractViaLegs(row.map(t => addOpenLeg(t.id, 's').id), c.id).map(l => legGeom(l)).sort((g, h) => g.p0[0] - h.p0[0]).map(g => g.p1);
+  ends.forEach((p, i) => { near(p[0] - 192, 192 - ends[4 - i][0], 0.01, `end ${i}: mirrored`); near(p[1], ends[4 - i][1], 0.01); if (i) ok(p[0] > ends[i - 1][0] + 5, 'from left to right'); });
+  S = setup(); const own = addOpenLeg(S.t.id, 'e'), link = addLink(S.legs[0].a, S.legs[1].a); refreshAll();
+  for (const more of [own, link]) { select(S.t.id, S.legs[0].id, more.id); ok(!$('#right [data-action="contractVia"]'), 'not with its own leg or a link'); }
 });
 
 test('contract two open legs together', () => {
@@ -157,6 +179,35 @@ test('contracting via a leg keeps its direction: straight where it was, side by 
 /* ---------- loops ---------- */
 
 const tipPast = l => { const A = tensorById(l.a), p = geomAt(legGeom(l), 0.5).p, d = norm([p[0] - A.x, p[1] - A.y]); return Math.hypot(p[0] - A.x, p[1] - A.y) - outlineExit(A, [A.x, A.y], d); };
+
+test('Connect joins every pair of open legs whose ends touch, by a selected leg or tensor; not where three meet', () => {
+  // two rows of tensors facing each other, each pair's legs ending gap pt apart
+  const rows = (n, gap = 0) => {
+    state = newState(); const pair = i => { const u = addTensor({ x: 96 * i, y: 0 }), d = addTensor({ x: 96 * i, y: 132 + gap }); return { u, d, lu: addOpenLeg(u.id, 's'), ld: addOpenLeg(d.id, 'n') }; };
+    const P = Array.from({ length: n }, (_, i) => pair(i)); commit(); refreshAll(); return P;
+  };
+  const btn = () => $('#right [data-action="contractTogether"]'), ids = (P, ...keys) => P.flatMap(p => keys.map(k => p[k].id));
+  const joined = P => P.map(p => links().some(l => [l.a, l.b].sort().join() === [p.u.id, p.d.id].sort().join()));
+  for (const [what, keys] of [['the legs', ['lu', 'ld']], ['the legs of one row', ['lu']], ['both rows', ['u', 'd']], ['one row', ['d']]]) for (const n of [1, 2, 5]) {
+    const P = rows(n); select(...ids(P, ...keys));
+    eq(btn() && btn().textContent, keys[0][0] === 'l' ? 'Connect' : 'Connect legs', `${what}, ${n}`);
+    clickRight('contractTogether');
+    eq([joined(P).every(Boolean), links().length, openLegs().length], [true, n, 0], `${what}, ${n}: all pairs`);
+    ok(links().every(l => !l.tan && sel.has(l.id)) && sel.size === n, `${what}, ${n}: straight, the new links selected`);
+    undo(); eq([links().length, openLegs().length], [0, 2 * n], 'one undo step');
+  }
+  let P = rows(3); select(...ids(P, 'lu')); key(' '); eq(links().length, 3, 'Space too, with only legs selected');
+  P = rows(3); select(P[1].u.id); clickRight('contractTogether'); eq(joined(P), [false, true, false], 'only by what is selected');
+  // how near: LEG_TOUCH, at any zoom
+  P = rows(3, LEG_TOUCH); select(...ids(P, 'u')); ok(btn(), 'just near enough');
+  P = rows(3, LEG_TOUCH + 0.5); select(...ids(P, 'u')); ok(!btn(), 'too far apart'); select(...ids(P, 'lu')); ok(!btn(), 'their legs too');
+  // a third end there: that pair is left out, the others are joined
+  P = rows(3); const t = addTensor({ x: 192, y: 66 }), third = addOpenLeg(t.id, 'e'); freeEndAt(third, [96 + 5, 66]); refreshAll();
+  select(...ids(P, 'u', 'd')); clickRight('contractTogether'); eq([joined(P), !!legById(third.id)], [[true, false, true], true], 'three ends in one place: none of them');
+  // exactly two legs selected are joined wherever they end, but not when both touch others
+  P = rows(2, 60); select(P[0].lu.id, P[1].ld.id); clickRight('contractTogether'); eq([links().length, links()[0].a, links()[0].b], [1, P[0].u.id, P[1].d.id], 'far apart, as ever');
+  P = rows(2); select(P[0].lu.id, P[1].lu.id); clickRight('contractTogether'); eq(joined(P), [true, true], 'each with the one it touches');
+});
 
 test('Connect joins two open legs of one tensor into a loop', () => {
   const a = addTensor({ x: 0, y: 0 }), ln = addOpenLeg(a.id, 'n'), le = addOpenLeg(a.id, 'e');

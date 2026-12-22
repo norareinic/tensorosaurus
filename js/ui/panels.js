@@ -153,13 +153,19 @@ function shapeGrid(current, action) {
 function plural(n, w) { return `${n} ${w}${n === 1 ? '' : 's'}`; }
 
 /* ---------- right sidebar ---------- */
-/* the tensors whose network(s) "Select network" would select: the network of the selected tensors and of the
-   selected legs' tensors, when it has 2+ tensors and is not all selected yet (with its legs and contract boxes) */
-/* one open leg and one other tensor selected: Contract via this leg (button and Space) */
+/* the pairs of open legs Connect joins (button and, without tensors selected, Space): the two selected ones, wherever they end, or
+   any number whose ends touch (touchingLegs) by a selected leg or tensor; these also when both selected ones touch others */
+function legsToConnect() {
+  const ls = selLegs(), touching = touchingLegs(sel), touches = l => touching.some(pair => pair.includes(l));
+  return ls.length === 2 && ls.every(l => !l.b) && selTensors().length !== 1 && !ls.every(touches) ? [ls] : touching;
+}
+/* one tensor and one or more open legs of others selected: Contract via this leg / these legs (button and Space) */
 function canContractVia() {
   const ls = selLegs(), ts = selTensors();
-  return ls.length === 1 && !ls[0].b && ts.length === 1 && ts[0].id !== ls[0].a;
+  return ts.length === 1 && ls.length > 0 && ls.every(l => !l.b && l.a !== ts[0].id);
 }
+/* the tensors whose network(s) "Select network" would select: the network of the selected tensors and of the
+   selected legs' tensors, when it has 2+ tensors and is not all selected yet (with its legs and contract boxes) */
 function networkToSelect() {
   const seeds = new Set(selTensors().map(t => t.id));
   selLegs().forEach(l => { seeds.add(l.a); if (l.b) seeds.add(l.b); });
@@ -210,10 +216,9 @@ function renderPanel() {
     s += group('tensor', 'Tensor', tActs);
     const lActs = [];
     if (ts.length >= 2) lActs.push(actionBtn('connect', 'Connect', 'title="Connect the selected tensors with legs, from tensor to tensor in the order you selected them" data-key="Space"'));
-    const openLs = ls.filter(l => !l.b);
-    // two open legs: alone (Space), or with 2+ tensors (Connect legs, beside Connect); with one tensor, nothing
-    if (ls.length === 2 && openLs.length === 2 && ts.length !== 1) lActs.push(actionBtn('contractTogether', ts.length >= 2 ? 'Connect legs' : 'Connect', `title="Join the two open legs into one link, from where they leave their tensors (a loop when they are on one tensor)"${ts.length ? '' : ' data-key="Space"'}`));
-    if (canContractVia()) lActs.push(actionBtn('contractVia', 'Contract via this leg', 'title="Make the open leg a link to the selected tensor" data-key="Space"'));
+    // open legs: on their own Connect (Space), with tensors Connect legs (beside Connect for 2+ tensors)
+    if (legsToConnect().length) lActs.push(actionBtn('contractTogether', ts.length ? 'Connect legs' : 'Connect', `title="Join two open legs into one link, from where they leave their tensors (a loop when they are on one tensor): the two selected, or every pair whose ends touch"${ts.length ? '' : ' data-key="Space"'}`));
+    if (canContractVia()) lActs.push(actionBtn('contractVia', ls.length > 1 ? 'Contract via these legs' : 'Contract via this leg', `title="Make the open leg${ls.length > 1 ? 's links' : ' a link'} to the selected tensor" data-key="Space"`));
     // selected tensors lying on selected legs: put on them where they are (any number); else one tensor and one link:
     // the tensor moves to the link's middle
     const through = legsThrough(ts.map(t => t.id), ls.map(l => l.id)), many = new Set(through.map(p => p.t)).size > 1;
@@ -423,8 +428,8 @@ const ACTIONS = {
     const side = Math.max(order[0].w, order[0].h);
     order.slice(1).forEach(t => { const k = side / Math.max(t.w, t.h); resizeTensor(t, t.w * k, t.h * k); });
   },
-  contractTogether: () => { const ls = selLegs(); const n = contractTogether(ls[0].id, ls[1].id); sel.clear(); if (n) sel.add(n.id); },
-  contractVia: () => { const n = contractViaLeg(selLegs()[0].id, selTensors()[0].id); sel.clear(); if (n) sel.add(n.id); },
+  contractTogether: () => { const made = legsToConnect().map(([l, o]) => contractTogether(l.id, o.id)); sel.clear(); made.filter(Boolean).forEach(n => sel.add(n.id)); },
+  contractVia: () => { const made = contractViaLegs(selLegs().map(l => l.id), selTensors()[0].id); sel.clear(); made.forEach(n => sel.add(n.id)); },
   splitTensor: () => { const l = selLegs()[0], t = l.b ? splitLink(l.id, 'circle') : splitOpenLeg(l.id, 'circle'); sel.clear(); if (t) sel.add(t.id); },
   putOnLink: () => {
     const tids = selTensors().map(t => t.id), lids = selLegs().map(l => l.id);

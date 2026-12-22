@@ -103,10 +103,11 @@ function typingInField(e) {
   return t && (t.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'range', 'color'].includes(t.type) || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
 }
 
-/* ⌘C / ⌘X: the selected objects for ⌘V here, and their picture on the system's clipboard for other programs */
+/* ⌘C / ⌘X: the selected objects for ⌘V here, and their picture on the system's clipboard for other programs: with tensors,
+   of just what ⌘V pastes (their links, without the tensors at the other end) */
 function copySelection() {
   clipboardFrag = fragmentOf([...sel]); legStyleClip = null;
-  const filter = exportFilter(true);
+  const filter = clipboardFrag.tensors.length ? Object.fromEntries(Object.entries(clipboardFrag).map(([kind, list]) => [kind, new Set(list.map(o => o.id))])) : exportFilter(true);
   if (prepareExport(filter)) copyToClipboard(filter, true); // nothing to see (an empty text): no picture
 }
 function initKeys() {
@@ -133,11 +134,10 @@ function initKeys() {
     if (e.key === 'Enter' && drawMode) { e.preventDefault(); closeDrawn(); return; }
 
     if (e.key === ' ') {
-      // Space connects (two open legs are joined, a loop when on one tensor; 2+ tensors chained in picking order;
-      // an open leg and another tensor: contract via the leg); with nothing to connect, holding it lets a drag pan
+      // Space connects (open legs are joined, a loop when on one tensor: legsToConnect; 2+ tensors chained in picking order;
+      // a tensor and open legs of others: contract via the legs); with nothing to connect, holding it lets a drag pan
       e.preventDefault();
-      const open = selLegs().filter(l => !l.b);
-      const legs = selLegs().length === 2 && open.length === 2 && !selTensors().length, via = canContractVia();
+      const legs = !selTensors().length && legsToConnect().length > 0, via = canContractVia();
       if (legs || via || selTensors().length >= 2) {
         if (!e.repeat) { (legs ? ACTIONS.contractTogether : via ? ACTIONS.contractVia : ACTIONS.connect)(); commit(); refreshAll(); }
         return;
@@ -190,7 +190,9 @@ function initKeys() {
       e.preventDefault();
       const step = e.shiftKey ? 10 : (settings.snap ? SNAP : 1);
       const [dx, dy] = arrows[e.key];
+      const links = linksToKeep(sel);
       selTensors().forEach(t => { t.x += dx * step; t.y += dy * step; });
+      keepWay(links, [dx * step, dy * step]);
       selTexts().forEach(t => { t.x += dx * step; t.y += dy * step; });
       selLines().forEach(w => { w.p0 = [w.p0[0] + dx * step, w.p0[1] + dy * step]; w.p1 = [w.p1[0] + dx * step, w.p1[1] + dy * step]; });
       commit(); renderCanvas(); return;

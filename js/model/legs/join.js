@@ -136,6 +136,20 @@ function splitOpenLeg(lid, shape = 'circle', at = null) {
   return t;
 }
 
+/* the pairs of open legs whose free ends touch (within LEG_TOUCH pt), one of the two or its tensor in ids (a Set). An end
+   with more than one other near is in no pair: it is not clear which to take */
+const LEG_TOUCH = 10;
+function touchingLegs(ids) { // from left to right, each compared only with those less than LEG_TOUCH further on: the sidebar asks at every redraw
+  const T = new Map(state.tensors.map(t => [t.id, t])), chosen = o => ids.has(o.l.id) || ids.has(o.l.a);
+  const open = state.legs.filter(l => !l.b).map(l => { const p = spotPoint(T.get(l.a), l.atA); return { l, x: p[0] + l.end[0], y: p[1] + l.end[1], near: [] }; }).sort((o, q) => o.x - q.x);
+  open.forEach((o, i) => {
+    for (let j = i + 1; j < open.length && open[j].x - o.x <= LEG_TOUCH; j++) {
+      const q = open[j];
+      if (Math.hypot(q.x - o.x, q.y - o.y) <= LEG_TOUCH) { o.near.push(q); q.near.push(o); }
+    }
+  });
+  return open.flatMap((o, i) => { const [q] = o.near; return o.near.length === 1 && q.near.length === 1 && open.indexOf(q, i) > i && (chosen(o) || chosen(q)) ? [[o.l, q.l]] : []; });
+}
 function contractTogether(l1id, l2id) {
   const l1 = legById(l1id), l2 = legById(l2id);
   if (!l1 || !l2 || l1 === l2 || l1.b || l2.b) return null;
@@ -173,6 +187,11 @@ function contractViaLeg(lid, tid, end, from = null) {
   if (l.label.text) n.label = Object.assign(deepClone(l.label), { t: 0.5 });
   state.legs = state.legs.filter(x => x.id !== lid);
   return n;
+}
+/* several open legs to one tensor, each as contractViaLeg places it. The nearest first: the further ones then go round them */
+function contractViaLegs(lids, tid) {
+  const t = tensorById(tid), far = l => { const { p0 } = legEnds(l); return Math.hypot(p0[0] - t.x, p0[1] - t.y); };
+  return lids.map(legById).map(l => [l, far(l)]).sort((x, y) => x[1] - y[1]).map(([l]) => contractViaLeg(l.id, tid)).filter(Boolean);
 }
 /* does a leg aimed from q along d run straight into tensor t? On a round one at most half-way out from its centre */
 function legFaces(q, d, t) {
@@ -217,7 +236,10 @@ function connectChain(tids) {
    stays as it is. */
 function detachLegEnd(lid, which, keep = false) {
   const l = legById(lid);
-  if (!l || !l.b) return l;
+  return l && l.b ? takeOff(l, which, keep) : l;
+}
+/* the same for link l itself, which may also be a copy that is not in the drawing (fragmentOf) */
+function takeOff(l, which, keep) {
   const curved = keep && !!l.tan, { p0, p1 } = legEnds(l), [at, free] = which === 'a' ? [p1, p0] : [p0, p1];
   if (curved) toHandles(l); // drawn the same without its other tensor
   if (which === 'a') {

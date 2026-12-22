@@ -659,7 +659,7 @@ function onDown(e) {
     for (const x of selTexts()) orig.set(x.id, [x.x, x.y]);
     for (const b of selBoxes()) orig.set(b.id, b.pts.map(p => p.slice()));
     for (const w of selLines()) orig.set(w.id, [w.p0.slice(), w.p1.slice()]);
-    drag = { mode: 'move', id: objId, start: m, screen, orig, collapseOnUp, moved: false };
+    drag = { mode: 'move', id: objId, start: m, screen, orig, links: linksToKeep(new Set(orig.keys())), collapseOnUp, moved: false };
   } else {
     drag = null;
   }
@@ -726,6 +726,7 @@ function onMove(e) {
         const obj = kindOf(id) === 'tensor' ? tensorById(id) : textById(id);
         if (obj) { obj.x = p[0] + dx; obj.y = p[1] + dy; }
       }
+      keepWay(drag.links, [dx, dy]);
       if (L) drag.guides = { lines: snapGuides(snapLines(L.moving, true), L.theirs), steps: [[], []] };
       renderCanvas();
       return;

@@ -57,7 +57,7 @@
      placeLegLabel(l, 'left'|'right'|'top'|'bottom'); alignLegLabels(ids, 'left'|'hcenter'|'right'|'top'|'vcenter'|'bottom')
    Editing as in the app
      connectChain(tids)   links in that order; contractTogether(l1id, l2id)   two open legs → a link (one tensor: a loop)
-     contractViaLeg(lid, tid); cutLinks(ids); splitLink(lid, shape, at); mergeTensors(tids, keepId) (Contract)
+     contractViaLeg(lid, tid); contractViaLegs(lids, tid); cutLinks(ids); splitLink(lid, shape, at); mergeTensors(tids, keepId) (Contract)
      rotateTensors(tids, deg); flipTensors(tids, 'h'|'v') (each in place, its legs staying where they are; a third argument
        true turns the legs too); resizeTensor(t, w, h); deleteIds(ids)
      selection-based ones: sel.clear(); ids.forEach(id => sel.add(id)); then alignSelection('left'|'hcenter'|…|'dh'|'dv'),

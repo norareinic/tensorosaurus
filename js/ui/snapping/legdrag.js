@@ -140,19 +140,64 @@ function attachAt(t, m, snap) {
 
 /* ---------- the leg itself ---------- */
 /* sliding a leg: it moves sideways with the pointer and keeps its shape (directions and handles); its ends go along their
-   tensors' edges, each on the leg's own line. A curved link moves both ways, a straight one and an open leg only across;
-   an open leg stays as long. It goes as far as its line still touches both tensors: a level leg on a circle down to the
-   circle's lowest point. An open leg goes on from there, still pointing the same way, when the pointer goes back past the
-   corner: round (null before that) + the pointer's move is then where its end is wanted, all the way round the tensor */
+   tensors' edges, each on the leg's own line. A loop moves both ways, a straight link and an open leg only across; an open
+   leg stays as long. It goes as far as its line still touches both tensors: a level leg on a circle down to the circle's
+   lowest point. An open leg goes on from there, still pointing the same way, when the pointer goes back past the corner:
+   round (null before that) + the pointer's move is then where its end is wanted, all the way round the tensor. A curved link
+   between two tensors goes round corners too: slideCurve */
 const SLIDE_STEP = LANE_GAP / 2; // snapping: whole half-lanes from the tensor's centre, so slid legs line up with levelled ones
 function startSlide(l) {
   const g = legGeom(l);
   const ends = ['a', 'b'].filter(side => l[side]).map(side => endOn(l, side, g));
+  if (l.b && l.tan && !isLoop(l)) return { mode: 'slide', curve: true, ends: ends.map(edgeEnd) };
   const across = (a, b, i) => (Math.abs(b.d[i]) < Math.abs(a.d[i]) - 1e-9 ? b : a); // the end that slides along this axis
   const ways = l.b && l.tan ? [0, 1].map(i => ({ n: i ? [0, 1] : [1, 0], ref: ends.reduce((a, b) => across(a, b, i)) }))
     : [{ n: [-ends[0].d[1], ends[0].d[0]], ref: ends[0] }];
   const [{ t, p, d }] = ends, past = !l.b && outlineDepth(t, [p[0] + 2 * d[0], p[1] + 2 * d[1]]) > -0.01; // it is already past a corner
   return { mode: 'slide', ends, ways, past, round: past ? p : null };
+}
+/* a curved link's end e (endOn) that is to go along its tensor's edge: with that edge (way), its place s on it, the way out there */
+const edgeEnd = e => { const way = outlineWay(e.t), s = way.near(e.p); return { ...e, way, s, n: way.out(s) }; };
+/* how fast end e, now at s on its edge, goes along that when the leg is moved along u; other: where the leg's other end is.
+   It keeps up with the move across the way out of the tensor where the leg began (e.n), up to where the edge has turned 45°
+   from there, and then goes on as far as the edge goes that way. Pushed into its tensor, it goes along the edge towards the
+   other end: so a link hanging under two tensors comes up between them */
+function slideRate(e, s, u, other) {
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1], p = e.way.at(s), v = e.way.dir(s), start = e.way.dir(e.s), x = dot(v, start);
+  const rate = dot(u, start) * (x > Math.SQRT1_2 ? 1 / x : 2 * x) + dot(u, e.n) * dot(v, e.n), push = Math.max(0, -dot(u, e.way.out(s)));
+  return rate + push * push * Math.max(0, 1 - Math.abs(rate)) * dot(v, norm([other[0] - p[0], other[1] - p[1]]));
+}
+/* the places of a curved link's ends along their edges when it is moved by v, round corners too; other(i, at, f): where the
+   leg's end across from end i is, a share f of the way */
+function walkEnds(ends, v, other) {
+  const far = Math.hypot(v[0], v[1]), N = Math.ceil(far * 2), u = norm(v);
+  let at = ends.map(e => e.s);
+  for (let k = 0; k < N; k++) { // half a pt at a time, at the speed half-way there
+    const rates = ends.map((e, i) => { const o = other(i, at, k / N), rate = s => slideRate(e, s, u, o); return rate(at[i] + rate(at[i]) * far / N / 2); });
+    at = at.map((s, i) => s + rates[i] * far / N);
+  }
+  return at;
+}
+/* the way a curved link leaves end e when that is at s: as it did, but never leaning over the edge more than SLIDE_LEAN from
+   straight out of it (or than it did), so that the link does not run into its tensor */
+const SLIDE_LEAN = 60;
+function leaveAt(e, s) {
+  const lean = n => ((angleOf(e.d) - angleOf(n) + 540) % 360 + 360) % 360 - 180, max = Math.max(SLIDE_LEAN, Math.abs(lean(e.n))), n = e.way.out(s), a = lean(n);
+  return Math.abs(a) <= max ? e.d : rotVec(n, clamp(a, -max, max));
+}
+/* slide a curved link by the pointer's move mv, from where the drag d began: walkEnds, leaveAt. snap: moved in half-lanes, as a straight leg, counted from the
+   centre of the tensor whose edge runs that way (else, or on a hand-drawn one, from where it was); level with a centre it stays there */
+function slideCurve(d, l, mv, snap) {
+  const move = !snap ? mv : mv.map((v, i) => {
+    const e = d.ends.find(q => q.t.shape !== 'hand' && Math.abs(q.way.dir(q.s)[i]) > Math.SQRT1_2), c = e ? e.p[i] - [e.t.x, e.t.y][i] : 0;
+    return Math.round((c + v) / SLIDE_STEP) * SLIDE_STEP - c;
+  });
+  const at = walkEnds(d.ends, move, (i, s) => d.ends[1 - i].way.at(s[1 - i]));
+  l.tan = d.ends.map((e, i) => leaveAt(e, at[i]));
+  d.ends.forEach((e, i) => {
+    const p = e.way.at(at[i]), level = snap && (move[0] || move[1]) ? snapOnOutline(e.t, p, dotLines([e.t.x, e.t.y]), SLIDE_STEP / 2) : null;
+    putEnd(l, e.side, level ? level.p : p);
+  });
 }
 /* where end e is with the leg moved by v: how far along its line from there the edge is, nearest to where it was (near);
    null when the line leaves the tensor, or the edge there jumps */
@@ -193,6 +238,7 @@ function slideCatch(d, l, n, k, snap) {
 }
 function dragSlide(d, m, snap, near = false) {
   const l = legById(d.id), mv = [m[0] - d.start[0], m[1] - d.start[1]];
+  if (d.curve) { slideCurve(d, l, mv, snap); if (near) drag.guides = catchGuides(l, d.ends[0].t, legGeom(l).p0, null); return; }
   let v = [0, 0], at = d.ends.map(() => 0), hit = null, end = d.ends[0]; // hit: where it catches, with which end
   for (const { n, ref } of d.ways) {
     const c = (ref.p[0] - ref.t.x) * n[0] + (ref.p[1] - ref.t.y) * n[1]; // from the tensor's centre
@@ -213,6 +259,35 @@ function dragSlide(d, m, snap, near = false) {
     putEnd(l, 'a', hit ? hit.p : attachAt(t, at2, snap));
   } else d.ends.forEach((e, i) => putEnd(l, e.side, [e.p[0] + v[0] + e.d[0] * at[i], e.p[1] + v[1] + e.d[1] * at[i]]));
   if (near) drag.guides = catchGuides(l, end.t, endOn(l, end.side).p, hit);
+}
+/* ---------- selected links of a moved tensor ---------- */
+/* the selected links from the tensors in ids (a Set), about to be moved, to one that stays: moving them (keepWay) keeps their
+   direction, the end on the tensor that stays sliding along its edge. from: the moved end, len: how long the link is */
+function linksToKeep(ids) {
+  return selLegs().filter(l => l.b && ids.has(l.a) !== ids.has(l.b)).map(l => {
+    const g = legGeom(l), side = ids.has(l.a) ? 'b' : 'a', from = side === 'b' ? g.p0 : g.p1, e = endOn(l, side, g);
+    return { id: l.id, curve: !!l.tan, e: l.tan ? edgeEnd(e) : e, from, len: Math.hypot(from[0] - e.p[0], from[1] - e.p[1]) };
+  });
+}
+/* links (linksToKeep) whose tensors are now moved by v. A straight one: its end goes to where its line meets the edge; where it
+   does not any more, or the tensors have met (it would point back), the end stays at the last place it reached and the link tilts */
+function keepWay(links, v) {
+  for (const { id, curve, e, from, len } of links) {
+    const l = legById(id);
+    if (curve) {
+      const [s] = walkEnds([e], v, (i, at, f) => [from[0] + v[0] * f, from[1] + v[1] * f]), out = leaveAt(e, s);
+      l.tan = e.side === 'a' ? [out, l.tan[1]] : [l.tan[0], out];
+      putEnd(l, e.side, e.way.at(s));
+      continue;
+    }
+    const d = { ends: [e] }, n = norm(v), to = (x, at, k) => slideBy(d, [n[0] * x, n[1] * x], at, n, k);
+    let { got, at } = to(0, [0], Math.hypot(v[0], v[1]));
+    if (at[0] > len) { // past each other: back to where they met
+      let step = got;
+      for (got = 0, at = [0]; step > 0.001;) { step /= 2; const r = to(got, at, step); if (r.at[0] <= len) { got += r.got; at = r.at; } }
+    }
+    putEnd(l, e.side, e.p.map((q, i) => q + n[i] * got + e.d[i] * at[0]));
+  }
 }
 /* where the middle of a straight leg may go: across it anywhere, along it only a quarter of its length or as far as it
    goes across; further, the curve would run past the leg's ends and make it longer */
